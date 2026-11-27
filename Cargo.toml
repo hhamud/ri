@@ -1,0 +1,107 @@
+[workspace]
+members = [
+    # Reusable libraries
+    "crates/ri-sdk",
+    "crates/ri-session",
+    "crates/ri-engine",
+    "crates/ri-cage-abi",
+    "crates/ri-cage",
+
+    # Applications & binaries
+    "bin/ri-cage-worker",
+    "bin/ri-server",
+    "bin/ri-desktop",
+]
+exclude = ["crates/ri-cage-ebpf"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["RI"]
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Core
+tokio = { version = "1.35", features = ["full"] }
+anyhow = "1.0"
+thiserror = "1.0"
+async-trait = "0.1.92"
+
+# HTTP
+reqwest = { version = "0.11", default-features = false, features = ["json", "stream", "rustls-tls"] }
+
+# Serialization
+rkyv = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+jsonwebtoken = "9"
+schemars = "0.8"
+toml = "0.8"
+toml_edit = "0.22"
+diffy = "0.5"
+
+# CLI
+clap = { version = "4.4", features = ["derive"] }
+
+percent-encoding = "2"
+
+# Property-based test generation (used as a dev dependency by protocol crates).
+proptest = "1.11"
+
+# Utils
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.6", features = ["v4", "serde"] }
+dirs = "5.0"
+dirs-next = "2.0"
+url = "2"
+which = "6.0"
+futures = "0.3"
+tracing = "0.1"
+sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "macros", "chrono", "migrate"] }
+
+# Fast in-cage file & search worker & pooling
+aho-corasick = "1.1"
+blake3 = "1"
+fff-search = "0.11.0"
+ignore = "0.4"
+memchr = "2"
+moka = { version = "0.12", features = ["future"] }
+parking_lot = "0.12"
+rayon = "1.10"
+reflink-copy = "0.1"
+globset = "0.4"
+regex = "1"
+rustc-hash = "2"
+tokio-util = "0.7"
+zstd = "0.13"
+
+# Workspace crates
+ri-sdk = { path = "crates/ri-sdk" }
+ri-session = { path = "crates/ri-session" }
+ri-engine = { path = "crates/ri-engine" }
+ri-cage-abi = { path = "crates/ri-cage-abi" }
+ri-cage = { path = "crates/ri-cage", default-features = false }
+ri-cage-worker = { path = "bin/ri-cage-worker" }
+ri-server = { path = "bin/ri-server", default-features = false }
+
+# ri-cage eBPF stack (Linux only; used by ri-cage daemon and ri-cage-ebpf)
+aya = "0.14"
+aya-log = "0.3"
+aya-obj = "0.3"
+libc = "0.2"
+
+# Line tables only: a panic backtrace still prints file:line and symbol names,
+# and the tail crate compiles ~27% faster than with full debug info.
+#
+# `incremental = true` is what makes the edit loop usable. `just desktop` and
+# `just build` run release builds, and re-optimising a 42k-line crate from
+# scratch on every edit cost 37 s. With incremental enabled an iterative rebuild
+# of ri-desktop is 3.2-3.4 s and of ri-server ~2 s. Shipped artifacts
+# opt out with CARGO_PROFILE_RELEASE_INCREMENTAL=false (see justfile) so
+# packaging stays a clean, fully optimised build.
+#
+# Measured in docs/compile-latency.md.
+[profile.release]
+debug = 1
+incremental = true

@@ -1,0 +1,75 @@
+[package]
+name = "ri-server"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ri server: WebSocket/RPC host library and standalone binary"
+
+[lib]
+name = "ri_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ri-server"
+path = "src/main.rs"
+
+[features]
+default = ["linux-ebpf"]
+linux-ebpf = ["ri-cage/linux-ebpf"]
+macos-sandbox = ["ri-cage/macos-sandbox"]
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+axum = { version = "0.7", features = ["ws"] }
+base64 = "0.22"
+blake3 = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+diffy = { workspace = true }
+dirs-next = { workspace = true }
+env_logger = "0.11"
+futures = { workspace = true }
+ignore = { workspace = true }
+jsonwebtoken = { workspace = true }
+log = "0.4"
+lopdf = "0.41"
+mime_guess = "2.0.5"
+parking_lot = { workspace = true }
+percent-encoding = { workspace = true }
+quick-xml = "0.41"
+reflink-copy = { workspace = true }
+regex = "1"
+reqwest = { workspace = true }
+ri-cage = { workspace = true }
+ri-cage-abi = { workspace = true }
+ri-engine = { workspace = true }
+ri-sdk = { workspace = true, features = ["sqlx"] }
+ri-session = { workspace = true }
+schemars = { workspace = true }
+scraper = "0.29.0"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tempfile = "3"
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tokio-util = { workspace = true }
+toml = { workspace = true }
+toml_edit = { workspace = true }
+tower = { version = "0.4", features = ["full"] }
+tower-http = { version = "0.5", features = ["fs", "cors", "trace"] }
+url = { workspace = true }
+uuid = { workspace = true }
+which = { workspace = true }
+zip = "2.3"
+zstd = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+proptest = { workspace = true }
+tokio-test = "0.4"
+tokio-tungstenite = "0.24"

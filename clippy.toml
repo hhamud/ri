@@ -1,0 +1,4 @@
+disallowed-types = [
+    { path = "serde_json::Value", reason = "use a concrete typed struct instead of generic JSON" },
+    { path = "serde_json::Map", reason = "use a concrete typed struct instead of a JSON map" },
+]

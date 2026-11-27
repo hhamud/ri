@@ -1,0 +1,42 @@
+[package]
+name = "ri-sdk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Core SDK for ri — shared domain types, wire protocol, provider API client, config, tool runtime, and WebSocket RPC client"
+
+[features]
+default = []
+sqlx = ["dep:sqlx"]
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
+futures = { workspace = true }
+log = "0.4"
+reqwest = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tiktoken-rs = "0.5"
+tokio = { workspace = true }
+tokio-tungstenite = "0.24"
+tokio-util = { version = "0.7", features = ["codec", "io"] }
+url = { workspace = true }
+
+# Optional dependencies
+sqlx = { workspace = true, optional = true }
+
+[dev-dependencies]
+bytes = "1"
+criterion = { version = "0.5", features = ["async_tokio"] }
+proptest = { workspace = true }
+tempfile = "3"
+toml = "0.8"
+
+[[bench]]
+name = "context_bench"
+harness = false

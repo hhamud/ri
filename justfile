@@ -1,0 +1,156 @@
+# RI task runner (https://github.com/casey/just)
+#
+# Quick start:
+#   just desktop       # Build sandbox worker and launch the native GPUI app
+#   just build         # Build standalone ri-server + ri-cage-worker (release)
+#   just check         # Run clippy on core crates and type-check ri-desktop
+#   just test-all      # Run unit tests across all workspace crates
+#   just --list        # Show all available recipes
+#
+# Optional environment overrides:
+#   RI_DESKTOP_CARGO   # Cargo invocation for Rust 1.98+ crates (default: auto)
+#   RI_CAGE_SOCKET     # Linux ripd control socket (default: /run/ri-cage/ripd.sock)
+
+# Select Cargo toolchain for crates requiring Rust 1.98+ (ri-desktop, ri-cage-ebpf).
+# Uses default `cargo` when rustc >= 1.98, otherwise falls back to `cargo +nightly`.
+desktop_cargo := shell('''
+    export PATH="$HOME/.cargo/bin:$PATH"
+    if [ -n "${RI_DESKTOP_CARGO:-}" ]; then
+        printf '%s' "$RI_DESKTOP_CARGO"
+        exit 0
+    fi
+    ver="$(rustc --version 2>/dev/null | awk '{print $2}')"
+    major="${ver%%.*}"
+    rest="${ver#*.}"
+    minor="${rest%%.*}"
+    if [ "${major:-0}" -gt 1 ] || { [ "${major:-0}" -eq 1 ] && [ "${minor:-0}" -ge 98 ]; }; then
+        printf 'cargo'
+    elif rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+        printf 'cargo +nightly'
+    else
+        printf 'cargo'
+    fi
+''')
+
+# Explicit OS sandbox feature flags (default feature in Cargo.toml is `linux-ebpf`).
+# macOS builds use Seatbelt (`macos-sandbox`); Linux builds use eBPF LSM (`linux-ebpf`).
+server_features := if os() == "macos" {
+    "--no-default-features --features ri-server/macos-sandbox"
+} else {
+    "--no-default-features --features ri-server/linux-ebpf,ri-cage/linux-ebpf"
+}
+
+cage_features := if os() == "macos" {
+    "--no-default-features --features macos-sandbox"
+} else {
+    "--no-default-features --features linux-ebpf"
+}
+
+# List all available recipes
+default:
+    @just --list
+
+# ── Build & Run ───────────────────────────────────────────────────────────
+
+# Build the sandbox worker and launch the native GPUI desktop app
+desktop *args:
+    cargo build --release -p ri-cage-worker
+    {{desktop_cargo}} run --release -p ri-desktop -- {{args}}
+
+# Build the standalone server and sandbox worker (release)
+build:
+    cargo build --release -p ri-server -p ri-cage-worker {{server_features}}
+
+# ── Quality & Tests ───────────────────────────────────────────────────────
+
+# Lint core crates with clippy (-D warnings) and type-check ri-desktop
+check:
+    cargo clippy --locked --no-deps -p ri-sdk -p ri-session -p ri-cage-abi -p ri-cage-worker --all-targets -- -D warnings
+    cargo clippy --locked --no-deps -p ri-cage {{cage_features}} --all-targets -- -D warnings
+    cargo clippy --locked --no-deps -p ri-server {{server_features}} --all-targets -- -D warnings
+    {{desktop_cargo}} check --locked -p ri-desktop --all-targets
+
+# Run unit tests across all workspace crates
+test-all:
+    cargo test -p ri-sdk -p ri-session -p ri-engine -p ri-cage-abi -p ri-cage-worker
+    cargo test -p ri-cage {{cage_features}} --lib
+    cargo test -p ri-server {{server_features}} --lib
+    {{desktop_cargo}} test -p ri-desktop --lib
+
+# Run ri-desktop unit tests and type-check all desktop targets
+desktop-check:
+    {{desktop_cargo}} test -p ri-desktop --lib
+    {{desktop_cargo}} check -p ri-desktop --all-targets
+
+# Format all workspace Rust crates with rustfmt
+fmt:
+    cargo fmt --all
+
+# Verify workspace Rust formatting without modifying files
+fmt-check:
+    cargo fmt --all --check
+
+# ── OS Sandbox (ri-cage) ──────────────────────────────────────────────────
+
+# Build ri-cage with native OS sandbox support (Linux requires nightly + bpf-linker)
+cage-build:
+    cargo build -p ri-cage --release {{cage_features}}
+
+# Run ri-cage unit and corpus replay tests (plus eBPF unit tests on Linux)
+cage-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        {{desktop_cargo}} test --manifest-path crates/ri-cage-ebpf/Cargo.toml --lib
+    fi
+    cargo test -p ri-cage {{cage_features}} --lib
+    cargo test -p ri-cage {{cage_features}} --test fuzz_corpus_replay
+
+# Run OS sandbox integration tests (Seatbelt parity on macOS, BPF LSM on Linux)
+cage-integration:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        cargo test -p ri-cage {{cage_features}} --test macos_parity -- --nocapture
+    else
+        cargo test -p ri-cage {{cage_features}} --test integration -- --nocapture
+    fi
+
+# Run cage E2E tests against a live ripd daemon (Linux only; optional test filter)
+cage-e2e *filter:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SOCK=${RI_CAGE_SOCKET:-/run/ri-cage/ripd.sock}
+    if [[ ! -S "$SOCK" ]]; then
+        echo "== starting ripd (background) =="
+        mkdir -p "$(dirname "$SOCK")"
+        (cargo run -p ri-cage {{cage_features}} --bin ripd -- serve >/tmp/ripd-e2e.log 2>&1 &)
+        for _ in $(seq 1 50); do [[ -S "$SOCK" ]] && break; sleep 0.2; done
+        [[ -S "$SOCK" ]] || { echo "ripd failed to start"; tail -20 /tmp/ripd-e2e.log; exit 1; }
+    fi
+    cargo test -p ri-server {{server_features}} --test cage_e2e {{filter}} -- --ignored --nocapture
+
+# Check OS sandbox readiness (Seatbelt + worker on macOS, ripd + BPF links on Linux)
+verify-cage:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        [[ -x /usr/bin/sandbox-exec ]] || { echo "❌ /usr/bin/sandbox-exec not found"; exit 1; }
+        /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+        echo "✅ macOS Seatbelt (/usr/bin/sandbox-exec) is operational"
+        target_dir="${CARGO_TARGET_DIR:-./target}"
+        if [[ -x "$target_dir/release/ri-cage-worker" ]]; then
+            echo "✅ release worker binary: $target_dir/release/ri-cage-worker"
+        elif [[ -x "$target_dir/debug/ri-cage-worker" ]]; then
+            echo "✅ debug worker binary: $target_dir/debug/ri-cage-worker"
+        else
+            echo "⚠️  ri-cage-worker not built yet (run 'just build' or 'just desktop')"
+        fi
+    else
+        sock=${RI_CAGE_SOCKET:-/run/ri-cage/ripd.sock}
+        [[ -S "$sock" ]] || { echo "❌ no control socket at $sock"; exit 1; }
+        echo "✅ control socket $sock"
+        links=$(ls /sys/fs/bpf/ri-cage/links 2>/dev/null | wc -l)
+        echo "✅ $links pinned program links"
+        (( links > 0 )) || { echo "❌ no pinned links: enforcement is not attached"; exit 1; }
+    fi

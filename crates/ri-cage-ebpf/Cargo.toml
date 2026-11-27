@@ -1,0 +1,29 @@
+[package]
+name = "ri-cage-ebpf"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+aya-ebpf = "0.2.1"
+aya-ebpf-bindings = "0.2.0"
+aya-log-ebpf = "0.2"
+
+[build-dependencies]
+thiserror = "1"
+which = "8"
+
+[features]
+# Kept so older build scripts that passed `--features ebpf` still resolve.
+# The bpf bin is built by ri-cage/build.rs without that flag: current cargo
+# rejects `--features` for a package excluded from the workspace.
+ebpf = []
+
+[lib]
+name = "ri_cage_ebpf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ri-cage-ebpf"
+path = "src/main.rs"
+

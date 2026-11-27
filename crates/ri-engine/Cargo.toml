@@ -1,0 +1,31 @@
+[package]
+name = "ri-engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ri agent engine — LLM streaming, tool execution, context management, and compaction"
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+base64 = "0.22"
+chrono = { workspace = true, features = ["serde"] }
+futures = { workspace = true }
+jsonwebtoken = { workspace = true }
+log = "0.4"
+reqwest = { workspace = true }
+ri-sdk = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tiktoken-rs = "0.5"
+tokio = { workspace = true, features = ["process", "fs", "time", "net", "macros", "rt"] }
+tokio-util = "0.7"
+url = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+toml = "0.8"

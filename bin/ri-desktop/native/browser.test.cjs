@@ -1,0 +1,24 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const run = eval(fs.readFileSync(__dirname + '/browser.js', 'utf8'));
+class Input { constructor() { this.events = []; this.disabled = false; } getClientRects() { return [1]; } scrollIntoView() {} focus() {} click() { this.clicked = true; } dispatchEvent(e) { this.events.push(e.type); } }
+Object.defineProperty(Input.prototype, 'value', {get() {return this.v}, set(v) {this.v = v}});
+global.HTMLInputElement = Input;
+global.HTMLTextAreaElement = class extends Input {};
+global.HTMLSelectElement = class extends Input {};
+const el = new Input();
+el.innerText = 'Visible'; el.outerHTML = '<input>';
+global.document = {body: el, querySelector(s) { if (s === '[') throw Error('invalid selector'); return s === '#input' ? el : null; }};
+const payload = `quote'"\\\n</script>`;
+assert.deepEqual(JSON.parse(run({action:'fill', selector:'#input', value:payload})), {ok:true});
+assert.equal(el.value, payload);
+assert.deepEqual(el.events, ['input','change']);
+run({action:'click', selector:'#input'}); assert.equal(el.clicked, true);
+assert.deepEqual(JSON.parse(run({action:'extract'})), {text:'Visible', outer_html:'<input>'});
+assert.equal(JSON.parse(run({action:'eval', js:'2 + 3'})).text, '5');
+for (const selector of ['#missing', '[']) assert.throws(() => run({action:'click', selector}));
+el.disabled = true; assert.throws(() => run({action:'fill', selector:'#input', value:'x'})); el.disabled = false;
+assert.throws(() => run({action:'eval', js:'throw new Error("bad")'}), /bad/);
+assert.throws(() => run({action:'eval', js:'Promise.resolve(1)'}), /Async/);
+el.innerText = 'x'.repeat(512 * 1024); assert.throws(() => run({action:'extract'}), /exceeds/);
+console.log('browser DOM action contract: passed');

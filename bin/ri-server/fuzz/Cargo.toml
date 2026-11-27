@@ -1,0 +1,28 @@
+[package]
+name = "ri-server-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+tempfile = "3"
+
+[dependencies.ri-server]
+path = ".."
+default-features = false
+
+[dependencies.ri-sdk]
+path = "../../../crates/ri-sdk"
+
+[[bin]]
+name = "fuzz_workspace_parsers"
+path = "fuzz_targets/fuzz_workspace_parsers.rs"
+test = false
+doc = false

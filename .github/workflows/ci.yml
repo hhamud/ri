@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+
+  cage:
+    name: ri-cage (Linux build + policy tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install nightly + rust-src (eBPF build)
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+
+      - name: Install bpf-linker
+        run: cargo install bpf-linker --version 0.9.14
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Policy tests (unit + fuzzers)
+        run: cargo test --locked -p ri-cage --lib policy::
+
+      - name: eBPF host-side tests (net classification, prefix match, audit layout)
+        run: cargo test --manifest-path crates/ri-cage-ebpf/Cargo.toml --lib
+
+      - name: ri-cage unit tests (protocol, cgroup paths, dev_t encoding, audit layout)
+        run: cargo test --locked -p ri-cage --lib
+
+      - name: Server cage layer (policy template fuzzers, spawn-result mapping, audit parsing)
+        run: "cargo test --locked -p ri-server --lib cage::"
+
+      - name: Integration tests (auto-skip unless root + BPF LSM)
+        run: cargo test --locked -p ri-cage --test integration -- --nocapture
+
+      - name: Build ri-cage (eBPF + daemon)
+        run: cargo build --locked -p ri-cage --release
+
+      - name: Check kernel LSM support
+        run: |
+          if [ -r /sys/kernel/security/lsm ]; then
+            echo "active LSM list:"
+            cat /sys/kernel/security/lsm
+          else
+            echo "LSM list unavailable on this runner; live attach tests require a configured gateway"
+          fi
+          echo "note: full attach tests require 'bpf' in the LSM list (gateway kernel config)"
+  rust:
+    name: Rust core (build + test)
+    runs-on: ubuntu-latest
+    env:
+      AYA_BUILD_SKIP: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Build
+        run: |
+          cargo build --locked --workspace --exclude ri-desktop --no-default-features
+
+      - name: Formatting and lint
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --exclude ri-desktop --all-targets --no-default-features -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test --locked --workspace --exclude ri-desktop --no-default-features
+
+      - name: Replay workspace parser fuzz corpus
+        run: |
+          cargo check --locked --manifest-path bin/ri-server/fuzz/Cargo.toml --bins --target-dir target
+          cargo test --locked --manifest-path bin/ri-server/fuzz/Cargo.toml --target-dir target
+
+  desktop:
+    name: Native desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev pkg-config clang cmake xvfb mesa-vulkan-drivers
+      - name: Linux eBPF build toolchain
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          cargo install bpf-linker --version 0.9.14 --locked
+      - name: Check native desktop
+        run: cargo check --locked -p ri-desktop --tests
+      - name: macOS tests
+        if: runner.os == 'macOS'
+        run: cargo test --locked -p ri-desktop --lib
+      - name: Linux tests
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test --locked -p ri-desktop --lib
+      - name: macOS containment features and kernel enforcement
+        if: runner.os == 'macOS'
+        run: |
+          cargo check --locked -p ri-server --all-features
+          cargo test --locked -p ri-cage --no-default-features --features macos-sandbox --lib
+          cargo test --locked -p ri-server --no-default-features --features macos-sandbox --lib cage::
+      - name: Backend-disabled build
+        run: cargo check --locked -p ri-server --no-default-features --tests

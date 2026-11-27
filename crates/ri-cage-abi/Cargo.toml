@@ -1,0 +1,15 @@
+[package]
+name = "ri-cage-abi"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Zero-copy rkyv wire ABI for the sandboxed ri-cage-worker pipe"
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dependencies]
+rkyv.workspace = true
+serde = { workspace = true, optional = true }

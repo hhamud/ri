@@ -1,0 +1,29 @@
+name: Native macOS cage parity target
+
+# Full-parity target tests are deliberately red during implementation. Keep
+# them available as an explicit diagnostic run, outside the regression gate.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Native macOS parity target
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run all native parity target contracts
+        shell: bash
+        run: |
+          cargo test --locked -p ri-cage --no-default-features --features macos-sandbox --test macos_parity -- --test-threads=1 --nocapture 2>&1 | tee macos-parity.log
+      - name: Preserve parity results even when contracts fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-parity-results
+          path: macos-parity.log
+          if-no-files-found: warn

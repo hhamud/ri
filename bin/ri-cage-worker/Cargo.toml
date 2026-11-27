@@ -1,0 +1,29 @@
+[package]
+name = "ri-cage-worker"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ri-cage-worker"
+path = "src/main.rs"
+
+[dependencies]
+aho-corasick.workspace = true
+anyhow.workspace = true
+diffy.workspace = true
+fff-search.workspace = true
+globset.workspace = true
+ignore.workspace = true
+memchr.workspace = true
+# Pin notify to 9.0.0-rc.4 until fff-notify-debouncer-full 0.9.4 catches up to notify 9.0.0 final.
+notify = "=9.0.0-rc.4"
+parking_lot.workspace = true
+rayon.workspace = true
+regex.workspace = true
+ri-cage-abi.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

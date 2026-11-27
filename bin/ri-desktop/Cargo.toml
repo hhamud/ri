@@ -1,0 +1,70 @@
+[package]
+name = "ri-desktop"
+version.workspace = true
+edition = "2024"
+authors.workspace = true
+license.workspace = true
+description = "ri native desktop application (GPUI)"
+publish = false
+
+[lib]
+name = "ri_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ri-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+async-channel = "2.5"
+base64 = "0.22"
+chrono = { workspace = true }
+diffy = { workspace = true }
+dirs = { workspace = true }
+futures = { workspace = true }
+gpui = { package = "gpui-pre", version = "0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "0.3.14", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+jsonwebtoken = { workspace = true }
+oauth2 = { version = "4.4", default-features = false, features = ["reqwest"] }
+open = "5"
+openidconnect = { version = "3.5", default-features = false, features = ["reqwest"] }
+percent-encoding = { workspace = true }
+pulldown-cmark = "0.13"
+reqwest = { workspace = true }
+ri-sdk = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+sqlx = { workspace = true }
+tempfile = "3"
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-segmentation = "1.11"
+url = { workspace = true }
+uuid = { workspace = true }
+which = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3.1"
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSGraphics"] }
+raw-window-handle = "0.6.2"
+ri-server = { workspace = true, features = ["macos-sandbox"] }
+security-framework = "3.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ri-server = { workspace = true, features = ["linux-ebpf"] }
+
+[dev-dependencies]
+image = "0.25"
+proptest = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-tungstenite = "0.21"
+
+[features]
+# Enables GPUI's `test-support` so `Window::render_to_image` is available for
+# offscreen visual tests without macOS screen-recording permission.
+visual-capture = ["gpui/test-support", "gpui_platform/test-support"]

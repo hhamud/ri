@@ -1,0 +1,58 @@
+[package]
+name = "ri-cage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ri-cage: session sandbox policy compiler, macOS Seatbelt runner, and Linux eBPF daemon (ripd)"
+
+[features]
+default = ["linux-ebpf"]
+linux-ebpf = ["dep:aya", "dep:aya-log", "dep:aya-obj", "dep:log", "dep:env_logger", "dep:ri-cage-ebpf"]
+# Native macOS Seatbelt execution; never selected on Linux.
+macos-sandbox = []
+
+[lib]
+name = "ri_cage"
+
+[[bin]]
+name = "ripd"
+path = "src/bin/ripd.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+dirs-next.workspace = true
+libc.workspace = true
+moka.workspace = true
+parking_lot.workspace = true
+ri-cage-abi = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid.workspace = true
+
+# Linux-only (eBPF) stack
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = { workspace = true, optional = true }
+aya-log = { workspace = true, optional = true }
+aya-obj = { workspace = true, optional = true }
+log = { version = "0.4", optional = true }
+env_logger = { version = "0.11", optional = true }
+
+[build-dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+ri-cage-ebpf = { path = "../ri-cage-ebpf", optional = true }
+
+[dev-dependencies]
+tempfile = "3"

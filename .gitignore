@@ -1,0 +1,59 @@
+# Environment variables - contains API keys
+.env
+config.local.toml
+
+# Rust
+/target/
+**/*.rs.bk
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Session storage
+.local/
+/.lake
+.ri/profiles/**/sessions/
+
+# Documentation specs
+docs/spec/
+
+# Lean/Formal specification
+*.lean
+RiFormal/
+ri_formal/
+lakefile.toml
+lean-toolchain
+lake-manifest.json
+/.lake
+
+.pi/
+.ri/
+
+# Fuzzing (cargo-fuzz) build artifacts and crash artifacts
+**/fuzz/target/
+**/fuzz/artifacts/
+**/fuzz/coverage/
+**/fuzz/corpus/
+**/*.profraw
+**/*.profdata
+
+# local app bundles
+/dist/
+__pycache__/
+
+# eBPF crate build artifacts (built on the gateway, bpfel target)
+crates/ri-cage-ebpf/target/
+crates/ri-cage-ebpf/Cargo.lock
+
+# Local-only working notes, scratch space and agent tooling (never committed)
+/specs/
+/.scratch/
+/.agents/
