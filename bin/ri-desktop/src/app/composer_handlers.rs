@@ -361,6 +361,12 @@ impl RiApp {
                 }
             }),
             access_rule_path_input: self.access_rule_path_input.clone(),
+            on_press_away: Rc::new({
+                let entity = entity.clone();
+                move |_, cx| {
+                    entity.update(cx, |app, cx| app.dismiss_popovers(cx)).ok();
+                }
+            }),
         }
     }
 }

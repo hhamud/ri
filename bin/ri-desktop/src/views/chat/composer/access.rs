@@ -5,7 +5,7 @@ use gpui::{
 use ri_sdk::protocol::{HostAccessScope, SessionAccessMode, SessionAccessPolicy};
 
 use crate::callbacks::{ClickHandler, SessionAccessHandler};
-use crate::components::{ICON_XS, Icon, icon_at, menu_shell};
+use crate::components::{ICON_XS, Icon, click_away, icon_at, menu_shell};
 use crate::state::AppState;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::chat::ComposerHandlers;
@@ -51,7 +51,9 @@ pub(super) fn access_chip(
         ),
     };
     let on_toggle = handlers.on_access_menu.clone();
-    div()
+    // The chip and the popover it opens are one anchor: a press on either is
+    // the popover, a press anywhere else puts it away.
+    click_away(state.access_menu_open, handlers.on_press_away.clone())
         .relative()
         .flex_shrink_0()
         .child(

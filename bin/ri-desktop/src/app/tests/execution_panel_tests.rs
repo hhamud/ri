@@ -5,7 +5,7 @@
 //! panel is docked to the window's right edge, so its left edge is the handle.
 
 use gpui::{
-    AppContext, Entity, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    AppContext, Entity, Modifiers, MouseButton, ScrollDelta, ScrollSource, ScrollEvent, TestAppContext,
     TouchPhase, VisualTestContext, point, px, size,
 };
 use ri_sdk::execution::{ExecutionPlan, ExecutionStatus, ExecutionStep, StepStatus};
@@ -494,11 +494,12 @@ fn the_docked_panel_scrolls_the_whole_card(cx: &mut TestAppContext) {
 
     // A wheel gesture over the panel moves the whole card, not just the rows.
     let before = cx.debug_bounds("execution-checklist").expect("the card");
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: panel.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
     });
     cx.run_until_parked();
     let after = cx.debug_bounds("execution-checklist").expect("the card");
@@ -540,11 +541,12 @@ fn the_docked_panel_scroll_range_follows_a_height_resize(cx: &mut TestAppContext
 
     // Scroll past the end; the panel clamps, and the card's bottom inset is
     // what meets the bottom edge.
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: panel.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
     });
     cx.run_until_parked();
     let card = cx.debug_bounds("execution-checklist").expect("the card");

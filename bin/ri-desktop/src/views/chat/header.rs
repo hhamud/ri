@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::HeaderHandlers;
-use crate::components::{ICON_LG, ICON_MD, Icon, MENU_WIDTH, icon_at, menu_shell};
+use crate::components::{ICON_LG, ICON_MD, Icon, MENU_WIDTH, click_away, icon_at, menu_shell};
 use crate::state::{AppPage, AppState};
 use crate::theme::{
     FONT_MONO, FONT_SANS, Frost, SESSION_DRAWER_WIDTH, TRAFFIC_LIGHT_CLEARANCE, Theme, ThemeId,
@@ -47,7 +47,11 @@ pub fn chat_header(
     let total_undo_turns = undo_turns.len();
     let changes = session_change_count(state);
     let dark = theme.id == ThemeId::Nord;
-    div()
+    // The header is the menu's anchor: the control that opens it hangs at the
+    // end of this row and the menu below the row, so a press inside the header
+    // is the header's, and a press anywhere else in the window puts the menu
+    // away.
+    click_away(state.header_menu_open, handlers.on_press_away.clone())
         .id("chat-header")
         .w_full()
         .h(px(58.))

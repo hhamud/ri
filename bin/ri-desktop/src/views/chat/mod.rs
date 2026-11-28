@@ -1,6 +1,6 @@
 use crate::callbacks::{
-    ClickHandler, CopyCodeHandler, EditHandler, ModelHandler, PathsHandler, QuedMoveHandler,
-    SessionAccessHandler, StrHandler, ThinkingHandler,
+    ClickHandler, CopyCodeHandler, EditHandler, ModelHandler, OutsidePress, PathsHandler,
+    QuedMoveHandler, SessionAccessHandler, StrHandler, ThinkingHandler,
 };
 #[cfg(test)]
 use std::ops::Range;
@@ -54,6 +54,9 @@ pub struct HeaderHandlers {
     pub on_redo_latest: ClickHandler,
     /// Opens the Diff & Undo History panel.
     pub on_open_undo_history: ClickHandler,
+    /// A press away from the header menu: put it away. Escape is the same way
+    /// out from the keyboard.
+    pub on_press_away: OutsidePress,
 }
 
 /// Handler for an action addressed to a specific message id.
@@ -153,6 +156,9 @@ pub struct ComposerHandlers {
     pub on_open_dev_settings: ClickHandler,
     /// Text input for adding a folder path in Custom Access mode.
     pub access_rule_path_input: Entity<TextInput>,
+    /// A press away from the model picker, the thinking picker or the access
+    /// popover: put it away, the way Escape does.
+    pub on_press_away: OutsidePress,
 }
 
 /// `width_px` is the header's laid-out width. The workspace breadcrumb hides

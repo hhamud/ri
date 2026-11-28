@@ -1,6 +1,9 @@
 use super::meta::format_size_quiet;
 use super::*;
-use crate::components::{EmptyAction, MenuRow, empty_state, menu_row, menu_shell, row_action};
+use crate::callbacks::OutsidePress;
+use crate::components::{
+    EmptyAction, MenuRow, click_away, empty_state, menu_row, menu_shell, row_action,
+};
 use crate::theme::Frost;
 use crate::views::sessions::relative_when;
 use gpui::deferred;
@@ -16,6 +19,8 @@ struct FileRowHandlers {
     on_request_delete: StrHandler,
     /// Open or close this row's menu.
     on_menu: StrHandler,
+    /// A press away from this row's menu: put it away.
+    on_press_away: OutsidePress,
 }
 
 /// The handlers the row's menu needs.
@@ -221,6 +226,7 @@ pub(super) fn file_list(
             let on_copy_path = handlers.on_copy_path.clone();
             let on_ask_delete = handlers.on_ask_delete.clone();
             let on_file_menu = handlers.on_file_menu.clone();
+            let on_press_away = handlers.on_press_away.clone();
             let open_menu = state.file_menu.clone();
             let frost = state.frost;
             let selected_path = selected_path.clone();
@@ -240,6 +246,7 @@ pub(super) fn file_list(
                         on_copy_path: on_copy_path.clone(),
                         on_request_delete: on_ask_delete.clone(),
                         on_menu: on_file_menu.clone(),
+                        on_press_away: on_press_away.clone(),
                     },
                 )
             }
@@ -267,6 +274,7 @@ fn file_row(
         on_copy_path,
         on_request_delete,
         on_menu,
+        on_press_away,
     } = handlers;
     let path = file.path.clone();
     let kind = file_kind(&file.name, &file.mime);
@@ -348,7 +356,10 @@ fn file_row(
             // The actions never take part in the row's two-line layout: they
             // sit over its right edge, so a narrow column cannot wrap them into
             // a third line.
-            div()
+            // The row's actions and the menu they open are one anchor: the
+            // `⋯` toggles it, a press on the menu uses it, and a press
+            // anywhere else puts it away.
+            click_away(menu_open, on_press_away)
                 .relative()
                 .flex_shrink_0()
                 .h(px(28.))

@@ -1,5 +1,5 @@
 use super::*;
-use crate::callbacks::{ClickHandler, StrHandler};
+use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
 use crate::theme::Frost;
 use std::rc::Rc;
 
@@ -256,6 +256,8 @@ pub(in crate::views::sessions) struct WorkspaceHandlers {
     pub(in crate::views::sessions) on_choose: StrHandler,
     /// Expand/collapse the subagent sessions nested under one parent.
     pub(in crate::views::sessions) on_toggle_subagents: StrHandler,
+    /// A press away from any row's menu: put it away.
+    pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
 pub(super) fn workspace_block(
@@ -282,6 +284,7 @@ pub(super) fn workspace_block(
         on_toggle,
         on_choose,
         on_toggle_subagents,
+        on_press_away,
     } = handlers;
     let name = group.name.clone();
     let path = group.path.clone();
@@ -457,6 +460,7 @@ pub(super) fn workspace_block(
                             on_unarchive: on_unarchive.clone(),
                             on_menu: on_menu.clone(),
                             on_request_delete: on_request_delete.clone(),
+                            on_press_away: on_press_away.clone(),
                         },
                         on_toggle: on_toggle_subagents.clone(),
                         open_menu: open_menu.clone(),

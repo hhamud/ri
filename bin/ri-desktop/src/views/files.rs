@@ -1,4 +1,4 @@
-use crate::callbacks::{ClickHandler, FileSortHandler, StrHandler};
+use crate::callbacks::{ClickHandler, FileSortHandler, OutsidePress, StrHandler};
 
 use gpui::{
     FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
@@ -10,7 +10,9 @@ use crate::app::{
     FileKind, file_kind, file_kind_label, file_type_word, is_inline_text_previewable,
     preview_placeholder_for_kind,
 };
-use crate::components::{ICON_MD, ICON_SM, ICON_XS, Icon, MenuRow, icon_at, menu_row, menu_shell};
+use crate::components::{
+    ICON_MD, ICON_SM, ICON_XS, Icon, MenuRow, click_away, icon_at, menu_row, menu_shell,
+};
 use crate::state::{AppState, FileSort};
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 
@@ -51,6 +53,9 @@ pub struct FilesHandlers {
     pub on_back: ClickHandler,
     /// Empty the files filter, from the no-match empty state.
     pub on_clear_query: ClickHandler,
+    /// A press away from a row's `⋯` menu or the sort menu: put it away, the
+    /// way Escape does.
+    pub on_press_away: OutsidePress,
 }
 
 pub fn files_page(
@@ -212,8 +217,11 @@ pub fn files_page(
                     let sort = state.file_sort;
                     let open = state.file_sort_menu_open;
                     let on_sort = handlers.on_sort.clone();
+                    let on_press_away = handlers.on_press_away.clone();
                     el.child(
-                        div()
+                        // The sort control and the list it opens: a press on
+                        // either is the menu, a press anywhere else is not.
+                        click_away(open, on_press_away)
                             .relative()
                             .flex_shrink_0()
                             .child(

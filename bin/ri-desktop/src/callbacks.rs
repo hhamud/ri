@@ -16,6 +16,9 @@ use crate::state::{CompletionPing, FileSort, NetPosture, SettingsSection, UsageT
 
 /// No payload: a plain button.
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+/// No payload and no element: a press that was not for a popover, so the app
+/// puts the popover away. Escape asks for the same thing without a mouse.
+pub type OutsidePress = Rc<dyn Fn(&mut Window, &mut App)>;
 /// Carries the row or item id.
 pub type StrHandler = Rc<dyn Fn(String, &ClickEvent, &mut Window, &mut App)>;
 /// Carries a block id and the text to copy.

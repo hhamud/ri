@@ -237,6 +237,12 @@ impl RiApp {
                         .ok();
                 }
             }),
+            on_press_away: Rc::new({
+                let entity = entity.clone();
+                move |_, cx| {
+                    entity.update(cx, |app, cx| app.dismiss_popovers(cx)).ok();
+                }
+            }),
         }
     }
 
@@ -384,6 +390,12 @@ impl RiApp {
                     entity
                         .update(cx, |app, cx| app.toggle_undo_history_panel(cx))
                         .ok();
+                }
+            }),
+            on_press_away: Rc::new({
+                let entity = entity.clone();
+                move |_, cx| {
+                    entity.update(cx, |app, cx| app.dismiss_popovers(cx)).ok();
                 }
             }),
         }

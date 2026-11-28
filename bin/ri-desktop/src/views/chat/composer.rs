@@ -8,7 +8,7 @@ use ri_sdk::config::{ThinkingLevel, model_supports_reasoning_effort};
 use ri_sdk::protocol::PromptMode;
 
 use super::{ComposerHandlers, READING_PX, column_side, turn_metrics};
-use crate::components::{ICON_XS, Icon, MENU_WIDTH, icon_at, menu_shell};
+use crate::components::{ICON_XS, Icon, MENU_WIDTH, click_away, icon_at, menu_shell};
 use crate::state::AppState;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::limits::limit_ring;
@@ -147,6 +147,7 @@ pub fn composer_chrome(
     let selector = |id: &'static str, label: String, on_click: ClickHandler| {
         div()
             .id(id)
+            .debug_selector(move || id.into())
             .px(px(5.))
             .py(px(4.))
             .rounded(px(4.))
@@ -162,45 +163,51 @@ pub fn composer_chrome(
             .child(label)
             .child(icon_at(Icon::ChevronDown, ICON_XS).text_color(theme.brand))
     };
-    let model_chip = div()
-        .relative()
-        .flex_shrink_0()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.))
+    // Both pickers hang off the chips in this one container, so a press on
+    // either chip is the toggle and a press on a menu is the menu; anything
+    // else puts the picker away.
+    let model_chip = click_away(
+        state.model_menu_open || state.thinking_menu_open,
+        handlers.on_press_away.clone(),
+    )
+    .relative()
+    .flex_shrink_0()
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(selector(
+                "model-chip",
+                short_model.clone(),
+                handlers.on_model_menu.clone(),
+            ))
+            .when(show_thinking, |el| {
+                el.child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_size(px(12.))
+                        .text_color(theme.border)
+                        .child("/"),
+                )
                 .child(selector(
-                    "model-chip",
-                    short_model.clone(),
-                    handlers.on_model_menu.clone(),
+                    "thinking-chip",
+                    thinking.display_name().to_string(),
+                    handlers.on_thinking_menu.clone(),
                 ))
-                .when(show_thinking, |el| {
-                    el.child(
-                        div()
-                            .font_family(FONT_SANS)
-                            .text_size(px(12.))
-                            .text_color(theme.border)
-                            .child("/"),
-                    )
-                    .child(selector(
-                        "thinking-chip",
-                        thinking.display_name().to_string(),
-                        handlers.on_thinking_menu.clone(),
-                    ))
-                }),
-        )
-        .when(state.model_menu_open, |el| {
-            el.child(gpui::deferred(model_menu(theme, state, &handlers)))
-        })
-        .when(state.thinking_menu_open && show_thinking, |el| {
-            el.child(gpui::deferred(thinking_menu(
-                theme,
-                state.frost,
-                thinking,
-                handlers.on_select_thinking.clone(),
-            )))
-        });
+            }),
+    )
+    .when(state.model_menu_open, |el| {
+        el.child(gpui::deferred(model_menu(theme, state, &handlers)))
+    })
+    .when(state.thinking_menu_open && show_thinking, |el| {
+        el.child(gpui::deferred(thinking_menu(
+            theme,
+            state.frost,
+            thinking,
+            handlers.on_select_thinking.clone(),
+        )))
+    });
     let access_mode = session
         .map(|s| s.access_policy.mode)
         .unwrap_or_default();
