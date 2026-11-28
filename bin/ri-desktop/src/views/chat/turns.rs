@@ -34,7 +34,7 @@ impl RunSummary {
             );
         }
         if self.added > 0 || self.removed > 0 {
-            let _ = write!(out, "  ·  +{} −{}", self.added, self.removed);
+            let _ = write!(out, "  ·  {}", count_pair(self.added, self.removed));
         }
         if self.ms > 0 {
             out.push_str("  ·  ");
@@ -82,6 +82,46 @@ pub fn diff_stat(diff: &str) -> (usize, usize) {
     (added, removed)
 }
 
+/// The sides of a change that happened: `(Some("+3"), None)` for a file that
+/// only gained lines.
+///
+/// A zero side is not stated. `+0 −0` reads as "this file changed by no lines",
+/// which is either nothing to report or a change the call never measured.
+pub fn count_sides(added: usize, removed: usize) -> (Option<String>, Option<String>) {
+    (
+        (added > 0).then(|| format!("+{added}")),
+        (removed > 0).then(|| format!("−{removed}")),
+    )
+}
+
+/// `+3 −1`, `+3`, `−1`, or nothing — whichever of [`count_sides`] happened.
+pub fn count_pair(added: usize, removed: usize) -> String {
+    match count_sides(added, removed) {
+        (Some(added), Some(removed)) => format!("{added} {removed}"),
+        (Some(added), None) => added,
+        (None, Some(removed)) => removed,
+        (None, None) => String::new(),
+    }
+}
+
+/// The one file a call changed, if it changed one: `(path, added, removed)`.
+///
+/// A `read` reports the path it read and no diff. Treating that path as a
+/// change drew a "Files changed" panel over a run that read three files and
+/// edited none, one row per file with `+0 −0` beside it. A change is a diff
+/// with lines on one side or the other; a path on its own states nothing.
+pub(in crate::views::chat) fn changed_file(
+    presentation: &ri_sdk::tool::ToolPresentation,
+) -> Option<(&str, usize, usize)> {
+    let path = presentation.file_path.as_deref()?;
+    let (added, removed) = presentation
+        .diff
+        .as_deref()
+        .map(diff_stat)
+        .unwrap_or((0, 0));
+    (added > 0 || removed > 0).then_some((path, added, removed))
+}
+
 /// Roll a run's calls into one line.
 pub fn run_summary(run: &[Message]) -> RunSummary {
     let mut summary = RunSummary {
@@ -90,15 +130,12 @@ pub fn run_summary(run: &[Message]) -> RunSummary {
     };
     let mut paths: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for message in run {
-        if let Some(presentation) = message.tool_presentation.as_ref() {
-            if let Some(path) = presentation.file_path.as_deref() {
-                paths.insert(path);
-            }
-            if let Some(diff) = presentation.diff.as_deref() {
-                let (added, removed) = diff_stat(diff);
-                summary.added += added;
-                summary.removed += removed;
-            }
+        if let Some(presentation) = message.tool_presentation.as_ref()
+            && let Some((path, added, removed)) = changed_file(presentation)
+        {
+            paths.insert(path);
+            summary.added += added;
+            summary.removed += removed;
         }
         summary.ms += message.duration_ms.unwrap_or(0);
     }
@@ -137,16 +174,20 @@ pub(in crate::views::chat) fn run_stats_and_files(
         let Some(presentation) = message.tool_presentation.as_ref() else {
             continue;
         };
-        let (added, removed) = presentation
-            .diff
-            .as_deref()
-            .map(diff_stat)
-            .unwrap_or((0, 0));
-        summary.added += added;
-        summary.removed += removed;
-        let Some(path) = presentation.file_path.as_deref() else {
+        if excerpt.is_none()
+            && let Some(diff) = presentation
+                .diff
+                .as_deref()
+                .filter(|diff| !diff.trim().is_empty())
+            && let Some(path) = presentation.file_path.as_deref()
+        {
+            excerpt = Some((path.to_string().into(), cap_diff_excerpt(diff).into()));
+        }
+        let Some((path, added, removed)) = changed_file(presentation) else {
             continue;
         };
+        summary.added += added;
+        summary.removed += removed;
         if let Some(&idx) = by_path.get(path) {
             files[idx].added += added;
             files[idx].removed += removed;
@@ -159,20 +200,12 @@ pub(in crate::views::chat) fn run_stats_and_files(
                 removed,
             });
         }
-        if excerpt.is_none()
-            && let Some(diff) = presentation
-                .diff
-                .as_deref()
-                .filter(|diff| !diff.trim().is_empty())
-        {
-            excerpt = Some((path.to_string().into(), cap_diff_excerpt(diff).into()));
-        }
     }
     summary.files = files.len();
     (summary, files, excerpt)
 }
 
-/// Distinct paths in a run, plus the first diff capped for the answer panel.
+/// Distinct paths a run changed, plus the first diff capped for the answer panel.
 pub fn run_files(run: &[Message]) -> (Vec<FileStat>, Option<(String, String)>) {
     let mut files: Vec<FileStat> = Vec::new();
     let mut by_path: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -181,14 +214,18 @@ pub fn run_files(run: &[Message]) -> (Vec<FileStat>, Option<(String, String)>) {
         let Some(presentation) = message.tool_presentation.as_ref() else {
             continue;
         };
-        let Some(path) = presentation.file_path.as_deref() else {
+        if excerpt.is_none()
+            && let Some(diff) = presentation
+                .diff
+                .as_deref()
+                .filter(|diff| !diff.trim().is_empty())
+            && let Some(path) = presentation.file_path.as_deref()
+        {
+            excerpt = Some((path.to_string(), cap_diff_excerpt(diff)));
+        }
+        let Some((path, added, removed)) = changed_file(presentation) else {
             continue;
         };
-        let (added, removed) = presentation
-            .diff
-            .as_deref()
-            .map(diff_stat)
-            .unwrap_or((0, 0));
         if let Some(&idx) = by_path.get(path) {
             files[idx].added += added;
             files[idx].removed += removed;
@@ -200,14 +237,6 @@ pub fn run_files(run: &[Message]) -> (Vec<FileStat>, Option<(String, String)>) {
                 added,
                 removed,
             });
-        }
-        if excerpt.is_none()
-            && let Some(diff) = presentation
-                .diff
-                .as_deref()
-                .filter(|diff| !diff.trim().is_empty())
-        {
-            excerpt = Some((path.to_string(), cap_diff_excerpt(diff)));
         }
     }
     (files, excerpt)
@@ -320,15 +349,12 @@ pub fn turn_work_index(messages: &[Message], places: &[TurnPlace]) -> TurnWorkIn
             if !head_is_tool && candidate.role == MessageRole::Tool {
                 summary.actions += 1;
                 summary.ms += candidate.duration_ms.unwrap_or(0);
-                if let Some(pres) = candidate.tool_presentation.as_ref() {
-                    if let Some(path) = pres.file_path.as_deref() {
-                        paths.insert(path);
-                    }
-                    if let Some(diff) = pres.diff.as_deref() {
-                        let (added, removed) = diff_stat(diff);
-                        summary.added += added;
-                        summary.removed += removed;
-                    }
+                if let Some(pres) = candidate.tool_presentation.as_ref()
+                    && let Some((path, added, removed)) = changed_file(pres)
+                {
+                    paths.insert(path);
+                    summary.added += added;
+                    summary.removed += removed;
                 }
             }
         }

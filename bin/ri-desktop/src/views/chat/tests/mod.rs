@@ -234,14 +234,15 @@ fn a_run_summarises_its_calls() {
     let summary = run_summary(&run);
 
     assert_eq!(summary.actions, 3);
-    // Two *distinct* paths, though app.rs appears twice.
-    assert_eq!(summary.files, 2);
+    // One *distinct* path reported changed lines, though app.rs appears twice.
+    // The third call read a file and reported no diff, so it claims no change.
+    assert_eq!(summary.files, 1);
     assert_eq!(summary.added, 3);
     assert_eq!(summary.removed, 1);
     assert_eq!(summary.ms, 2_900);
     assert_eq!(
         summary.line(),
-        "3 actions  ·  2 files changed  ·  +3 −1  ·  2.9s"
+        "3 actions  ·  1 file changed  ·  +3 −1  ·  2.9s"
     );
 }
 
@@ -476,9 +477,84 @@ fn a_summary_omits_what_did_not_happen() {
         "1 action"
     );
     assert_eq!(
-        run_summary(&[tool("a", Some("x.rs"), None, Some(500))]).line(),
-        "1 action  ·  1 file changed  ·  500ms"
+        run_summary(&[tool("a", Some("x.rs"), Some("+one"), Some(500))]).line(),
+        "1 action  ·  1 file changed  ·  +1  ·  500ms"
     );
+}
+
+/// A `read` answers with the path it read and no diff. Taking that path as a
+/// change drew a "Files changed" panel under an answer that edited nothing, one
+/// row per file read with `+0 −0` beside it.
+#[test]
+fn a_read_is_not_a_changed_file() {
+    let run = vec![
+        tool("r1", Some("src/app.rs"), None, Some(40)),
+        tool("r2", Some("src/theme.rs"), None, Some(40)),
+    ];
+
+    let summary = run_summary(&run);
+    assert_eq!(summary.files, 0, "no call reported a changed line");
+    assert_eq!(summary.line(), "2 actions  ·  80ms");
+
+    let (files, excerpt) = run_files(&run);
+    assert!(files.is_empty(), "nothing to list under the answer");
+    assert!(excerpt.is_none(), "no diff to show");
+
+    // The work log's own totals agree: two calls, no change. The head is the
+    // thought that opened the turn, so it aggregates the two calls beneath it.
+    let mut call_one = run[0].clone();
+    let mut call_two = run[1].clone();
+    call_one.tool_name = Some("read".into());
+    call_two.tool_name = Some("read".into());
+    let mut aside = msg("a", MessageRole::Assistant);
+    aside.reasoning = Some("read the two files first".into());
+    let messages = vec![msg("u", MessageRole::User), aside, call_one, call_two];
+    let places = turn_places(&messages);
+    let work = turn_work_index(&messages, &places);
+    let head = work.head_at(1).expect("asides head the log");
+    assert_eq!(head.summary.actions, 2);
+    assert_eq!(head.summary.files, 0, "two reads are not two files changed");
+}
+
+/// A write of identical content changes no line, so it reports no change.
+#[test]
+fn a_diff_without_changed_lines_is_not_a_change() {
+    let run = vec![tool("w", Some("src/app.rs"), Some("{}"), None)];
+    assert_eq!(run_summary(&run).files, 0);
+    assert!(run_files(&run).0.is_empty());
+}
+
+/// `+0 −0` is not a statement about anything, and a new file loses no lines.
+#[test]
+fn counts_state_only_the_side_that_happened() {
+    assert_eq!(count_pair(0, 0), "");
+    assert_eq!(count_pair(4, 0), "+4");
+    assert_eq!(count_pair(0, 2), "−2");
+    assert_eq!(count_pair(4, 2), "+4 −2");
+    assert_eq!(count_sides(4, 0), (Some("+4".to_string()), None));
+    assert_eq!(count_sides(0, 2), (None, Some("−2".to_string())));
+    assert_eq!(count_sides(0, 0), (None, None));
+}
+
+/// A failure footer states the change it measured, and says "no files changed"
+/// only when the call reported no diff at all.
+#[test]
+fn a_failed_call_states_the_change_it_measured() {
+    assert_eq!(
+        super::tools::failure_footer("boom", None),
+        "Failed · no files changed"
+    );
+    assert_eq!(
+        super::tools::failure_footer("boom", Some((3, 1))),
+        "Failed · +3 −1"
+    );
+    assert_eq!(
+        super::tools::failure_footer("boom", Some((3, 0))),
+        "Failed · +3"
+    );
+    // A binary diff has lines on neither side; the verdict stands alone rather
+    // than printing `+0 −0` or denying that a file changed.
+    assert_eq!(super::tools::failure_footer("boom", Some((0, 0))), "Failed");
 }
 
 #[test]

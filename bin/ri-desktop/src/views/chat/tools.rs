@@ -115,8 +115,18 @@ pub(in crate::views::chat) fn failure_footer(
         "Failed"
     };
     match changed {
-        Some((added, removed)) => format!("{verdict} · +{added} −{removed}"),
         None => format!("{verdict} · no files changed"),
+        Some((added, removed)) => {
+            let counts = count_pair(added, removed);
+            // A binary diff has no countable lines. It still changed a file, so
+            // the footer keeps the verdict and states no counts rather than
+            // printing `+0 −0` or claiming nothing happened.
+            if counts.is_empty() {
+                verdict.to_string()
+            } else {
+                format!("{verdict} · {counts}")
+            }
+        }
     }
 }
 
