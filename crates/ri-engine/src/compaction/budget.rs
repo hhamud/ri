@@ -118,6 +118,75 @@ pub async fn summarize_slice(
 /// measurement dwarfs the estimate cannot fold a request down to nothing.
 const MIN_RECOVERED_CEILING: usize = 2_000;
 
+/// Fold finished work *before* the request is at the window limit.
+///
+/// Compaction used to start at the last possible moment: a completed checklist
+/// step, or a request already at — or refused for exceeding — the window. A turn
+/// that never publishes a checklist therefore grew unchecked until the request
+/// was over budget, one oversized tool result short of a request the live round
+/// could no longer be kept in, and every round on the way there paid to re-send
+/// a transcript a summary could have replaced.
+///
+/// This is that same fold — same boundary, same cumulative summary, same
+/// summariser — taken at [`ContextConfig::auto_compact_at`]: between rounds,
+/// while the round that just finished is complete and the next instruction is
+/// not yet in flight. It only ever *folds*. No window is invented, no request is
+/// refused, and when there is nothing finished to fold (the summary and the
+/// live round are all that is left) it does nothing and the ceiling check still
+/// decides what happens next.
+///
+/// Returns the estimated request size at which history was folded, or `None`
+/// when the request was left alone.
+#[allow(clippy::too_many_arguments)]
+pub async fn auto_compact_cached(
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    state: &mut CompactionState,
+    tools: &[crate::api_types::ToolDefinition],
+    config: &ContextConfig,
+    reserved_output: usize,
+    summarizer: &dyn SliceSummarizer,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    estimator: &dyn TokenEstimator,
+    cache: &mut crate::text::TokenEstimateCache,
+) -> Option<usize> {
+    let estimate = cache.estimate_request(estimator, messages, tools, reserved_output);
+    let trigger = config.auto_compact_at();
+    if estimate <= trigger {
+        return None;
+    }
+    // Only the trail behind the round in flight is finished work. When the
+    // summary and the live round are all that is left there is nothing to fold:
+    // the round is what it is, and folding it would only cost a request.
+    let cut = crate::text::safe_tail_start(messages);
+    if cut <= state.summary_slot() {
+        return None;
+    }
+    let reason = format!(
+        "automatic compaction: {}% of the window",
+        config.ceiling_percent(estimate)
+    );
+    log::info!(
+        "folding history at about {estimate} estimated tokens ({reason}); \
+         the fold point is {trigger} and the window is {ceiling}",
+        ceiling = config.fold_ceiling()
+    );
+    // Nothing finished to fold after all: the request is left to the ceiling
+    // check below, which is the only place allowed to refuse anything.
+    compact(
+        messages,
+        state,
+        cut,
+        &reason,
+        summarizer,
+        event_tx,
+        estimator,
+        config.fold_input_budget(reserved_output),
+    )
+    .await?;
+    cache.invalidate_messages();
+    Some(estimate)
+}
+
 /// Recover from a provider that refused a request as too long.
 ///
 /// The refusal is the provider stating a fact ri could not know — the window it

@@ -12,6 +12,20 @@
 //! rejected. A request the provider refuses anyway is not fatal: the refusal
 //! names the window the provider enforces, which
 //! [`budget::recover_from_overflow`] learns, folds under and retries.
+//!
+//! A fold is taken at four points, cheapest first:
+//!
+//! 1. a checklist step became `complete` — that slice is finished work;
+//! 2. between rounds, once a request reaches
+//!    [`ri_sdk::context::ContextConfig::auto_compact_at`] (see
+//!    [`budget::auto_compact_cached`]) — the trail of finished rounds becomes a
+//!    summary while the request still has headroom, so a turn without a
+//!    checklist does not grow to the ceiling before anything happens;
+//! 3. at the ceiling, when a request would not fit at all ([`budget::enforce_budget`]);
+//! 4. when a provider refuses a request as too long ([`budget::recover_from_overflow`]).
+//!
+//! Only 3 and 4 can refuse anything, and 3 refuses only against a window the
+//! model actually published.
 
 #![allow(clippy::module_inception)]
 

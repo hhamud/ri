@@ -36,6 +36,22 @@ pub const MESSAGE_OVERHEAD: usize = 4;
 /// fallback.
 pub const UNKNOWN_WINDOW_FOLD_CEILING: usize = 256_000;
 
+/// Share of the fold ceiling at which history folds *before* it is a problem.
+///
+/// Compaction used to start at the last possible moment: a request already at
+/// the ceiling, or a provider refusing one. A turn that never publishes a
+/// checklist grew unchecked until then, one oversized tool result away from a
+/// request the live round could no longer be kept in — and every round on the
+/// way there paid to re-send a transcript a summary could have replaced. The
+/// fold point sits above what a normal round reaches — so an ordinary turn never
+/// folds — and low enough that a single tool result rarely crosses the rest of
+/// the window in one step. Expressed as three quarters, the headroom left above
+/// it is the same whether the window is published or merely assumed.
+pub const AUTO_COMPACT_NUMERATOR: usize = 3;
+
+/// Denominator of [`AUTO_COMPACT_NUMERATOR`].
+pub const AUTO_COMPACT_DENOMINATOR: usize = 4;
+
 /// Context window configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ContextConfig {
@@ -91,6 +107,31 @@ impl ContextConfig {
     /// window no longer hands the model a slice of unbounded size.
     pub fn fold_input_budget(&self, reserved_output: usize) -> usize {
         self.fold_ceiling().saturating_sub(reserved_output)
+    }
+
+    /// Request size at which history folds proactively.
+    ///
+    /// Measured on the same scale as [`Self::fold_ceiling`] — the whole request,
+    /// completion reserve included — so the caller compares like with like. It
+    /// exists for every window: an unknown one folds at the same fraction of
+    /// [`UNKNOWN_WINDOW_FOLD_CEILING`], which is a fold point like any other and
+    /// never a number a request is refused against.
+    pub fn auto_compact_at(&self) -> usize {
+        self.fold_ceiling().saturating_mul(AUTO_COMPACT_NUMERATOR) / AUTO_COMPACT_DENOMINATOR
+    }
+
+    /// How full the fold ceiling is, as a whole percentage.
+    ///
+    /// This is what a fold reports about itself. It is measured against
+    /// [`Self::fold_ceiling`] rather than [`Self::context_window`] so it is
+    /// defined for a provider that publishes no window, and so the number never
+    /// disagrees with the check that triggered the fold.
+    pub fn ceiling_percent(&self, tokens: usize) -> usize {
+        let ceiling = self.fold_ceiling();
+        if ceiling == 0 {
+            return 0;
+        }
+        tokens.saturating_mul(100) / ceiling
     }
 
     /// Fraction of the budget a request of `tokens` consumes (may exceed 1.0).
@@ -251,6 +292,54 @@ mod tests {
             ContextConfig::with_context_window(1_048_576).fold_input_budget(8_192),
             1_040_384
         );
+    }
+
+    #[test]
+    fn history_folds_before_the_window_is_full() {
+        let config = ContextConfig::with_context_window(128_000);
+        assert_eq!(config.auto_compact_at(), 96_000);
+        assert!(
+            config.auto_compact_at() < config.fold_ceiling(),
+            "the proactive fold point must come before the ceiling, or it is not proactive"
+        );
+        assert_eq!(config.ceiling_percent(96_000), 75);
+        assert_eq!(config.ceiling_percent(64_000), 50);
+        assert_eq!(
+            config.ceiling_percent(128_000),
+            100,
+            "the ceiling itself reads as full"
+        );
+        assert_eq!(config.ceiling_percent(0), 0);
+        assert!(
+            config.ceiling_percent(usize::MAX) < usize::MAX / 2,
+            "an absurd estimate must not overflow into a nonsense percentage"
+        );
+    }
+
+    #[test]
+    fn an_unknown_window_still_folds_early() {
+        let config = ContextConfig::default();
+        assert_eq!(
+            config.auto_compact_at(),
+            UNKNOWN_WINDOW_FOLD_CEILING * AUTO_COMPACT_NUMERATOR / AUTO_COMPACT_DENOMINATOR
+        );
+        assert!(config.auto_compact_at() < config.fold_ceiling());
+        assert_eq!(
+            config.ceiling_percent(config.auto_compact_at()),
+            75,
+            "the fallback fold point is the same fraction of the assumed ceiling"
+        );
+        assert!(
+            !config.is_known(),
+            "folding early is not guessing a window: the window is still unknown"
+        );
+    }
+
+    #[test]
+    fn a_small_window_folds_early_too() {
+        let config = ContextConfig::with_context_window(8_000);
+        assert_eq!(config.auto_compact_at(), 6_000);
+        assert_eq!(config.ceiling_percent(6_000), 75);
     }
 
     #[test]

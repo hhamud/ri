@@ -1177,6 +1177,187 @@ mod compaction_tests {
         }
     }
 
+    /// A round in flight: the assistant asked for a tool.
+    fn assistant_with_tool_call(text: &str) -> crate::api_types::ChatMessage {
+        crate::api_types::ChatMessage {
+            role: MessageRole::Assistant,
+            content: ContentField::text(text),
+            tool_calls: Some(vec![crate::api_types::ToolCall {
+                id: "call-1".into(),
+                call_type: "function".into(),
+                function: crate::api_types::FunctionCall {
+                    name: "bash".into(),
+                    arguments: r#"{"command":"cargo test"}"#.into(),
+                },
+            }]),
+            tool_call_id: None,
+            reasoning_content: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn history_at_the_fold_point_is_folded_before_the_next_round() {
+        let summarizer = RecordingSummarizer::new("SUMMARY: finished rounds");
+        let seen = summarizer.seen();
+        let estimator = ri_sdk::context::WordCountEstimator;
+        // A 2_000-token window: 1_500 is where folding starts, 2_000 the ceiling.
+        let config = ContextConfig::with_context_window(2_000);
+        let mut messages = vec![system("persona")];
+        for index in 0..7 {
+            messages.push(user(&format!(
+                "finished round {index} {}",
+                "x ".repeat(200)
+            )));
+        }
+        messages.push(user("CURRENT QUESTION"));
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let estimate = cache.estimate_request(&estimator, &messages, &[], 256);
+        assert!(
+            estimate > config.auto_compact_at(),
+            "this test must sit above the fold point, got {estimate}"
+        );
+        assert!(
+            estimate < config.fold_ceiling(),
+            "and below the ceiling, or it proves nothing about folding early: {estimate}"
+        );
+
+        let mut state = CompactionState::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let folded = crate::compaction::auto_compact_cached(
+            &mut messages,
+            &mut state,
+            &[],
+            &config,
+            256,
+            &summarizer,
+            &tx,
+            &estimator,
+            &mut cache,
+        )
+        .await;
+
+        assert_eq!(
+            folded,
+            Some(estimate),
+            "the fold reports the size it fired at"
+        );
+        assert_eq!(state.compactions, 1);
+        assert_eq!(
+            messages.last().unwrap().content.as_plain_text(),
+            Some("CURRENT QUESTION"),
+            "the instruction the next round is for is never folded"
+        );
+        assert!(messages[1]
+            .content
+            .as_plain_text()
+            .unwrap()
+            .contains("Compacted work summary"));
+        assert!(
+            seen.lock().await[0].contains("finished round 0"),
+            "the finished trail went to the summariser"
+        );
+        let mut reasons = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            if let EngineEvent::ContextCompacted { reason, .. } = event {
+                reasons.push(reason);
+            }
+        }
+        assert_eq!(reasons.len(), 1, "one fold, one event: {reasons:?}");
+        assert!(
+            reasons[0].contains("automatic compaction") && reasons[0].contains('%'),
+            "the fold says why it happened and how full the window was: {reasons:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn history_below_the_fold_point_is_left_alone() {
+        // Three quarters is the trigger, not a suggestion: a request that still
+        // has headroom must not cost a summary request.
+        let summarizer = RecordingSummarizer::new("SUMMARY");
+        let seen = summarizer.seen();
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let config = ContextConfig::with_context_window(20_000);
+        let mut messages = vec![system("persona")];
+        for index in 0..7 {
+            messages.push(user(&format!(
+                "finished round {index} {}",
+                "x ".repeat(200)
+            )));
+        }
+        messages.push(user("CURRENT QUESTION"));
+        let before = messages.len();
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let folded = crate::compaction::auto_compact_cached(
+            &mut messages,
+            &mut CompactionState::default(),
+            &[],
+            &config,
+            256,
+            &summarizer,
+            &tx,
+            &estimator,
+            &mut cache,
+        )
+        .await;
+
+        assert_eq!(folded, None);
+        assert_eq!(messages.len(), before, "history is untouched");
+        assert!(
+            seen.lock().await.is_empty(),
+            "no summary request is made below the fold point"
+        );
+        assert!(rx.try_recv().is_err(), "and nothing is announced");
+    }
+
+    #[tokio::test]
+    async fn an_oversized_live_round_is_not_summarised_again() {
+        // A round can be over the fold point on its own — one huge tool result
+        // is enough. There is no finished work left to fold, so the automatic
+        // fold makes no request and leaves the verdict to the ceiling check.
+        let summarizer = RecordingSummarizer::new("SUMMARY");
+        let seen = summarizer.seen();
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let config = ContextConfig::with_context_window(2_000);
+        let mut state = CompactionState {
+            summary: Some("earlier work".into()),
+            ..Default::default()
+        };
+        let mut messages = vec![
+            system("persona"),
+            crate::compaction::summary_message("earlier work"),
+            assistant_with_tool_call("reading the thing"),
+            tool(&format!("huge {}", "x ".repeat(3_000))),
+        ];
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let estimate = cache.estimate_request(&estimator, &messages, &[], 256);
+        assert!(
+            estimate > config.fold_ceiling(),
+            "the live round alone must be over the window for this to be the case: {estimate}"
+        );
+
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let folded = crate::compaction::auto_compact_cached(
+            &mut messages,
+            &mut state,
+            &[],
+            &config,
+            256,
+            &summarizer,
+            &tx,
+            &estimator,
+            &mut cache,
+        )
+        .await;
+
+        assert_eq!(folded, None);
+        assert_eq!(state.compactions, 0);
+        assert!(
+            seen.lock().await.is_empty(),
+            "nothing finished to fold, so no summary request is made"
+        );
+    }
+
     #[tokio::test]
     async fn folding_replaces_the_slice_with_one_summary_message() {
         let _engine = engine();
@@ -1623,6 +1804,17 @@ mod compaction_tests {
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
         summarizer: Box<dyn SliceSummarizer>,
     ) -> (Result<String>, Vec<EngineEvent>) {
+        // The window a real turn runs against, so an ordinary turn never folds.
+        run_loop_windowed(api_url, history, summarizer, 128_000, 512).await
+    }
+
+    async fn run_loop_windowed(
+        api_url: &str,
+        history: Vec<ri_sdk::session::ChatMessageWrapper>,
+        summarizer: Box<dyn SliceSummarizer>,
+        window: usize,
+        max_tokens: u32,
+    ) -> (Result<String>, Vec<EngineEvent>) {
         let mut registry = ToolRegistry::new();
         let _ = registry.register(Box::new(ChecklistStub));
         let workspace = tempfile::tempdir().expect("workspace");
@@ -1645,14 +1837,14 @@ mod compaction_tests {
                 history,
                 compacted_summary: None,
                 summarizer_override: Some(summarizer),
-                context_override: Some(ContextConfig::with_context_window(128_000)),
+                context_override: Some(ContextConfig::with_context_window(window)),
                 api_key: None,
                 model_override: None,
                 provider_override: None,
                 persona_prompt: Some("be brief".into()),
                 api_url_override: None,
                 api_key_override: None,
-                max_tokens_override: Some(512),
+                max_tokens_override: Some(max_tokens),
                 attachments: None,
                 supports_vision: false,
                 session_id: None,
@@ -1699,6 +1891,51 @@ mod compaction_tests {
             ],
         };
         serde_json::to_string(&plan).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_turn_over_the_fold_point_compacts_before_its_first_request() {
+        if !require_loopback("a_turn_over_the_fold_point_compacts_before_its_first_request") {
+            return;
+        }
+        let (url, bodies) = spawn_llm(|_| sse_content("done")).await;
+        // Past the fold point of a 4_000-token window whatever the tokenizer
+        // says: this test is about *when* the fold happens, not about counting.
+        let history: Vec<_> = (0..20)
+            .map(|index| {
+                ri_sdk::session::ChatMessageWrapper::user(&format!(
+                    "ROUND-{index} {}",
+                    "x ".repeat(400)
+                ))
+            })
+            .collect();
+        let (result, events) = run_loop_windowed(
+            &url,
+            history,
+            Box::new(RecordingSummarizer::new("SUMMARY-AUTO")),
+            4_000,
+            512,
+        )
+        .await;
+
+        assert_eq!(result.unwrap(), "done", "the turn still answers");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                EngineEvent::ContextCompacted { reason, .. }
+                    if reason.contains("automatic compaction")
+            )),
+            "the fold taken before the ceiling check is the automatic one: {events:?}"
+        );
+        let bodies = bodies.lock().await;
+        assert!(
+            bodies[0].contains("SUMMARY-AUTO"),
+            "the very first request already carries the summary"
+        );
+        assert!(
+            !bodies[0].contains("ROUND-0"),
+            "and not the transcript it replaced"
+        );
     }
 
     #[tokio::test]
