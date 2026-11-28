@@ -114,11 +114,106 @@ pub async fn summarize_slice(
     summary.context("compaction had nothing to fold")
 }
 
+/// Smallest ceiling a recovered window is expressed in, so a provider whose
+/// measurement dwarfs the estimate cannot fold a request down to nothing.
+const MIN_RECOVERED_CEILING: usize = 2_000;
+
+/// Recover from a provider that refused a request as too long.
+///
+/// The refusal is the provider stating a fact ri could not know — the window it
+/// enforces — so it is learned here and the history is folded to fit it, at
+/// which point the caller retries the request instead of ending the turn.
+///
+/// The learned window is expressed in *this* estimator's units: when the
+/// provider counted more tokens than the estimate did, the estimate is
+/// undercounting and the ceiling is scaled down by the same factor, so the fold
+/// target stays a real limit rather than a number the estimator agrees with and
+/// the provider does not.
+///
+/// Returns the window the provider named, for the caller to persist.
+#[allow(clippy::too_many_arguments)]
+pub async fn recover_from_overflow(
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    state: &mut CompactionState,
+    tools: &[crate::api_types::ToolDefinition],
+    config: &mut ContextConfig,
+    reserved_output: usize,
+    rejection: ri_sdk::api::ContextLengthRejection,
+    summarizer: &dyn SliceSummarizer,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    estimator: &dyn TokenEstimator,
+    cache: &mut crate::text::TokenEstimateCache,
+) -> Result<Option<usize>> {
+    let measured = cache.estimate_request(estimator, messages, tools, reserved_output);
+    let learned = rejection.window.filter(|window| *window > 0);
+    if let Some(window) = learned {
+        let ceiling = match rejection
+            .requested
+            .filter(|requested| *requested > measured && measured > 0)
+        {
+            Some(requested) => {
+                (window.saturating_mul(measured) / requested).max(MIN_RECOVERED_CEILING)
+            }
+            None => window,
+        };
+        log::warn!(
+            "provider refused the request at {measured} estimated tokens (it counted {}); \
+             learning a {window}-token window, enforced as {ceiling}",
+            rejection
+                .requested
+                .map(|requested| requested.to_string())
+                .unwrap_or_else(|| "an unstated count".to_string())
+        );
+        config.context_window = ceiling;
+    }
+    // The provider has already rejected this request, so the budget arithmetic
+    // is not trustworthy for this turn: fold once unconditionally.
+    let fold_budget = config.fold_input_budget(reserved_output);
+    let slot = state.summary_slot();
+    let cut = crate::text::safe_tail_start(messages);
+    let end = if cut > slot {
+        Some(cut)
+    } else {
+        crate::text::instruction_start(messages).filter(|cut| *cut > slot)
+    };
+    if let Some(end) = end {
+        compact(
+            messages,
+            state,
+            end,
+            "provider refused the request as too long",
+            summarizer,
+            event_tx,
+            estimator,
+            fold_budget,
+        )
+        .await;
+        cache.invalidate_messages();
+    }
+    enforce_budget_cached(
+        messages,
+        state,
+        tools,
+        config,
+        reserved_output,
+        summarizer,
+        event_tx,
+        estimator,
+        cache,
+    )
+    .await?;
+    Ok(learned)
+}
+
 /// Keep the request inside the model window.
 ///
-/// Compaction is the only way history gets shorter; when even a fully
-/// compacted request cannot fit, the engine says so instead of sending a
-/// request the provider will reject.
+/// Compaction is the only way history gets shorter. Two folds are tried before
+/// the engine gives up: the trail behind the live round, then the live round
+/// itself, keeping only the instruction the request is for. When even that
+/// leaves a request over a window ri knows about, the engine says so instead of
+/// sending a request the provider will reject — but a window ri does *not* know
+/// is never treated as a verdict, only as a fold point (see
+/// [`ri_sdk::context::ContextConfig::fold_ceiling`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn enforce_budget(
     messages: &mut Vec<crate::api_types::ChatMessage>,
@@ -161,12 +256,13 @@ pub async fn enforce_budget_cached(
     cache: &mut crate::text::TokenEstimateCache,
 ) -> Result<()> {
     let mut estimate = cache.estimate_request(estimator, messages, tools, reserved_output);
-    let budget = config.context_window;
-    // An unknown window is never enforced: only the provider knows its real
-    // limit, and refusing against a guessed one dead-ends the turn.
-    if !config.is_known() || estimate <= budget {
+    // A window ri knows is enforced as given; an unknown one folds at the
+    // fallback ceiling and is never refused against.
+    let ceiling = config.fold_ceiling();
+    if estimate <= ceiling {
         return Ok(());
     }
+    let fold_budget = config.fold_input_budget(reserved_output);
     let cut = crate::text::safe_tail_start(messages);
     if cut > state.summary_slot() {
         compact(
@@ -177,13 +273,44 @@ pub async fn enforce_budget_cached(
             summarizer,
             event_tx,
             estimator,
-            config.input_budget(reserved_output),
+            fold_budget,
         )
         .await;
         cache.invalidate_messages();
         estimate = cache.estimate_request(estimator, messages, tools, reserved_output);
     }
-    if estimate > budget {
+    // The round in flight is itself over the ceiling — a single oversized tool
+    // result is enough. Keep the instruction and fold everything before it
+    // rather than sending a request that cannot fit.
+    if estimate > ceiling {
+        let hard_cut = crate::text::instruction_start(messages);
+        if let Some(cut) = hard_cut.filter(|cut| *cut > state.summary_slot()) {
+            compact(
+                messages,
+                state,
+                cut,
+                "context-window pressure (instruction kept)",
+                summarizer,
+                event_tx,
+                estimator,
+                fold_budget,
+            )
+            .await;
+            cache.invalidate_messages();
+            estimate = cache.estimate_request(estimator, messages, tools, reserved_output);
+        }
+    }
+    if estimate > ceiling {
+        if !config.is_known() {
+            // Nothing was guessed, so nothing is refused: the provider decides,
+            // and if it refuses it names the window it enforces (the engine
+            // then learns it and retries).
+            log::warn!(
+                "request still about {estimate} tokens after folding; the model window is unknown, \
+                 so the provider decides"
+            );
+            return Ok(());
+        }
         let _ = event_tx.send(EngineEvent::ContextOverflow {
             estimated_tokens: estimate,
             context_window: config.context_window,
@@ -191,9 +318,10 @@ pub async fn enforce_budget_cached(
         anyhow::bail!(
             concat!(
                 "This request needs about {estimate} tokens but the model window is ",
-                "{window}. The remaining prompt is a single message that compaction ",
-                "cannot shorten: start a new session (or branch) and reference this ",
-                "one, or switch to a larger-context model."
+                "{window}. Compaction already folded every finished step and kept only the ",
+                "instruction, so what is left is a single message it cannot shorten: start a ",
+                "new session (or branch) and reference this one, or switch to a larger-context ",
+                "model."
             ),
             estimate = estimate,
             window = config.context_window

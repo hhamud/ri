@@ -9,7 +9,9 @@
 //!
 //! This replaces the old `DropOld` strategy, which evicted the oldest messages
 //! regardless of what they contained and could still send a request the model
-//! rejected.
+//! rejected. A request the provider refuses anyway is not fatal: the refusal
+//! names the window the provider enforces, which
+//! [`budget::recover_from_overflow`] learns, folds under and retries.
 
 #![allow(clippy::module_inception)]
 

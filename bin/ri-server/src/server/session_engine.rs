@@ -921,10 +921,19 @@ impl SessionEngine {
         let event_session = self.session.clone();
         let event_tx_frontend = request.tx.clone();
         let usage = self.usage.clone();
+        // A provider that names its context window in a rejection stores it on
+        // the model's catalog row, so later turns fold under the real limit.
+        let event_db = self.db.clone();
         let event_handle = tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
-                SessionEngine::dispatch_event(event, &event_tx_frontend, &event_session, &usage)
-                    .await;
+                SessionEngine::dispatch_event(
+                    event,
+                    &event_tx_frontend,
+                    &event_session,
+                    &usage,
+                    &event_db,
+                )
+                .await;
             }
             if let Err(e) = event_session.sync_all_to_db().await {
                 log::error!("failed to persist session after prompt: {e}");
@@ -1048,6 +1057,7 @@ impl SessionEngine {
         tx: &mpsc::UnboundedSender<ServerMessage>,
         session: &SessionManager,
         usage_store: &crate::usage_tracking::UsageStore,
+        db: &db::Database,
     ) {
         match event {
             EngineEvent::StreamReset => {
@@ -1276,6 +1286,26 @@ impl SessionEngine {
                     context_overflow_message(estimated_tokens, context_window),
                 ));
             }
+            EngineEvent::ContextWindowLearned {
+                model,
+                provider,
+                window,
+            } => match provider.filter(|name| !name.trim().is_empty()) {
+                Some(provider) => {
+                    match db.record_model_context_window(&provider, &model, window).await {
+                        Ok(()) => log::info!(
+                            "stored the {window}-token window {provider}/{model} enforces"
+                        ),
+                        Err(error) => log::warn!(
+                            "could not store the learned {window}-token window for \
+                             {provider}/{model}: {error}"
+                        ),
+                    }
+                }
+                None => log::info!(
+                    "learned a {window}-token window for {model} with no provider to store it on"
+                ),
+            },
             EngineEvent::UserMessage { content } => {
                 let entry_id = match session
                     .append_message(ChatMessageWrapper::user(content.clone()))
@@ -1487,6 +1517,7 @@ mod tests {
             &tx,
             &session,
             &usage,
+            &db,
         )
         .await;
 

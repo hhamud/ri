@@ -915,6 +915,119 @@ mod loop_regression_tests {
             .any(|e| matches!(e, EngineEvent::InteractionInterrupted)));
     }
 
+    #[test]
+    fn only_a_context_refusal_is_recoverable_and_only_once() {
+        let refusal = anyhow::Error::new(crate::chatgpt_impl::request::provider_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":{"message":"This model's maximum context length is 1048576 tokens. However, you requested 3713882 tokens.","code":"context_length_exceeded"}}"#,
+        ));
+        let rejection = crate::prompt_run::recoverable_refusal(&refusal, 0)
+            .expect("a context refusal is what the loop recovers from");
+        assert_eq!(rejection.window, Some(1_048_576));
+        assert_eq!(rejection.requested, Some(3_713_882));
+        assert!(
+            crate::prompt_run::recoverable_refusal(&refusal, 1).is_none(),
+            "one fold per turn: a second refusal must surface, not loop"
+        );
+
+        let unauthorized = anyhow::Error::new(crate::chatgpt_impl::request::provider_error(
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"error":{"message":"Invalid API key"}}"#,
+        ));
+        assert!(
+            crate::prompt_run::recoverable_refusal(&unauthorized, 0).is_none(),
+            "an authentication failure is not something folding can fix"
+        );
+        let plain = anyhow::anyhow!("provider unavailable");
+        assert!(crate::prompt_run::recoverable_refusal(&plain, 0).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_request_the_provider_finds_too_long_is_folded_and_retried() {
+        if !require_loopback("provider_refuses_too_long") {
+            return;
+        }
+        // The refusal ri could not anticipate: the catalog published no window,
+        // so this request went out too large. vLLM states the real window and
+        // what it counted, which is exactly what the engine needs to fold and
+        // retry instead of ending the turn.
+        let refusal = concat!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\r\n",
+            r#"{"object":"error","message":"This model's maximum context length is 1048576 tokens. However, you requested 3713882 tokens (3713882 in the messages, 0 in the completion). Please reduce the length of the messages or completion.","type":"BadRequestError","code":400}"#
+        );
+        let (url, count) = spawn_mock_llm(|attempt| {
+            if attempt == 1 {
+                refusal.to_string()
+            } else {
+                sse_stream("recovered answer")
+            }
+        })
+        .await;
+
+        let (result, events) =
+            run_prompt_observed(&url, ToolRegistry::new(), CancellationToken::new()).await;
+
+        assert_eq!(result.unwrap(), "recovered answer");
+        assert_eq!(count.load(Ordering::SeqCst), 2, "one retry, no loop");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                EngineEvent::ContextWindowLearned { window, model, .. }
+                    if *window == 1_048_576 && model == "mock-model"
+            )),
+            "the provider's number must reach the catalog: {events:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_refusal_is_not_retried_forever() {
+        if !require_loopback("provider_refuses_twice") {
+            return;
+        }
+        let refusal = concat!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\r\n",
+            r#"{"error":{"message":"This model's maximum context length is 4096 tokens. However, you requested 9000 tokens.","code":"context_length_exceeded"}}"#
+        );
+        let (url, count) = spawn_mock_llm(|_| refusal.to_string()).await;
+
+        let (result, events) =
+            run_prompt_observed(&url, ToolRegistry::new(), CancellationToken::new()).await;
+
+        let error = result.expect_err("a request that cannot fit must fail visibly");
+        assert!(
+            error.to_string().contains("maximum context length"),
+            "the provider's reason survives: {error}"
+        );
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            2,
+            "one recovery attempt, then the error stands"
+        );
+        assert!(events.iter().any(|event| matches!(
+            event,
+            EngineEvent::ContextWindowLearned { window: 4_096, .. }
+        )));
+    }
+
+    #[tokio::test]
+    async fn a_non_context_provider_error_is_not_retried() {
+        if !require_loopback("provider_error_not_retried") {
+            return;
+        }
+        let (url, count) = spawn_mock_llm(|_| {
+            "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\n\r\n\
+             {\"error\":{\"message\":\"Invalid API key\"}}"
+                .to_string()
+        })
+        .await;
+
+        let (result, _events) =
+            run_prompt_observed(&url, ToolRegistry::new(), CancellationToken::new()).await;
+
+        assert!(result.unwrap_err().to_string().contains("Invalid API key"));
+        assert_eq!(count.load(Ordering::SeqCst), 1, "nothing to learn here");
+    }
+
     #[tokio::test]
     async fn stream_recovery_does_not_reexecute_completed_tools() {
         if !require_loopback("stream_recovery_completed_tools") {
@@ -1731,12 +1844,165 @@ mod compaction_tests {
         assert_eq!(
             messages.len(),
             before.len(),
-            "nothing is folded against a window nobody knows"
+            "a request under the fold ceiling is sent as-is"
         );
         assert_eq!(state.compactions, 0);
         assert!(
             rx.try_recv().is_err(),
             "an unknown window must not report an overflow it cannot measure"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_window_still_folds_before_the_transcript_runs_away() {
+        let _engine = engine();
+        let summarizer = RecordingSummarizer::new("SUMMARY");
+        // An unknown window used to mean *no* ceiling at all, so a long session
+        // grew until the provider rejected a request of several million tokens
+        // and the turn dead-ended. Past the fallback ceiling history folds.
+        let mut messages = vec![system("persona")];
+        for index in 0..40 {
+            messages.push(user(&format!("round {index} {}", "x ".repeat(7_000))));
+        }
+        messages.push(user("CURRENT QUESTION"));
+        let mut state = CompactionState::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        let result = crate::compaction::enforce_budget(
+            &mut messages,
+            &mut state,
+            &[],
+            &ContextConfig::default(),
+            256,
+            &summarizer,
+            &tx,
+            &ri_sdk::context::WordCountEstimator,
+        )
+        .await;
+
+        assert!(
+            result.is_ok(),
+            "an unknown window never refuses: {result:?}"
+        );
+        assert!(
+            state.compactions >= 1,
+            "a request past the fallback ceiling must fold, not grow"
+        );
+        assert_eq!(
+            messages.last().unwrap().content.as_plain_text(),
+            Some("CURRENT QUESTION"),
+            "the instruction survives the fold"
+        );
+        assert!(messages[1]
+            .content
+            .as_plain_text()
+            .unwrap()
+            .contains("Compacted work summary"));
+        while let Ok(event) = rx.try_recv() {
+            assert!(
+                !matches!(event, EngineEvent::ContextOverflow { .. }),
+                "folding under an unknown window is not an overflow"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_provider_refusal_teaches_the_window_and_folds_to_fit() {
+        let _engine = engine();
+        let summarizer = RecordingSummarizer::new("SUMMARY: earlier work");
+        let seen = summarizer.seen();
+        // The request the provider refused: foldable history plus the live
+        // instruction. ri knew no window for this model until the refusal.
+        let mut messages = vec![
+            system("persona"),
+            user("TASK-ALPHA: earlier work"),
+            tool("ran cargo test"),
+            user("the real question"),
+        ];
+        let mut state = CompactionState::default();
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        let learned = crate::compaction::recover_from_overflow(
+            &mut messages,
+            &mut state,
+            &[],
+            &mut config,
+            256,
+            ri_sdk::api::ContextLengthRejection {
+                window: Some(1_048_576),
+                requested: Some(3_713_882),
+            },
+            &summarizer,
+            &tx,
+            &ri_sdk::context::WordCountEstimator,
+            &mut cache,
+        )
+        .await
+        .expect("recovery must fold, not fail");
+
+        // The number the provider states is the one to persist, even though the
+        // turn enforces a smaller one in this estimator's units.
+        assert_eq!(learned, Some(1_048_576));
+        assert!(config.is_known(), "the refusal replaces a guessed window");
+        assert!(
+            config.context_window <= 1_048_576,
+            "the enforced ceiling cannot exceed what the provider enforces: {}",
+            config.context_window
+        );
+        assert_eq!(
+            messages.last().unwrap().content.as_plain_text(),
+            Some("the real question"),
+            "the instruction this request is for is kept"
+        );
+        assert!(seen.lock().await[0].contains("TASK-ALPHA"));
+        let mut reasons = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            if let EngineEvent::ContextCompacted { reason, .. } = event {
+                reasons.push(reason);
+            }
+        }
+        assert!(
+            reasons.iter().any(|reason| reason.contains("too long")),
+            "the fold says why it happened: {reasons:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_with_no_numbers_still_folds_and_never_invents_a_window() {
+        let summarizer = RecordingSummarizer::new("SUMMARY");
+        let mut messages = vec![
+            system("persona"),
+            user("earlier work"),
+            tool("output"),
+            user("the real question"),
+        ];
+        let mut state = CompactionState::default();
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let (tx, _rx) = mpsc::unbounded_channel();
+
+        let learned = crate::compaction::recover_from_overflow(
+            &mut messages,
+            &mut state,
+            &[],
+            &mut config,
+            256,
+            ri_sdk::api::ContextLengthRejection::default(),
+            &summarizer,
+            &tx,
+            &ri_sdk::context::WordCountEstimator,
+            &mut cache,
+        )
+        .await
+        .expect("a refusal without numbers is still recoverable");
+
+        assert_eq!(learned, None, "no window was stated, so none is invented");
+        assert!(
+            !config.is_known(),
+            "the model window stays unknown until a provider states it"
+        );
+        assert_eq!(state.compactions, 1, "the refused request is folded anyway");
     }
 }

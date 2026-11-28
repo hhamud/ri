@@ -307,6 +307,19 @@ pub trait ProvidersRepository {
         models: &[CachedModelInfo],
     ) -> Result<(), sqlx::Error>;
 
+    /// Store the context window a provider said it enforces for one model.
+    ///
+    /// Provider listings often omit the window, and a provider that refuses a
+    /// request as too long states it exactly. Keeping it on the catalog row
+    /// means later turns — and other sessions on that model — fold under the
+    /// real limit instead of learning it again from a rejected request.
+    async fn record_model_context_window(
+        &self,
+        provider_name: &str,
+        model_id: &str,
+        window: usize,
+    ) -> Result<(), sqlx::Error>;
+
     async fn cache_age(&self, provider_name: &str) -> Result<Option<i64>, sqlx::Error>;
 
     /// Every stored ceiling, as `(provider, window) -> tokens`.
@@ -920,12 +933,23 @@ impl ProvidersRepository for Database {
     /// Replace a provider's cached model catalog atomically: delete existing
     /// rows then insert the fresh batch. A refresh always supersedes the full
     /// catalog (including removals), so a wholesale replace is correct.
+    ///
+    /// Windows already on the rows survive a refresh that does not publish
+    /// them: a learned window (the provider stated it when it refused a
+    /// request) and a window the previous listing carried are both facts about
+    /// the model, not about the listing that happened to omit them.
     async fn upsert_cached_models(
         &self,
         provider_name: &str,
         models: &[CachedModelInfo],
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        let known_windows: Vec<(String, Option<i64>)> = sqlx::query_as(
+            "SELECT id, context_window FROM provider_models WHERE provider_name = ?",
+        )
+        .bind(provider_name)
+        .fetch_all(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM provider_models WHERE provider_name = ?")
             .bind(provider_name)
             .execute(&mut *tx)
@@ -939,6 +963,13 @@ impl ProvidersRepository for Database {
                 .pricing
                 .as_ref()
                 .and_then(|p| serde_json::to_string(p).ok());
+            // A window the listing omits falls back to what was already known.
+            let context_window = m.context_window.map(|v| v as i64).or_else(|| {
+                known_windows
+                    .iter()
+                    .find(|(id, _)| id == &m.id)
+                    .and_then(|(_, window)| *window)
+            });
             sqlx::query(
                 "INSERT INTO provider_models
                  (provider_name, id, display_name, owned_by, context_window,
@@ -957,7 +988,7 @@ impl ProvidersRepository for Database {
             .bind(&m.id)
             .bind(&m.display_name)
             .bind(&m.owned_by)
-            .bind(m.context_window.map(|v| v as i64))
+            .bind(context_window)
             .bind(m.max_output_tokens.map(|v| v as i64))
             .bind(&caps_json)
             .bind(&pricing_json)
@@ -966,6 +997,28 @@ impl ProvidersRepository for Database {
             .await?;
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn record_model_context_window(
+        &self,
+        provider_name: &str,
+        model_id: &str,
+        window: usize,
+    ) -> Result<(), sqlx::Error> {
+        // `fetched_at = 0` on a row this creates: the model's window is known,
+        // but the catalog itself was never fetched, and the age that decides a
+        // refresh must not start looking fresh because of it.
+        sqlx::query(
+            "INSERT INTO provider_models (provider_name, id, context_window, fetched_at)
+             VALUES (?, ?, ?, 0)
+             ON CONFLICT(provider_name, id) DO UPDATE SET context_window = excluded.context_window",
+        )
+        .bind(provider_name)
+        .bind(model_id)
+        .bind(window as i64)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -1426,6 +1479,121 @@ mod tests {
 
         db.delete_provider("neuralwatt").await.unwrap();
         assert!(db.get_cached_models("neuralwatt").await.unwrap().is_empty());
+    }
+
+    /// The window a provider states when it refuses a request as too long is a
+    /// fact about the model, so it outlives both the turn that learned it and a
+    /// catalog refresh that does not publish it.
+    #[tokio::test]
+    async fn a_learned_context_window_survives_refreshes_that_omit_it() {
+        let (db, _dir) = test_db().await;
+        let p = ri_sdk::config::ProviderConfig::new(
+            "local-vllm",
+            "http://127.0.0.1:8000/v1",
+            Some("sk-x".into()),
+        );
+        db.upsert_provider(&p).await.unwrap();
+
+        // A listing that publishes no window: this is what left the model
+        // unbounded until the provider rejected a 3.7M-token request.
+        let listing = vec![ri_sdk::CachedModelInfo {
+            provider_name: "local-vllm".to_string(),
+            id: "big-model".to_string(),
+            display_name: None,
+            owned_by: None,
+            context_window: None,
+            max_output_tokens: None,
+            capabilities: None,
+            pricing: None,
+            fetched_at: 1_700_000_000,
+        }];
+        db.upsert_cached_models("local-vllm", &listing)
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_cached_models("local-vllm").await.unwrap()[0].context_window,
+            None
+        );
+
+        db.record_model_context_window("local-vllm", "big-model", 1_048_576)
+            .await
+            .unwrap();
+        let stored = db.get_cached_models("local-vllm").await.unwrap();
+        assert_eq!(stored[0].context_window, Some(1_048_576));
+        assert_eq!(
+            db.get_cached_model("local-vllm", "big-model")
+                .await
+                .unwrap()
+                .unwrap()
+                .context_window,
+            Some(1_048_576)
+        );
+
+        // A refresh that still omits the window must not forget what the
+        // provider itself said.
+        let refreshed = vec![ri_sdk::CachedModelInfo {
+            fetched_at: 1_700_000_100,
+            ..listing[0].clone()
+        }];
+        db.upsert_cached_models("local-vllm", &refreshed)
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_cached_models("local-vllm").await.unwrap()[0].context_window,
+            Some(1_048_576),
+            "the learned window survives a listing that omits it"
+        );
+
+        // A window the provider does publish wins over the learned one.
+        let published = vec![ri_sdk::CachedModelInfo {
+            context_window: Some(2_097_152),
+            fetched_at: 1_700_000_200,
+            ..listing[0].clone()
+        }];
+        db.upsert_cached_models("local-vllm", &published)
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_cached_models("local-vllm").await.unwrap()[0].context_window,
+            Some(2_097_152)
+        );
+    }
+
+    /// A model the catalog never listed still gets a row, so the learned window
+    /// is reachable — and that row must not make the whole catalog look fresh.
+    #[tokio::test]
+    async fn learning_a_window_for_an_unlisted_model_does_not_fake_a_refresh() {
+        let (db, _dir) = test_db().await;
+        let p = ri_sdk::config::ProviderConfig::new(
+            "local-vllm",
+            "http://127.0.0.1:8000/v1",
+            Some("sk-x".into()),
+        );
+        db.upsert_provider(&p).await.unwrap();
+        assert_eq!(db.cache_age("local-vllm").await.unwrap(), None);
+
+        db.record_model_context_window("local-vllm", "unlisted", 32_768)
+            .await
+            .unwrap();
+
+        let stored = db.get_cached_models("local-vllm").await.unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].id, "unlisted");
+        assert_eq!(stored[0].context_window, Some(32_768));
+        let age = db.cache_age("local-vllm").await.unwrap().expect("age");
+        assert!(
+            age > 60,
+            "a learned window is not a catalog fetch: the refresh must still happen ({age})"
+        );
+
+        // Learning the same model again replaces the number rather than adding
+        // a row.
+        db.record_model_context_window("local-vllm", "unlisted", 65_536)
+            .await
+            .unwrap();
+        let stored = db.get_cached_models("local-vllm").await.unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].context_window, Some(65_536));
     }
 
     #[tokio::test]

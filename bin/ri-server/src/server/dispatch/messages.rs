@@ -152,6 +152,9 @@ pub(crate) async fn handle_edit_message(
                 let tx_for_status = ctx.tx.clone();
                 // `DispatchCtx` borrows the store; the spawned task needs it owned.
                 let usage_store = (*ctx.usage_store).clone();
+                // A provider that names its context window in a rejection stores
+                // it on the model's catalog row, so later turns fold under it.
+                let event_db = ctx.db.clone();
                 let status_session_id = session_for_edit.get_session_id().to_string();
 
                 let handle = tokio::spawn(async move {
@@ -408,6 +411,26 @@ pub(crate) async fn handle_edit_message(
                                         ErrorCode::InvalidRequest,
                                         context_overflow_message(estimated_tokens, context_window),
                                     ));
+                                }
+                                EngineEvent::ContextWindowLearned {
+                                    model,
+                                    provider,
+                                    window,
+                                } => {
+                                    let Some(provider) =
+                                        provider.filter(|name| !name.trim().is_empty())
+                                    else {
+                                        continue;
+                                    };
+                                    if let Err(error) = event_db
+                                        .record_model_context_window(&provider, &model, window)
+                                        .await
+                                    {
+                                        log::warn!(
+                                            "could not store the learned {window}-token window for \
+                                             {provider}/{model}: {error}"
+                                        );
+                                    }
                                 }
                                 EngineEvent::UserMessage { content } => {
                                     let entry_id = match event_session

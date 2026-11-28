@@ -4,7 +4,9 @@ use crate::EngineEvent;
 use anyhow::Result;
 use ri_sdk::protocol::TokenUsage;
 
-pub use super::endpoint::{provider_endpoint_requires_key, provider_error_message};
+pub use super::endpoint::{
+    provider_endpoint_requires_key, provider_error, provider_error_message, ProviderError,
+};
 
 pub async fn send_chat_request(
     client: &reqwest::Client,
@@ -53,7 +55,9 @@ pub async fn send_chat_request(
             anyhow::bail!("Provider request failed ({status})");
         }
         let error_text = response.text().await?;
-        anyhow::bail!(provider_error_message(status, &error_text));
+        // Typed so the prompt loop can recover from a request that outgrew the
+        // model window instead of ending the turn on the provider's wording.
+        return Err(super::endpoint::provider_error(status, &error_text).into());
     }
     Ok((chatgpt, response))
 }
