@@ -672,6 +672,20 @@ impl World {
         replies
     }
 
+    /// Archive `session_id` and wait for the reclamation that follows the reply.
+    ///
+    /// The reply carries the drawer update; deleting the checkout, the cage and
+    /// the caches happens behind it. A test that looks at the filesystem has to
+    /// wait for that second half, and for the notices it sends.
+    async fn archive_and_settle(&mut self, session_id: &str) -> Vec<ServerMessage> {
+        let mut replies = self.worktree_action(session_id, true).await;
+        archive_settled(&self.db, &[session_id]).await;
+        while let Ok(reply) = self.rx.try_recv() {
+            replies.push(reply);
+        }
+        replies
+    }
+
     async fn worktree_create(&mut self, root: &Path) -> Arc<SessionManager> {
         let ws = self
             .store
@@ -770,7 +784,7 @@ async fn worktree_lifecycle() {
             .unwrap()
             .len();
         for _ in 0..2 {
-            let replies = world.worktree_action(first.get_session_id(), true).await;
+            let replies = world.archive_and_settle(first.get_session_id()).await;
             assert!(
                 !replies
                     .iter()
@@ -857,7 +871,7 @@ async fn worktree_dirty_retention() {
             .join(session.get_session_id());
         std::fs::create_dir_all(scratch.join("cargo-target")).unwrap();
         std::fs::write(scratch.join("cargo-target/cache"), "disposable").unwrap();
-        let replies = world.worktree_action(session.get_session_id(), true).await;
+        let replies = world.archive_and_settle(session.get_session_id()).await;
         assert_eq!(
             world.db.session_archived(session.get_session_id()).await,
             Some(true)
@@ -1122,7 +1136,7 @@ async fn archive_reclaims_only_its_sessions_scratch() {
             std::fs::write(path.join("cargo-target/debug/cache"), "keep sibling").unwrap();
         }
         for _ in 0..2 {
-            let replies = world.worktree_action(session.get_session_id(), true).await;
+            let replies = world.archive_and_settle(session.get_session_id()).await;
             assert!(
                 !replies
                     .iter()
@@ -1167,7 +1181,7 @@ async fn archive_reports_scratch_cleanup_failure_without_undoing_archive() {
     // A file where the scratch directory should be forces a portable I/O
     // failure, even when the tests run as root.
     std::fs::write(&scratch, "unexpected file").unwrap();
-    let replies = world.worktree_action(session.get_session_id(), true).await;
+    let replies = world.archive_and_settle(session.get_session_id()).await;
     assert_eq!(
         world.db.session_archived(session.get_session_id()).await,
         Some(true)
@@ -1198,7 +1212,7 @@ async fn archive_reports_scratch_cleanup_failure_without_undoing_archive() {
     // Retrying archive can reclaim the scratch once the I/O problem is fixed.
     std::fs::remove_file(&scratch).unwrap();
     std::fs::create_dir(&scratch).unwrap();
-    let replies = world.worktree_action(session.get_session_id(), true).await;
+    let replies = world.archive_and_settle(session.get_session_id()).await;
     assert!(
         !replies
             .iter()
@@ -1206,6 +1220,26 @@ async fn archive_reports_scratch_cleanup_failure_without_undoing_archive() {
         "{replies:?}"
     );
     assert!(!scratch.exists());
+}
+
+/// Wait until the archive's reclamation has finished for each session.
+///
+/// The reclaim task holds a session's worktree lock until its checkout and
+/// scratch are gone, so a lock that can be taken again is the signal that the
+/// disk work is done — no polling of individual paths, and no sleeping past the
+/// work itself.
+async fn archive_settled(db: &Database, session_ids: &[&str]) {
+    for session_id in session_ids {
+        let lock = db.session_worktree_lock(session_id).await;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        while lock.try_lock().is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "archive reclamation for {session_id} never finished"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
 }
 
 /// Record the lineage `subagent_runs` row that makes `child` a delegated
@@ -1261,7 +1295,11 @@ async fn archiving_a_session_archives_its_delegated_children() {
         .await
         .insert("parent".into(), vec![world.tx.clone()]);
 
-    let replies = world.worktree_action("parent", true).await;
+    let mut replies = world.worktree_action("parent", true).await;
+    archive_settled(&world.db, &["parent", "child-a", "child-b", "grandchild"]).await;
+    while let Ok(reply) = world.rx.try_recv() {
+        replies.push(reply);
+    }
     assert!(
         !replies
             .iter()
@@ -1637,4 +1675,255 @@ async fn getsessions_warms_the_registered_projects() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     drop(dir);
+}
+
+// ── Archive latency ───────────────────────────────────────────────────────
+//
+// Archiving is a click in the drawer: the row leaves the Active list when the
+// `SessionsList` broadcast lands, so every millisecond the archive path spends
+// is a millisecond the user watches a row that should already be gone. These
+// tests measure where that time goes (`archive_phase_costs`, run with
+// `--nocapture`) and pin the latency the click actually experiences
+// (`archiving_reaches_the_drawer_immediately`).
+
+/// A checkout the size a long session leaves behind: the tracked tree plus the
+/// build output tools wrote into it, which Git sees only as one ignored
+/// directory.
+const ARCHIVE_TRACKED_FILES: usize = 600;
+const ARCHIVE_CHECKOUT_CACHE_FILES: usize = 3_000;
+/// Tool caches in the session scratch, reclaimed after the session stops.
+const ARCHIVE_SCRATCH_FILES: usize = 3_000;
+/// Messages in a neighbouring session: the session list counts them on every
+/// broadcast, so the size of the transcript database is part of the click.
+const ARCHIVE_HISTORY_MESSAGES: i64 = 4_000;
+
+fn write_many_files(dir: &Path, count: usize, prefix: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    let body = "x".repeat(512);
+    for index in 0..count {
+        std::fs::write(dir.join(format!("{prefix}-{index:05}.bin")), &body).unwrap();
+    }
+}
+
+/// A Git project as a session finds it: a committed tree plus the `.gitignore`
+/// that keeps build output out of Git's index.
+fn archive_project(base: &Path) -> PathBuf {
+    let repo = base.join("archive project");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    worktree_git(&repo, &["init", "-b", "main"]);
+    worktree_git(&repo, &["config", "user.email", "tests@example.test"]);
+    worktree_git(&repo, &["config", "user.name", "RI tests"]);
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    for index in 0..ARCHIVE_TRACKED_FILES {
+        std::fs::write(
+            repo.join("src").join(format!("file-{index:04}.txt")),
+            "tracked\n",
+        )
+        .unwrap();
+    }
+    worktree_git(&repo, &["add", "."]);
+    worktree_git(&repo, &["commit", "-m", "initial"]);
+    repo.canonicalize().unwrap()
+}
+
+/// Fill a neighbouring session with history in one statement, so the session
+/// list's count query sees a database the size of a real one.
+async fn seed_history(db: &Database, session_id: &str, count: i64) {
+    db.ensure_session_in_workspace(session_id, "general")
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE seq(value) AS (SELECT 0 UNION ALL SELECT value + 1 FROM seq WHERE value < ?)
+         INSERT INTO messages (session_id, entry_id, parent_id, entry_type, role, content, entry_index)
+         SELECT ?, 'history-' || value, ?, 'message', 'user', 'history', value FROM seq",
+    )
+    .bind(count)
+    .bind(session_id)
+    .bind(session_id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+}
+
+/// Wait for work the archive finishes after its reply. The contract is "soon",
+/// not "before the reply": a reclamation that fails leaves the session archived
+/// and reports a notice, so waiting here is the test's job, not the user's.
+async fn eventually(what: &str, timeout: std::time::Duration, mut check: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while !check() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// Where the archive's milliseconds go, phase by phase, on a session shaped like
+/// the ones users archive. Prints a table (run with `--nocapture`) and fails
+/// only if a phase that must succeed did not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archive_phase_costs() {
+    let (mut world, dir) = World::open().await;
+    let project = archive_project(dir.path());
+    let session = world.worktree_create(&project).await;
+    let id = session.get_session_id().to_string();
+    let checkout = direct_tool_working_dir(&world.db, Some(&session))
+        .await
+        .unwrap();
+    // The session compiled something and filled its scratch, which is what makes
+    // reclamation expensive.
+    write_many_files(
+        &checkout.join("target"),
+        ARCHIVE_CHECKOUT_CACHE_FILES,
+        "obj",
+    );
+    let scratch = world.cage_coordinator.config().await.scratch_dir;
+    write_many_files(&scratch.join(&id), ARCHIVE_SCRATCH_FILES, "cache");
+    seed_history(&world.db, "history", ARCHIVE_HISTORY_MESSAGES).await;
+
+    let mut phases: Vec<(&str, std::time::Duration)> = Vec::new();
+
+    let started = std::time::Instant::now();
+    let worktree = crate::workspaces::session_worktrees::get(&world.db, &id)
+        .await
+        .unwrap();
+    phases.push(("load worktree row", started.elapsed()));
+
+    // A session that compiled something: Git sees ignored output, so the
+    // checkout is retained (the agent's uncommitted data is not ours to throw
+    // away). The check still walks the tree.
+    let started = std::time::Instant::now();
+    let retained_dirty = worktree.as_ref().unwrap().archive().await.unwrap();
+    phases.push(("checkout check (dirty)", started.elapsed()));
+
+    // The same checkout with that output gone: this is the delete.
+    std::fs::remove_dir_all(checkout.join("target")).unwrap();
+    let started = std::time::Instant::now();
+    let retained_clean = worktree.as_ref().unwrap().archive().await.unwrap();
+    phases.push(("reclaim checkout (git)", started.elapsed()));
+
+    let started = std::time::Instant::now();
+    world.db.set_session_archived(&id, true).await.unwrap();
+    phases.push(("flip archived flag", started.elapsed()));
+
+    let started = std::time::Instant::now();
+    world.cage_coordinator.deprovision(&id).await;
+    phases.push(("cage deprovision", started.elapsed()));
+
+    let started = std::time::Instant::now();
+    let cleaned = world.cage_coordinator.cleanup_scratch(&id).await;
+    phases.push(("reclaim scratch (rm -r)", started.elapsed()));
+
+    let started = std::time::Instant::now();
+    let list = super::session::build_sessions_list(&world.db, &world.session_engines).await;
+    phases.push(("build SessionsList", started.elapsed()));
+
+    let total: std::time::Duration = phases.iter().map(|(_, cost)| *cost).sum();
+    let millis = |cost: &std::time::Duration| cost.as_secs_f64() * 1000.0;
+    println!(
+        "\narchive phases — {ARCHIVE_TRACKED_FILES} tracked files, \
+         {ARCHIVE_CHECKOUT_CACHE_FILES} ignored checkout files, \
+         {ARCHIVE_SCRATCH_FILES} scratch files, \
+         {ARCHIVE_HISTORY_MESSAGES} history messages"
+    );
+    for (phase, cost) in &phases {
+        println!("  {phase:<26} {:>9.2} ms", millis(cost));
+    }
+    println!("  {:<26} {:>9.2} ms", "total", millis(&total));
+
+    assert_eq!(
+        retained_dirty.as_deref(),
+        Some("uncommitted or ignored files"),
+        "build output is not deleted behind the user's back"
+    );
+    assert_eq!(retained_clean, None, "a clean checkout is reclaimed");
+    assert!(cleaned.is_ok(), "scratch is reclaimed: {cleaned:?}");
+    assert!(matches!(list, ServerMessage::SessionsList { .. }));
+}
+
+/// The click, end to end: send the archive and time how long until a subscribed
+/// client is told the session is archived. That broadcast is what makes the row
+/// leave the drawer, so it is the latency the user feels.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archiving_reaches_the_drawer_immediately() {
+    use ri_sdk::protocol::workspace::WorkspaceActionPayload;
+
+    let (mut world, dir) = World::open().await;
+    let project = archive_project(dir.path());
+    let session = world.worktree_create(&project).await;
+    let id = session.get_session_id().to_string();
+    // A clean checkout is reclaimed (a dirty one is retained, which is the
+    // slower path: nothing to delete, but a Git walk first), and the scratch
+    // holds the tool caches a long session accumulates.
+    let checkout = direct_tool_working_dir(&world.db, Some(&session))
+        .await
+        .unwrap();
+    let scratch = world.cage_coordinator.config().await.scratch_dir.join(&id);
+    write_many_files(&scratch, ARCHIVE_SCRATCH_FILES, "cache");
+    seed_history(&world.db, "history", ARCHIVE_HISTORY_MESSAGES).await;
+
+    // Subscribe the connection the way a drawer does, so the broadcast reaches
+    // this test the way it reaches a client.
+    world
+        .subscribers
+        .write()
+        .await
+        .insert(id.clone(), vec![world.tx.clone()]);
+
+    // Hold the replies directly: the dispatch context borrows the sender.
+    let mut replies = std::mem::replace(&mut world.rx, mpsc::unbounded_channel().1);
+    let ctx = world.client_message_ctx();
+    let mut current = None;
+    let mut model = fresh_model(&world.model_config.clone());
+    let mut profile = fresh_profile();
+    let started = std::time::Instant::now();
+    super::handle_client_message(
+        ClientMessage::WorkspaceAction {
+            action: WorkspaceActionPayload::ArchiveSession {
+                session_id: id.clone(),
+            },
+        },
+        ctx,
+        &mut model,
+        &mut profile,
+        &mut current,
+    )
+    .await;
+
+    // The first list that reports this session archived is the one the drawer
+    // reacts to.
+    let latency = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let message = replies.recv().await.expect("the connection stays open");
+            if let ServerMessage::SessionsList { sessions } = message {
+                if sessions
+                    .iter()
+                    .any(|session| session.session_id == id && session.is_archived)
+                {
+                    return started.elapsed();
+                }
+            }
+        }
+    })
+    .await
+    .expect("the drawer must hear that the session was archived");
+
+    println!(
+        "\narchive reached the drawer in {:.2} ms",
+        latency.as_secs_f64() * 1000.0
+    );
+    assert_eq!(world.db.session_archived(&id).await, Some(true));
+    eventually(
+        "the checkout to be reclaimed",
+        std::time::Duration::from_secs(10),
+        || !checkout.exists(),
+    )
+    .await;
+    eventually(
+        "the scratch to be reclaimed",
+        std::time::Duration::from_secs(10),
+        || !scratch.exists(),
+    )
+    .await;
 }

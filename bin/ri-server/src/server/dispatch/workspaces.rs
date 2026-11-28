@@ -541,72 +541,27 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
             }
         }
         WorkspaceActionPayload::ArchiveSession { session_id } => {
-            use crate::server::db::session::SessionRepository;
-            let notices = match archive_session(ctx, &session_id).await {
-                Ok(notices) => notices,
+            // The reply the user is waiting for is the drawer update, not the
+            // disk: flipping the flag and broadcasting costs ~1 ms, while
+            // deleting a checkout and a build cache takes seconds on a real
+            // session. Take the whole lineage out of the Active list first,
+            // then hand the filesystem work to a task.
+            let archive = match begin_archive(ctx, &session_id).await {
+                Ok(archive) => archive,
                 Err((code, message)) => {
                     send_error(ctx.tx, code, message);
                     return;
                 }
             };
-            for notice in notices {
+            for notice in archive.notices {
                 send_notice(ctx.tx, notice);
             }
-            // A session's delegated children are only reachable from it, so
-            // archiving the parent takes them with it. Lineage lives in
-            // `subagent_runs`, not in the client, and walks all the way down:
-            // a child that was reopened and delegated in turn is included.
-            let descendants = match ctx.db.delegated_descendants(&session_id).await {
-                Ok(descendants) => descendants,
-                Err(error) => {
-                    // The parent is already archived; say the cascade did not
-                    // run rather than pretend the lineage was empty.
-                    log::warn!("archive cascade for {session_id} failed: {error}");
-                    send_notice(
-                        ctx.tx,
-                        "Session archived; delegated sessions could not be resolved".to_string(),
-                    );
-                    Vec::new()
-                }
-            };
-            let mut touched =
-                std::collections::BTreeSet::from([session_workspace(ctx, &session_id).await]);
-            let mut stranded = 0usize;
-            let mut stranded_reason = String::new();
-            for child in descendants {
-                // A row can outlive the session it names; nothing to archive.
-                if !ctx.db.session_exists(&child).await {
-                    continue;
-                }
-                match archive_session(ctx, &child).await {
-                    Ok(notices) => {
-                        for notice in notices {
-                            send_notice(ctx.tx, notice);
-                        }
-                        touched.insert(session_workspace(ctx, &child).await);
-                    }
-                    Err((_, message)) => {
-                        // The parent is archived either way. A child that is
-                        // mid-run keeps running and stays listed at the top
-                        // level of the drawer, so say so instead of failing the
-                        // parent's archive.
-                        log::warn!("archive left delegated session {child} active: {message}");
-                        if stranded == 0 {
-                            stranded_reason = message;
-                        }
-                        stranded += 1;
-                    }
-                }
-            }
-            if stranded > 0 {
-                send_notice(
-                    ctx.tx,
-                    format!(
-                        "Session archived; {stranded} delegated session(s) stayed active: \
-                         {stranded_reason}"
-                    ),
-                );
-            }
+            let touched: std::collections::BTreeSet<String> = archive
+                .reclaim
+                .sessions
+                .iter()
+                .map(|(workspace_id, _, _)| workspace_id.clone())
+                .collect();
             for workspace_id in touched {
                 let sessions = list_workspace_sessions(ctx, &workspace_id).await;
                 let _ = ctx.tx.send(ServerMessage::WorkspaceSessions {
@@ -624,6 +579,7 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
                 ctx.session_engines,
             )
             .await;
+            archive.reclaim.spawn();
         }
         WorkspaceActionPayload::UnarchiveSession { session_id } => {
             use crate::server::db::session::SessionRepository;
@@ -705,23 +661,170 @@ async fn session_workspace(ctx: &DispatchCtx<'_>, session_id: &str) -> String {
         .unwrap_or_else(|| "general".to_string())
 }
 
-/// Archive one session: refuse while it is running, reclaim its worktree,
-/// caches and scratch, then flip the flag. Returns the notices worth showing
-/// the requester; an error means nothing was archived.
-async fn archive_session(
+/// An archive whose drawer update is already done: the flags are flipped and
+/// broadcast, and only filesystem work is left.
+struct ArchiveStart {
+    /// The reclamation to run once every client has been told.
+    reclaim: ArchiveReclaim,
+    /// What the requester should be told right away — a lineage that could not
+    /// be fully taken, a cascade that could not be resolved.
+    notices: Vec<String>,
+}
+
+/// The work an archive leaves behind, and the handles it needs to do it after
+/// the reply has gone out.
+struct ArchiveReclaim {
+    db: Arc<crate::server::db::Database>,
+    cage_coordinator: Arc<crate::cage::CageCoordinator>,
+    notices: tokio::sync::mpsc::UnboundedSender<ServerMessage>,
+    /// `(workspace_id, session_id, guard)` per session, parents before children.
+    /// The worktree lock is held for each one: it is what excludes prompts and
+    /// direct tools from a checkout that is about to be deleted.
+    sessions: Vec<(String, String, tokio::sync::OwnedMutexGuard<()>)>,
+}
+
+impl ArchiveReclaim {
+    /// Reclaim in the background. Deleting a checkout and a tool cache is
+    /// seconds of disk work on a real session and it changes nothing the user
+    /// is looking at, so it must not sit between the click and the drawer.
+    ///
+    /// One session at a time: they share the disk, so overlapping them buys
+    /// nothing and makes a failure harder to attribute.
+    ///
+    /// Deliberately untied to shutdown, like the undo-blob GC and the worktree
+    /// prefetch: this is best-effort disk maintenance whose durable half (the
+    /// archived flags) is committed before the task exists. A process that dies
+    /// mid-reclaim leaves a checkout or a cache behind, and the next archive of
+    /// that session removes it — [`Worktree::archive`] treats a missing checkout
+    /// as done, so reclamation is idempotent. That is the same window the inline
+    /// reclaim had, minus the reply the user was waiting on; making shutdown wait
+    /// for it would put those seconds on the exit path instead.
+    ///
+    /// [`Worktree::archive`]: crate::workspaces::session_worktrees::Worktree::archive
+    fn spawn(self) {
+        let ArchiveReclaim {
+            db,
+            cage_coordinator,
+            notices,
+            sessions,
+        } = self;
+        tokio::spawn(async move {
+            for (_, session_id, _guard) in sessions {
+                for notice in reclaim(&db, &cage_coordinator, &session_id).await {
+                    let _ = notices.send(ServerMessage::notice(notice));
+                }
+            }
+        });
+    }
+}
+
+/// Archive a session and its delegated lineage: refuse a running one, flip the
+/// whole lineage's flags in one statement, and hand back the reclamation.
+///
+/// Everything here is cheap by design — a lock, an engine flag, two queries and
+/// one write. The expensive half (checkouts, cages, caches) is in
+/// [`ArchiveReclaim`], so the reply does not wait for the disk.
+async fn begin_archive(
     ctx: &DispatchCtx<'_>,
     session_id: &str,
-) -> Result<Vec<String>, (ErrorCode, String)> {
+) -> Result<ArchiveStart, (ErrorCode, String)> {
     use crate::server::db::session::SessionRepository;
-    // Held for the whole function: it excludes prompts and direct tools while
-    // containment is stopped and caches are reclaimed.
-    let lock = ctx.db.session_worktree_lock(session_id).await;
-    let Ok(_guard) = lock.try_lock() else {
-        return Err((
+
+    if !ctx.db.session_exists(session_id).await {
+        return Err((ErrorCode::SessionNotFound, "session not found".to_string()));
+    }
+    // Refused while it runs: the engine and its tools own the checkout, and the
+    // reclaim that follows deletes it.
+    let guard = claim_engine(ctx, session_id).await?;
+
+    let mut notices = Vec::new();
+    // A session's delegated children are only reachable from it, so archiving
+    // the parent takes them with it. Lineage lives in `subagent_runs`, not in
+    // the client, and walks all the way down: a child that was reopened and
+    // delegated in turn is included.
+    let descendants = match ctx.db.delegated_descendants(session_id).await {
+        Ok(descendants) => descendants,
+        Err(error) => {
+            // The parent is archived anyway; say the cascade did not run rather
+            // than pretend the lineage was empty.
+            log::warn!("archive cascade for {session_id} failed: {error}");
+            notices.push("Session archived; delegated sessions could not be resolved".to_string());
+            Vec::new()
+        }
+    };
+
+    let mut claimed = vec![(session_id.to_string(), guard)];
+    let mut stranded = 0usize;
+    let mut stranded_reason = String::new();
+    for child in descendants {
+        // A row can outlive the session it names; nothing to archive.
+        if !ctx.db.session_exists(&child).await {
+            continue;
+        }
+        match claim_engine(ctx, &child).await {
+            Ok(guard) => claimed.push((child, guard)),
+            Err((_, message)) => {
+                // The parent is archived either way. A child that is mid-run
+                // keeps running and stays listed at the top level of the
+                // drawer, so say so instead of failing the parent's archive.
+                log::warn!("archive left delegated session {child} active: {message}");
+                if stranded == 0 {
+                    stranded_reason = message;
+                }
+                stranded += 1;
+            }
+        }
+    }
+    if stranded > 0 {
+        notices.push(format!(
+            "Session archived; {stranded} delegated session(s) stayed active: {stranded_reason}"
+        ));
+    }
+
+    // One statement for the whole lineage: the update the client is waiting for
+    // must not get slower with the number of sessions delegated to this one.
+    let archived: Vec<String> = claimed.iter().map(|(id, _guard)| id.clone()).collect();
+    ctx.db.archive_sessions(&archived).await.map_err(|error| {
+        (
+            ErrorCode::InternalError,
+            format!("archive session: {error}"),
+        )
+    })?;
+
+    // The workspace panels redraw from this list, so it is built now; the
+    // reclamation below needs only the ids.
+    let mut sessions = Vec::with_capacity(claimed.len());
+    for (id, guard) in claimed {
+        sessions.push((session_workspace(ctx, &id).await, id, guard));
+    }
+
+    Ok(ArchiveStart {
+        reclaim: ArchiveReclaim {
+            db: Arc::clone(ctx.db),
+            cage_coordinator: Arc::clone(ctx.cage_coordinator),
+            notices: ctx.tx.clone(),
+            sessions,
+        },
+        notices,
+    })
+}
+
+/// Take the worktree lock for one session and refuse it while its engine runs.
+///
+/// The returned guard is owned, so it can travel into the reclaim task and keep
+/// prompts and direct tools out of the checkout until it has been deleted.
+async fn claim_engine(
+    ctx: &DispatchCtx<'_>,
+    session_id: &str,
+) -> Result<tokio::sync::OwnedMutexGuard<()>, (ErrorCode, String)> {
+    let running = || {
+        (
             ErrorCode::WriteConflict,
             "session is running; archive after execution finishes".to_string(),
-        ));
+        )
     };
+    let lock = ctx.db.session_worktree_lock(session_id).await;
+    let guard = Arc::clone(&lock).try_lock_owned().map_err(|_| running())?;
     if ctx
         .session_engines
         .read()
@@ -729,50 +832,54 @@ async fn archive_session(
         .get(session_id)
         .is_some_and(|engine| engine.running.load(std::sync::atomic::Ordering::Relaxed))
     {
-        return Err((
-            ErrorCode::WriteConflict,
-            "session is running; archive after execution finishes".to_string(),
-        ));
+        return Err(running());
     }
-    if !ctx.db.session_exists(session_id).await {
-        return Err((ErrorCode::SessionNotFound, "session not found".to_string()));
-    }
-    let worktree = crate::workspaces::session_worktrees::get(ctx.db, session_id)
-        .await
-        .map_err(|error| {
-            (
-                ErrorCode::InternalError,
-                format!("load session worktree: {error:#}"),
-            )
-        })?;
-    let retained = match &worktree {
-        Some(worktree) => worktree.archive().await.map_err(|error| {
-            (
-                ErrorCode::InvalidRequest,
-                format!("archive worktree: {error:#}"),
-            )
-        })?,
-        None => None,
-    };
-    ctx.db
-        .set_session_archived(session_id, true)
-        .await
-        .map_err(|e| (ErrorCode::InternalError, format!("archive session: {e}")))?;
-    ctx.cage_coordinator.deprovision(session_id).await;
+    Ok(guard)
+}
+
+/// Reclaim one archived session's checkout, containment and scratch, and return
+/// the notices worth showing the requester.
+///
+/// The session is already archived, so nothing here is an error: a checkout that
+/// cannot be deleted is reported and left in place (retrying the archive tries
+/// again).
+async fn reclaim(
+    db: &crate::server::db::Database,
+    cage_coordinator: &crate::cage::CageCoordinator,
+    session_id: &str,
+) -> Vec<String> {
     let mut notices = Vec::new();
-    if let Err(error) = ctx.cage_coordinator.cleanup_scratch(session_id).await {
+    match crate::workspaces::session_worktrees::get(db, session_id).await {
+        Ok(Some(worktree)) => match worktree.archive().await {
+            Ok(Some(reason)) => notices.push(format!(
+                "Session archived; retained worktree ({reason}) at {}",
+                worktree.checkout_dir
+            )),
+            Ok(None) => {}
+            Err(error) => {
+                log::warn!("archived session {session_id} worktree left in place: {error:#}");
+                notices.push(format!(
+                    "Session archived; worktree left in place: {error:#}"
+                ));
+            }
+        },
+        Ok(None) => {}
+        Err(error) => {
+            log::warn!("archived session {session_id} worktree lookup failed: {error:#}");
+            notices.push(format!(
+                "Session archived; could not read its worktree: {error:#}"
+            ));
+        }
+    }
+    // Containment before caches: the cage is what writes into the scratch.
+    cage_coordinator.deprovision(session_id).await;
+    if let Err(error) = cage_coordinator.cleanup_scratch(session_id).await {
         log::warn!("archived session {session_id} scratch cleanup failed: {error:#}");
         notices.push(format!(
             "Session archived; scratch cleanup failed: {error:#}"
         ));
     }
-    if let (Some(reason), Some(worktree)) = (retained, &worktree) {
-        notices.push(format!(
-            "Session archived; retained worktree ({reason}) at {}",
-            worktree.checkout_dir
-        ));
-    }
-    Ok(notices)
+    notices
 }
 
 /// Sessions bound to a workspace (plan §5.1).
