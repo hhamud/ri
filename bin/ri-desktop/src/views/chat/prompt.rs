@@ -334,7 +334,18 @@ fn text_action(
         .child(label)
 }
 
+/// One side of a file's counts, in its own colour: `+3` in success green,
+/// `−1` in destructive red.
+fn count_text(color: gpui::Rgba, text: String) -> impl IntoElement {
+    div().text_color(color).child(text)
+}
+
 pub(in crate::views::chat) fn files_changed(theme: Theme, files: &[FileStat]) -> impl IntoElement {
+    // Nothing changed: no panel. The caller already asks this, but the panel is
+    // what the reader sees, so it declines to draw an empty claim of its own.
+    if files.is_empty() {
+        return div();
+    }
     div()
         .mt(px(22.))
         .mb(px(18.))
@@ -351,6 +362,20 @@ pub(in crate::views::chat) fn files_changed(theme: Theme, files: &[FileStat]) ->
                 .child("Files changed"),
         )
         .children(files.iter().enumerate().map(|(index, file)| {
+            let (added, removed) = count_sides(file.added, file.removed);
+            let counts = (added.is_some() || removed.is_some()).then(|| {
+                div()
+                    .flex_shrink_0()
+                    .font_family(FONT_MONO)
+                    .text_size(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(5.))
+                            .children(added.map(|text| count_text(theme.success, text)))
+                            .children(removed.map(|text| count_text(theme.destructive, text))),
+                    )
+            });
             div()
                 .py(px(8.))
                 .flex()
@@ -369,27 +394,7 @@ pub(in crate::views::chat) fn files_changed(theme: Theme, files: &[FileStat]) ->
                         .text_color(theme.foreground)
                         .child(file.path.clone()),
                 )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_family(FONT_MONO)
-                        .text_size(px(10.))
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(5.))
-                                .child(
-                                    div()
-                                        .text_color(theme.success)
-                                        .child(format!("+{}", file.added)),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(theme.destructive)
-                                        .child(format!("−{}", file.removed)),
-                                ),
-                        ),
-                )
+                .children(counts)
         }))
 }
 
