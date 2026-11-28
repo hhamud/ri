@@ -75,7 +75,7 @@ impl ClientBuilder {
 
         let timeout = self.timeout.unwrap_or(Duration::from_secs(120));
 
-        let builder = HttpClient::builder().timeout(timeout);
+        let builder = crate::transport::provider_client(timeout);
         // Sandboxed tests cannot query macOS SystemConfiguration.
         #[cfg(test)]
         let builder = builder.no_proxy();

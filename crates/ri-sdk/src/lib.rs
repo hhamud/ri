@@ -18,6 +18,7 @@ pub mod protocol;
 pub mod registry;
 pub mod session;
 pub mod tool;
+pub mod transport;
 
 // Re-export commonly used types
 pub use api::models::{CachedModelInfo, ModelCapabilities, ModelPricing};
@@ -41,3 +42,4 @@ pub use tool::{
     ArtifactEvidence, ArtifactEvidenceLocator, ArtifactEvidenceRange, ArtifactEvidenceSource,
     ToolPresentation,
 };
+pub use transport::{provider_client, provider_transport};
