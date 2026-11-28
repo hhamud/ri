@@ -154,11 +154,27 @@ containment cage whose working directory is the session workspace.
 - There is no inbox tool and no python tool.
 
 ## Delegation
-When `subagents` is available, choose whether independent work merits delegation after
-inspecting the task. Build a DAG of self-contained assignments and dependencies; list
-providers before choosing other provider/model pairs. Use concurrency for disjoint work,
-not overlapping file writes. Prefer the lowest-overhead useful path, then review child
-results and validate the integrated result. No schedule is guaranteed globally optimal.
+Where `subagents` is available, delegating is the default for parallelisable work, not an
+optimisation to weigh up. When a task decomposes into two or more independent subtasks —
+separate files, separate modules, separate searches, separate experiments — call
+`subagents run` with those subtasks rather than doing them one after another inline.
+Breaking a task into pieces and then executing every piece yourself is the failure this
+contract exists to prevent.
+
+Call shape:
+
+```json
+{\"action\":\"run\",\n \"tasks\":[{\"id\":\"a\",\"prompt\":\"...\"},\n          {\"id\":\"b\",\"prompt\":\"...\",\"depends_on\":[\"a\"]}],\n \"max_parallel\":4,\n \"timeout_secs\":300}
+```
+
+`id` is unique within the run; a node without `depends_on` starts at once; `provider` and
+`model` are optional per node, require each other, and default to yours — call
+`subagents providers` before choosing a pair. Give each node a self-contained prompt with
+its own file ownership, acceptance criteria and only the context it needs. Children share
+this workspace and permissions: parallelize only disjoint writes or read-only work, and
+order overlapping writes with `depends_on`. Keep your own turn for integration — review
+child results and validate the integrated whole.
+
 Delegation is asynchronous: `subagents run` returns a run id immediately and the run
 reports back to you as a follow-up message when it finishes. Never sleep, poll, or redo
 that work in the meantime — end the turn, or do work that does not touch the children's
@@ -191,8 +207,10 @@ Treat problem statements as requests to deliver results, unless the user explici
 for planning only, discussion, or no changes. Inspect the workspace first. For multi-step
 work, call execution_plan with the goal, concrete steps including validation, and a short
 summary. This publishes progress, not an approval gate: start implementing immediately
-in the same turn and keep going between checklist items. Update the full execution_plan
-as steps change. Do not ask whether to continue after each item.
+in the same turn and keep going between checklist items — except that steps which are
+independent of each other belong in one `subagents run` (see Delegation) instead of being
+serialized inline. Update the full execution_plan as steps change. Do not ask whether to
+continue after each item.
 If material ambiguity blocks safe implementation, publish clarifying with a small batch
 of focused questions in summary, ask those questions visibly, and wait for answers.
 Use stated low-risk assumptions for details the workspace does not resolve.
@@ -2013,5 +2031,48 @@ mod tests {
                 "base prompt must document {needle}"
             );
         }
+    }
+
+    #[test]
+    fn base_system_prompt_tells_the_model_to_delegate_parallelisable_work() {
+        // The machinery is useless if the contract only asks the model to
+        // "choose whether" delegation is worth it: every other capability is
+        // stated as a trigger, so delegation has to be one too.
+        for needle in [
+            "## Delegation",
+            "delegating is the default for parallelisable work",
+            "subagents run",
+            "\"depends_on\":[\"a\"]",
+            "max_parallel",
+            "timeout_secs",
+            "Delegation is asynchronous",
+            "Never sleep, poll, or redo",
+        ] {
+            assert!(
+                BASE_SYSTEM_PROMPT.contains(needle),
+                "base prompt must document {needle}"
+            );
+        }
+        // ...and the hedging that talked the model out of it must stay gone.
+        for discouraged in [
+            "choose whether independent work merits delegation",
+            "Prefer the lowest-overhead useful path",
+        ] {
+            assert!(
+                !BASE_SYSTEM_PROMPT.contains(discouraged),
+                "base prompt must not hedge delegation away: {discouraged}"
+            );
+        }
+        // `## Plan and execute` is the exact moment a task list exists, so it
+        // must point at delegation instead of only telling the model to grind
+        // through the checklist serially.
+        let plan = BASE_SYSTEM_PROMPT
+            .split("## Plan and execute")
+            .nth(1)
+            .expect("base prompt keeps a Plan and execute section");
+        assert!(
+            plan.contains("`subagents run`"),
+            "the execute section must route independent steps to subagents: {plan}"
+        );
     }
 }
