@@ -240,7 +240,9 @@ impl EngineCtx<'_> {
                     // provider string nobody can act on.
                     let Some(rejection) = recoverable_refusal(&error, context_recoveries) else {
                         if context_recoveries >= MAX_CONTEXT_RECOVERIES {
-                            log::error!("provider refused the retried request as too long: {error}");
+                            log::error!(
+                                "provider refused the retried request as too long: {error}"
+                            );
                         }
                         return Err(error);
                     };
