@@ -98,19 +98,24 @@ impl Database {
             .await
             .unwrap_or(0);
 
+        // Create/extend the schema on every open. Every statement in
+        // `ensure_schema` is idempotent (`CREATE ... IF NOT EXISTS`, guarded
+        // `ensure_column`/`drop_column`), so running it unconditionally is both
+        // safe and required: gating table creation on `user_version` meant that
+        // a table added in a later release was never created on a database that
+        // already reported the then-current version. That is how the
+        // `undo_turns`/`undo_steps`/`undo_changes` tables went missing and every
+        // tracked step failed with `no such table: undo_turns`.
+        db.ensure_schema(path).await?;
+
         if schema_version < CURRENT_SCHEMA_VERSION {
-            if schema_version < 1 {
-                db.run_schema_migrations(path).await?;
-            }
+            // Bulk index rebuild: only worth paying when upgrading an old DB.
             if schema_version < 2 {
                 db.migrate_search_fts().await?;
             }
             sqlx::query(&format!("PRAGMA user_version = {CURRENT_SCHEMA_VERSION}"))
                 .execute(&db.pool)
                 .await?;
-        } else {
-            // Fast single-query guard for dead columns on already-versioned DBs.
-            db.drop_removed_setting_columns().await?;
         }
 
         // Rows written before roles were typed carry the old column default
@@ -208,22 +213,11 @@ impl Database {
         Ok(())
     }
 
-    async fn drop_removed_setting_columns(&self) -> Result<(), sqlx::Error> {
-        let removed: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM pragma_table_info('server_config')
-             WHERE name IN ('searxng_base_url', 'searxng_default_engines', 'context7_api_key')",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        for column in removed {
-            sqlx::query(&format!("ALTER TABLE server_config DROP COLUMN {column}"))
-                .execute(&self.pool)
-                .await?;
-        }
-        Ok(())
-    }
-
-    async fn run_schema_migrations(&self, path: &Path) -> Result<(), sqlx::Error> {
+    /// Bring an existing database up to the current schema: create missing
+    /// tables/indexes, add and drop columns. Runs on *every* open (not just on
+    /// version bumps) so tables added in a later release still reach databases
+    /// that already carry the current `user_version`.
+    async fn ensure_schema(&self, path: &Path) -> Result<(), sqlx::Error> {
         self.create_tables().await?;
         #[cfg(unix)]
         {
@@ -1455,5 +1449,48 @@ mod tests {
             "127.0.0.1:9",
             "dropping dead columns keeps the stored settings"
         );
+    }
+
+    /// Tables added in a later release must reach a database that already
+    /// reports the current `user_version`. Gating table creation on the version
+    /// left older databases without the `undo_*` tables, so every tracked bash
+    /// step failed with `no such table: undo_turns`.
+    #[tokio::test]
+    async fn tables_added_later_reach_an_already_versioned_database() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("versioned.db");
+        {
+            // A database from a release that predates undo tracking: current
+            // schema version, but none of the undo tables.
+            let db = Database::open(&path).await.unwrap();
+            for table in ["undo_changes", "undo_steps", "undo_turns"] {
+                sqlx::query(&format!("DROP TABLE {table}"))
+                    .execute(db.pool())
+                    .await
+                    .unwrap();
+            }
+            let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+            assert_eq!(
+                version, 2,
+                "the fixture must already be at the current version"
+            );
+        }
+
+        let db = Database::open(&path).await.unwrap();
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'undo\\_%' ESCAPE '\\'",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        for expected in ["undo_turns", "undo_steps", "undo_changes"] {
+            assert!(
+                tables.iter().any(|t| t == expected),
+                "{expected} must exist on an already-versioned database"
+            );
+        }
     }
 }

@@ -125,6 +125,8 @@ pub struct UndoTracker {
     /// Per-workspace incremental metadata cache so repeated `bash` scans only
     /// hash/reflink files whose `(mtime, len, mode)` actually changed.
     workspace_cache: Mutex<HashMap<PathBuf, HashMap<String, CachedFileMeta>>>,
+    /// Set once the `undo_*` tables are known to exist on `pool`.
+    schema_ready: tokio::sync::OnceCell<()>,
 }
 
 impl UndoTracker {
@@ -135,11 +137,30 @@ impl UndoTracker {
             store_dir,
             active_turns: Mutex::new(HashMap::new()),
             workspace_cache: Mutex::new(HashMap::new()),
+            schema_ready: tokio::sync::OnceCell::new(),
         }
     }
 
     pub fn store_dir(&self) -> &Path {
         &self.store_dir
+    }
+
+    /// Ensure the `undo_*` tables exist on this tracker's pool.
+    ///
+    /// [`Database::open`](crate::server::db::Database::open) creates them, but a
+    /// tracker can hold a pool that has not been through that path. Without this
+    /// check a missing table only surfaced as a `WARN` on every step and the undo
+    /// history was silently dropped, so it is verified once and repaired if
+    /// needed (and retried on the next call if the repair itself fails).
+    async fn ensure_schema(&self) -> Result<()> {
+        self.schema_ready
+            .get_or_try_init(|| async {
+                UndoTracker::init_schema(&self.pool)
+                    .await
+                    .map_err(anyhow::Error::from)
+            })
+            .await?;
+        Ok(())
     }
 
     /// Idempotently create the undo tracking SQLite tables.
@@ -686,6 +707,7 @@ impl UndoTracker {
         label: &str,
         changes: Vec<RecordedChange>,
     ) -> Result<i64> {
+        self.ensure_schema().await?;
         let turn = self.resolve_turn_for_session(session_id, workspace, label);
         let ws_str = workspace.to_string_lossy().into_owned();
 
@@ -747,6 +769,7 @@ impl UndoTracker {
     /// Return recent tracked turns (newest first) with nested steps & file
     /// changes for `session_id`.
     pub async fn list_history(&self, session_id: &str) -> Result<Vec<UndoTurnSummary>> {
+        self.ensure_schema().await?;
         let turn_rows = sqlx::query(
             "SELECT turn_id, session_id, workspace, label, created_at
              FROM undo_turns
@@ -847,6 +870,7 @@ impl UndoTracker {
         turn_id: Option<&str>,
         force: bool,
     ) -> Result<(UndoActionResult, Option<PathBuf>)> {
+        self.ensure_schema().await?;
         let target_turn_id = match turn_id {
             Some(id) => id.to_string(),
             None => {
@@ -902,6 +926,7 @@ impl UndoTracker {
         step_id: i64,
         force: bool,
     ) -> Result<(UndoActionResult, Option<PathBuf>)> {
+        self.ensure_schema().await?;
         let rows = sqlx::query(
             "SELECT id, step_id, turn_id, workspace, rel_path, kind,
                     before_hash, after_hash, before_mode, after_mode,
@@ -927,6 +952,7 @@ impl UndoTracker {
         rel_path: &str,
         force: bool,
     ) -> Result<(UndoActionResult, Option<PathBuf>)> {
+        self.ensure_schema().await?;
         let rows = sqlx::query(
             "SELECT id, step_id, turn_id, workspace, rel_path, kind,
                     before_hash, after_hash, before_mode, after_mode,
@@ -952,6 +978,7 @@ impl UndoTracker {
         turn_id: Option<&str>,
         force: bool,
     ) -> Result<(UndoActionResult, Option<PathBuf>)> {
+        self.ensure_schema().await?;
         let target_turn_id = match turn_id {
             Some(id) => id.to_string(),
             None => {
@@ -1794,5 +1821,40 @@ mod tests {
         let (res_a, _) = tracker.undo_file("s1", &turn_id, "a.txt", true).await.unwrap();
         assert!(res_a.ok, "{res_a:?}");
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "orig-a\n");
+    }
+
+    /// A tracker can hold a pool that never went through `Database::open`, and
+    /// databases created before undo tracking existed have no `undo_*` tables.
+    /// The tracker has to create them itself instead of dropping every step with
+    /// `no such table: undo_turns` (that regression silently lost undo history).
+    #[tokio::test]
+    async fn tracker_repairs_a_pool_that_has_no_undo_tables() {
+        let ws = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        // No `init_schema` on purpose: nothing has created the tables yet.
+        let tracker = UndoTracker::new(pool, store.path().to_path_buf());
+
+        let root = ws.path();
+        tracker.begin_turn("s1", root, "Create note");
+        let before = tracker
+            .snapshot_single_file_before(root, "note.txt")
+            .unwrap();
+        fs::write(root.join("note.txt"), "kept\n").unwrap();
+        assert!(
+            tracker
+                .record_single_file_after("s1", "write", before)
+                .await
+                .unwrap(),
+            "the write must be recorded, not dropped"
+        );
+
+        let hist = tracker.list_history("s1").await.unwrap();
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].steps.len(), 1);
     }
 }
