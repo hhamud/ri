@@ -486,7 +486,9 @@ impl CageCoordinator {
             .record_workspace_after_bash(session_id, command, snap)
             .await
         {
-            log::warn!("undo tracker failed recording bash changes for {session_id}: {e:#}");
+            log::warn!(
+                "undo history lost for session {session_id}: this bash step cannot be undone ({e:#})"
+            );
         }
     }
 
@@ -517,7 +519,9 @@ impl CageCoordinator {
             .record_single_file_after(session_id, tool_name, snap)
             .await
         {
-            log::warn!("undo tracker failed recording {tool_name} change for {session_id}: {e:#}");
+            log::warn!(
+                "undo history lost for session {session_id}: this {tool_name} step cannot be undone ({e:#})"
+            );
         }
     }
 
