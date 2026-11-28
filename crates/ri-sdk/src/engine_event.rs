@@ -95,7 +95,9 @@ pub enum EngineEvent {
         /// uses it to anchor the boundary on the right session entry.
         kept_messages: usize,
         tokens_before: u32,
-        /// Why the fold happened: a completed step, or window pressure.
+        /// Why the fold happened: a completed checklist step, automatic
+        /// compaction at the fold point, window pressure, or a provider
+        /// refusing the request as too long.
         reason: String,
     },
     /// The request cannot fit the model window even after compaction.

@@ -183,6 +183,24 @@ impl EngineCtx<'_> {
             // Check cancellation before each LLM round-trip
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
 
+            // Automatic compaction between rounds: the round that just finished
+            // is complete, so its trail can become a summary now — while the
+            // request still has headroom — instead of at the ceiling, where one
+            // oversized tool result is enough to leave no live round to keep.
+            // Folds, never refuses; the ceiling check below is still the verdict.
+            crate::compaction::auto_compact_cached(
+                &mut messages,
+                &mut compaction_state,
+                &tools,
+                &context_config,
+                reserved_output,
+                summarizer.as_ref(),
+                &event_tx,
+                estimator.as_ref(),
+                &mut token_cache,
+            )
+            .await;
+
             // Keep the request inside the window by compacting, never by
             // silently dropping history. Fails loudly when nothing can shrink.
             crate::compaction::enforce_budget_cached(
