@@ -77,6 +77,9 @@ pub trait SessionRepository {
         session_id: &str,
         archived: bool,
     ) -> Result<(), sqlx::Error>;
+    /// Archive every named session in one statement (a parent and the lineage
+    /// delegated to it). Ids that name no session are not matched.
+    async fn archive_sessions(&self, session_ids: &[String]) -> Result<(), sqlx::Error>;
     /// True when a session is archived.
     async fn session_archived(&self, session_id: &str) -> Option<bool>;
     /// Load a session's persisted execution access policy (defaults to Workspace).
@@ -264,6 +267,25 @@ impl SessionRepository for Database {
                 .execute(&self.pool)
                 .await?;
         }
+        Ok(())
+    }
+
+    /// Archive a whole lineage in one statement. One round trip is what keeps a
+    /// parent's archive instant no matter how many sessions were delegated to
+    /// it; ids that name no session are simply not matched.
+    async fn archive_sessions(&self, session_ids: &[String]) -> Result<(), sqlx::Error> {
+        if session_ids.is_empty() {
+            return Ok(());
+        }
+        let placeholders = vec!["?"; session_ids.len()].join(", ");
+        let sql = format!(
+            "UPDATE sessions SET archived_at = datetime('now') WHERE id IN ({placeholders})"
+        );
+        let mut query = sqlx::query(&sql);
+        for session_id in session_ids {
+            query = query.bind(session_id);
+        }
+        query.execute(&self.pool).await?;
         Ok(())
     }
 
