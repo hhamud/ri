@@ -20,18 +20,36 @@ pub const IMAGE_TOKENS: usize = 1_000;
 /// Per-message framing overhead charged by chat APIs.
 pub const MESSAGE_OVERHEAD: usize = 4;
 
+/// Size at which history folds when the model's window is unknown.
+///
+/// An unknown window is not a licence to grow without bound. Compaction is the
+/// only way history gets shorter, so without this a session on a provider that
+/// publishes no window (vLLM, LM Studio, a bare OpenAI-compatible server) grows
+/// until the provider rejects a request of several million tokens and the turn
+/// dead-ends. This ceiling only ever *folds* — finished steps become a summary —
+/// and never refuses a request, so it cannot make a model look smaller than it
+/// is; a provider that names its real window in a rejection replaces it (see
+/// `ri_engine`'s context recovery) and the catalog keeps the learned value.
+///
+/// It sits above the smallest large windows in common use (128K) so a model
+/// whose provider *does* publish a window is never folded early by this
+/// fallback.
+pub const UNKNOWN_WINDOW_FOLD_CEILING: usize = 256_000;
+
 /// Context window configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ContextConfig {
     /// Model context window in tokens.
     ///
     /// `0` means **unknown**, and unknown is a real answer: only the provider
-    /// knows the limit, so RI imposes no local ceiling and lets it reject a
-    /// request that genuinely does not fit. Guessing here is not conservative —
-    /// it turns every model that publishes no window (DeepSeek, local
-    /// OpenAI-compatible servers, anything whose catalog row has no
-    /// `context_window`) into a tiny model and refuses requests that the
-    /// provider would have accepted.
+    /// knows the limit, so no number is invented here and no request is ever
+    /// *refused* against a guess — that would turn every model that publishes
+    /// no window (local OpenAI-compatible servers, anything whose catalog row
+    /// has no `context_window`) into a tiny model and reject requests the
+    /// provider would have accepted. An unknown window still *folds* history at
+    /// [`UNKNOWN_WINDOW_FOLD_CEILING`], and a provider that refuses a request
+    /// as too long is quoting the real number, which the engine learns and the
+    /// catalog keeps.
     ///
     /// Legacy profile JSON may still carry `overflow_strategy` or
     /// `preserve_recent`; serde ignores those unknown fields.
@@ -53,6 +71,26 @@ impl ContextConfig {
     /// Tokens available for input once the completion reserve is taken out.
     pub fn input_budget(&self, reserved_output: usize) -> usize {
         self.context_window.saturating_sub(reserved_output)
+    }
+
+    /// Window that decides when history has to fold.
+    ///
+    /// A known window is used as given. An unknown one falls back to
+    /// [`UNKNOWN_WINDOW_FOLD_CEILING`] — a fold point, never a refusal.
+    pub fn fold_ceiling(&self) -> usize {
+        if self.is_known() {
+            self.context_window
+        } else {
+            UNKNOWN_WINDOW_FOLD_CEILING
+        }
+    }
+
+    /// Input budget for one request under [`Self::fold_ceiling`].
+    ///
+    /// The compaction summariser sizes its own passes with this, so an unknown
+    /// window no longer hands the model a slice of unbounded size.
+    pub fn fold_input_budget(&self, reserved_output: usize) -> usize {
+        self.fold_ceiling().saturating_sub(reserved_output)
     }
 
     /// Fraction of the budget a request of `tokens` consumes (may exceed 1.0).
@@ -189,6 +227,30 @@ mod tests {
             0.5
         );
         assert!(ContextConfig::with_context_window(8000).is_known());
+    }
+
+    #[test]
+    fn an_unknown_window_still_folds_at_the_fallback_ceiling() {
+        let config = ContextConfig::default();
+        assert_eq!(config.fold_ceiling(), UNKNOWN_WINDOW_FOLD_CEILING);
+        assert_eq!(
+            config.fold_input_budget(4_096),
+            UNKNOWN_WINDOW_FOLD_CEILING - 4_096,
+            "the reserve comes out of the fold budget, not out of nothing"
+        );
+        assert!(
+            !config.is_known(),
+            "folding is not guessing: the window is still unknown"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(1_048_576).fold_ceiling(),
+            1_048_576,
+            "a published window wins over the fallback"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(1_048_576).fold_input_budget(8_192),
+            1_040_384
+        );
     }
 
     #[test]

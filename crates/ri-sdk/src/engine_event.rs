@@ -103,6 +103,15 @@ pub enum EngineEvent {
         estimated_tokens: usize,
         context_window: usize,
     },
+    /// A provider refused a request as too long and named the window it
+    /// enforces. The server stores it on the model's catalog row, so the next
+    /// turn — and every other session on that model — folds under the real
+    /// limit instead of learning it again from a rejected request.
+    ContextWindowLearned {
+        model: String,
+        provider: Option<String>,
+        window: usize,
+    },
     /// Emitted when a steer prompt is injected mid-interaction.
     /// The session engine persists it to the session.
     UserMessage {

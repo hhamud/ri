@@ -17,6 +17,11 @@ use crate::compaction::CompactionState;
 use crate::context::stream_payload;
 use crate::context::ExecutionContinuation;
 
+/// How many times one model turn may recover from a provider refusing the
+/// request as too long. One is enough: the refusal states the window, so a
+/// second refusal means folding cannot make the request fit.
+const MAX_CONTEXT_RECOVERIES: usize = 1;
+
 /// Borrowed engine state used by the prompt loop.
 pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
@@ -82,7 +87,10 @@ impl EngineCtx<'_> {
         );
 
         let system_prompt = persona_prompt.unwrap_or_default();
-        let context_config = context_override.unwrap_or_else(|| self.model_config.context.clone());
+        // The window this request is planned against. A provider that refuses
+        // the request as too long replaces it with the number it enforces.
+        let mut context_config =
+            context_override.unwrap_or_else(|| self.model_config.context.clone());
         let mut tool_context = self.context().prepare_tool_context(
             &working_dir,
             attachments.as_deref(),
@@ -144,6 +152,10 @@ impl EngineCtx<'_> {
         let mut execution_continuation = ExecutionContinuation::default();
         let mut malformed_tool_attempts: HashMap<String, usize> = HashMap::new();
         let mut stream_attempt = 1;
+        // One refusal per turn is recoverable: the provider states its real
+        // window, history is folded under it and the request is retried. A
+        // second refusal means folding cannot help, so the error stands.
+        let mut context_recoveries = 0usize;
 
         // Tool loop - continue until no more tool calls
         // Returns the final accumulated content when done
@@ -209,7 +221,7 @@ impl EngineCtx<'_> {
                 stream: Some(true),
             };
 
-            let (chatgpt, response) = crate::chatgpt_impl::request::send_chat_request(
+            let (chatgpt, response) = match crate::chatgpt_impl::request::send_chat_request(
                 &client,
                 api_base.as_str(),
                 api_key_for_request.as_deref(),
@@ -218,7 +230,47 @@ impl EngineCtx<'_> {
                 &event_tx,
                 &cancel_token,
             )
-            .await?;
+            .await
+            {
+                Ok(sent) => sent,
+                Err(error) => {
+                    // A provider that refuses the request as too long has just
+                    // named the window it enforces. Learn it, fold history to
+                    // fit and retry, instead of ending the turn on a raw
+                    // provider string nobody can act on.
+                    let Some(rejection) = recoverable_refusal(&error, context_recoveries) else {
+                        if context_recoveries >= MAX_CONTEXT_RECOVERIES {
+                            log::error!(
+                                "provider refused the retried request as too long: {error}"
+                            );
+                        }
+                        return Err(error);
+                    };
+                    context_recoveries += 1;
+                    let learned = crate::compaction::recover_from_overflow(
+                        &mut messages,
+                        &mut compaction_state,
+                        &tools,
+                        &mut context_config,
+                        reserved_output,
+                        rejection,
+                        summarizer.as_ref(),
+                        &event_tx,
+                        estimator.as_ref(),
+                        &mut token_cache,
+                    )
+                    .await?;
+                    if let Some(window) = learned {
+                        let _ = event_tx.send(EngineEvent::ContextWindowLearned {
+                            model: active_model.clone(),
+                            provider: provider_override.clone(),
+                            window,
+                        });
+                    }
+                    ensure_not_cancelled(&cancel_token, &event_tx, "")?;
+                    continue;
+                }
+            };
 
             // Buffer for accumulating the full response
             let mut accumulated_content = String::new();
@@ -399,6 +451,9 @@ impl EngineCtx<'_> {
                 return Err(error);
             }
             stream_attempt = 1;
+            // A completed round restores the recovery budget: a later refusal
+            // in this turn is a new request, not the one already folded to fit.
+            context_recoveries = 0;
             total_tokens.prompt_tokens += turn_usage.prompt_tokens;
             total_tokens.completion_tokens += turn_usage.completion_tokens;
             total_tokens.total_tokens += turn_usage.total_tokens;
@@ -478,7 +533,7 @@ impl EngineCtx<'_> {
                             summarizer.as_ref(),
                             &event_tx,
                             estimator.as_ref(),
-                            context_config.input_budget(reserved_output),
+                            context_config.fold_input_budget(reserved_output),
                         )
                         .await;
                         token_cache.invalidate_messages();
@@ -603,6 +658,24 @@ impl EngineCtx<'_> {
         }
         Ok((api_base, api_key_for_request))
     }
+}
+
+/// Whether a failed request can be recovered by folding, and how.
+///
+/// Only a context-length refusal is recoverable: the provider has just stated
+/// the window it enforces, which is the one fact the engine could not know. It
+/// is recoverable once — a second refusal means folding cannot make the request
+/// fit, and a made-up error would only hide that.
+pub fn recoverable_refusal(
+    error: &anyhow::Error,
+    recoveries: usize,
+) -> Option<ri_sdk::api::ContextLengthRejection> {
+    if recoveries >= MAX_CONTEXT_RECOVERIES {
+        return None;
+    }
+    error
+        .downcast_ref::<crate::chatgpt_impl::request::ProviderError>()
+        .and_then(|provider| provider.context_length)
 }
 
 pub fn ensure_not_cancelled(

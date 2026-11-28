@@ -217,6 +217,30 @@ pub fn safe_tail_start(messages: &[crate::api_types::ChatMessage]) -> usize {
         .max(1)
 }
 
+/// First message index a hard fold may keep: the instruction this request is for.
+///
+/// `safe_tail_start` protects the round in flight, which is not enough when the
+/// round itself is what outgrew the window — one oversized tool result is
+/// enough. This keeps the system prompt, the summary and the user instruction
+/// (plus anything after it) and folds the rest, so the request still carries
+/// what it is for instead of dying on its own transcript.
+///
+/// Image-bearing user turns are excluded: a tool that produced images adds one,
+/// so it is tool output in disguise and belongs in the folded slice.
+pub fn instruction_start(messages: &[crate::api_types::ChatMessage]) -> Option<usize> {
+    messages
+        .iter()
+        .rposition(|message| {
+            message.role == MessageRole::User
+                && !message
+                    .content
+                    .blocks()
+                    .iter()
+                    .any(|block| matches!(block, ContentBlock::ImageUrl { .. }))
+        })
+        .filter(|index| *index > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
