@@ -1,4 +1,4 @@
-use crate::callbacks::{ClickHandler, StrHandler};
+use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
 use crate::components::{EmptyAction, empty_state};
 use std::collections::BTreeMap;
 
@@ -67,6 +67,8 @@ pub struct DrawerHandlers {
     pub on_delete_all: ClickHandler,
     pub on_confirm_delete_all: ClickHandler,
     pub on_cancel_delete_all: ClickHandler,
+    /// A press away from a row's `⋯` menu: put it away, the way Escape does.
+    pub on_press_away: OutsidePress,
 }
 
 /// The empty-state note `(text, selector)` for the drawer's active list when it
@@ -252,6 +254,7 @@ pub fn session_drawer(
                     let on_menu = handlers.on_session_menu.clone();
                     let on_request_delete = handlers.on_ask_delete.clone();
                     let on_toggle_subagents = handlers.on_toggle_subagents.clone();
+                    let on_press_away = handlers.on_press_away.clone();
                     let active = state.active_session_id.clone();
                     let collapsed_subagents = state.collapsed_subagents.clone();
                     let open_menu = open_menu.clone();
@@ -264,6 +267,7 @@ pub fn session_drawer(
                             let on_menu = on_menu.clone();
                             let on_request_delete = on_request_delete.clone();
                             let on_toggle_subagents = on_toggle_subagents.clone();
+                            let on_press_away = on_press_away.clone();
                             let active = active.clone();
                             let collapsed_subagents = collapsed_subagents.clone();
                             let open_menu = open_menu.clone();
@@ -288,6 +292,7 @@ pub fn session_drawer(
                                                 on_unarchive: on_unarchive.clone(),
                                                 on_menu: on_menu.clone(),
                                                 on_request_delete: on_request_delete.clone(),
+                                                on_press_away: on_press_away.clone(),
                                             },
                                             on_toggle: on_toggle_subagents.clone(),
                                             open_menu: open_menu.clone(),
@@ -309,6 +314,7 @@ pub fn session_drawer(
                     let handlers_toggle = handlers.on_toggle_group.clone();
                     let handlers_toggle_subagents = handlers.on_toggle_subagents.clone();
                     let handlers_choose = handlers.on_choose.clone();
+                    let handlers_press_away = handlers.on_press_away.clone();
                     let on_new_workspace = handlers.on_new_workspace.clone();
                     let on_github = handlers.on_github.clone();
                     let on_ssh = handlers.on_ssh.clone();
@@ -332,6 +338,7 @@ pub fn session_drawer(
                                 let handlers_toggle = handlers_toggle.clone();
                                 let handlers_toggle_subagents = handlers_toggle_subagents.clone();
                                 let handlers_choose = handlers_choose.clone();
+                                let handlers_press_away = handlers_press_away.clone();
                                 let active = active.clone();
                                 let collapsed = collapsed.clone();
                                 let collapsed_subagents = collapsed_subagents.clone();
@@ -360,6 +367,7 @@ pub fn session_drawer(
                                             on_toggle: handlers_toggle.clone(),
                                             on_choose: handlers_choose.clone(),
                                             on_toggle_subagents: handlers_toggle_subagents.clone(),
+                                            on_press_away: handlers_press_away.clone(),
                                         },
                                     )
                                 }
@@ -375,6 +383,7 @@ pub fn session_drawer(
                     let on_request_delete = handlers.on_ask_delete.clone();
                     let on_toggle = handlers.on_toggle_archived.clone();
                     let on_toggle_subagents = handlers.on_toggle_subagents.clone();
+                    let on_press_away = handlers.on_press_away.clone();
                     let active = state.active_session_id.clone();
                     let workspace_names = workspace_names.clone();
                     let collapsed_subagents = state.collapsed_subagents.clone();
@@ -408,6 +417,7 @@ pub fn session_drawer(
                                                 on_unarchive: on_unarchive.clone(),
                                                 on_menu: on_menu.clone(),
                                                 on_request_delete: on_request_delete.clone(),
+                                                on_press_away: on_press_away.clone(),
                                             },
                                             on_toggle: on_toggle_subagents.clone(),
                                             open_menu: open_menu.clone(),

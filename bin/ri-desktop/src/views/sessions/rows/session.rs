@@ -1,6 +1,6 @@
 use super::*;
 use crate::callbacks::{ClickHandler, StrHandler};
-use crate::components::{MenuRow, menu_row, menu_shell, row_action};
+use crate::components::{MenuRow, click_away, menu_row, menu_shell, row_action};
 use crate::theme::Frost;
 use gpui::deferred;
 use std::rc::Rc;
@@ -20,6 +20,8 @@ pub(in crate::views::sessions) struct SessionRowHandlers {
     pub(in crate::views::sessions) on_menu: StrHandler,
     /// Ask before deleting this session.
     pub(in crate::views::sessions) on_request_delete: StrHandler,
+    /// A press away from this row's menu: put it away.
+    pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
 /// The row menu is narrower than a picker: it carries labels, not context.
@@ -42,6 +44,7 @@ pub(in crate::views::sessions) fn session_row(
         on_unarchive,
         on_menu,
         on_request_delete,
+        on_press_away,
     } = handlers;
     let title = if session.name.is_empty() {
         "Untitled".to_string()
@@ -180,7 +183,10 @@ pub(in crate::views::sessions) fn session_row(
             } else {
                 theme.surface_chrome(frost)
             };
-            div()
+            // The strip and the menu it opens share one anchor: a press on
+            // the strip is the toggle, a press on the menu is the reader using
+            // it, and a press anywhere else puts the menu away.
+            click_away(menu_open, on_press_away)
                 .relative()
                 .flex_shrink_0()
                 .h(px(18.))
@@ -423,6 +429,7 @@ pub(in crate::views::sessions) fn session_group(
         on_unarchive,
         on_menu,
         on_request_delete,
+        on_press_away,
     } = row;
     let parent_id = group.parent.session_id.clone();
     let selected = active.as_deref() == Some(parent_id.as_str());
@@ -445,6 +452,7 @@ pub(in crate::views::sessions) fn session_group(
             on_unarchive,
             on_menu,
             on_request_delete,
+            on_press_away,
         },
     );
     div()

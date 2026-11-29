@@ -171,6 +171,12 @@ impl RiApp {
 
     pub(super) fn files_handlers(&self, entity: WeakEntity<Self>) -> FilesHandlers {
         FilesHandlers {
+            on_press_away: Rc::new({
+                let entity = entity.clone();
+                move |_, cx| {
+                    entity.update(cx, |app, cx| app.dismiss_popovers(cx)).ok();
+                }
+            }),
             on_clear_query: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {

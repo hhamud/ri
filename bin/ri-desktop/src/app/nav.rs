@@ -382,6 +382,37 @@ impl RiApp {
         cx.notify();
     }
 
+    /// A press away from a menu or popover. The same way out Escape is, from
+    /// the other input device: the filter goes with the menu, so the next
+    /// opening starts from every model, and every anchored surface closes.
+    pub(super) fn dismiss_popovers(&mut self, cx: &mut Context<Self>) {
+        // A dialog came from the surface behind it and sits over it: the press
+        // that answers the dialog is the dialog's, and the menu it was opened
+        // from is still there once it closes.
+        if self.dialog_open() {
+            return;
+        }
+        self.model_filter.update(cx, |input, cx| input.clear(cx));
+        self.dispatch(ChatAction::CloseMenus, cx);
+    }
+
+    /// Whether a confirmation, a picker or another whole-window dialog is up.
+    /// Each of these is drawn over everything else and answers its own
+    /// presses, so the app treats a press inside one as meant for it.
+    fn dialog_open(&self) -> bool {
+        self.search_open
+            || self.skill_editor.is_some()
+            || self.state.delete_all_confirm
+            || self.state.session_delete.is_some()
+            || self.state.file_delete_all_confirm
+            || self.state.file_delete.is_some()
+            || self.state.dir_picker_open
+            || self.state.ssh_picker.is_some()
+            || self.state.github_clone_open
+            || self.state.github_device_code.is_some()
+            || self.state.agents_md_open
+    }
+
     pub(super) fn close_panel(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
         // The editor is drawn over the picker, so Escape dismisses it first and
         // leaves the list underneath where it was.
@@ -397,8 +428,7 @@ impl RiApp {
             || self.state.header_menu_open
             || self.state.access_menu_open
         {
-            self.model_filter.update(cx, |input, cx| input.clear(cx));
-            self.dispatch(ChatAction::CloseMenus, cx);
+            self.dismiss_popovers(cx);
             return;
         }
         // Escape closes the picker next; the draft that named it stays, and

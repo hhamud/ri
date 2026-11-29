@@ -334,6 +334,11 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             thinking_menu_open: false,
             header_menu_open: false,
             access_menu_open: false,
+            // The two row menus and the files sort menu are popovers too: the
+            // same press away that puts a picker away puts them away.
+            file_sort_menu_open: false,
+            file_menu: None,
+            session_menu: None,
             ..state
         },
         ChatAction::ToggleWorkspaceCollapsed { workspace_id } => {

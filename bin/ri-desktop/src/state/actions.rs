@@ -253,6 +253,9 @@ pub enum ChatAction {
     ToggleModelMenu,
     ToggleThinkingMenu,
     ToggleHeaderMenu,
+    /// Put every anchored surface away: the model and thinking pickers, the
+    /// access popover, the header menu, the files sort menu, and the two row
+    /// menus. Escape asks for this, and so does a press away from any of them.
     CloseMenus,
     ToggleWorkspaceCollapsed {
         workspace_id: String,

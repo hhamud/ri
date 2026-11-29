@@ -11,7 +11,7 @@
 //! whole-app interaction tests.
 
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase,
+    Entity, Modifiers, ScrollDelta, ScrollSource, ScrollEvent, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
 };
 use ri_sdk::tool::ToolPresentation;
@@ -276,11 +276,12 @@ fn folding_a_hunk_leaves_the_scroll_position_alone(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed(cx, &desktop, &long_diff());
     let body = cx.debug_bounds("diff-body").expect("the scrolling body");
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: body.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-300.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
     });
     cx.run_until_parked();
     let first_before = cx
