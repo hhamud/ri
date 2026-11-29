@@ -20,6 +20,76 @@ pub fn retry_delay(attempt: u32, response: Option<&reqwest::Response>) -> Durati
     Duration::from_secs(seconds.clamp(1, 30))
 }
 
+/// Messages the transport layer uses for a socket that was already dead when
+/// the request was written to it. `h2` words these in its stream state machine
+/// ("stream closed because of a broken pipe"), `hyper` wraps them, and `reqwest`
+/// renders them behind "error sending request for url (...)" without exposing a
+/// typed cause, so the chain is also matched by name. Lowercase.
+const DEAD_CONNECTION_MARKERS: [&str; 5] = [
+    "broken pipe",
+    "connection reset",
+    "connection aborted",
+    "unexpected end of file",
+    "before message completed",
+];
+
+fn is_dead_socket_kind(kind: std::io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::UnexpectedEof
+    )
+}
+
+/// The cause when the connection died underneath a request that never reached
+/// the provider: broken pipe, connection reset, or an aborted sent body.
+///
+/// A request that lost its socket was not processed, so it is safe to replay.
+pub fn dead_connection_cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut link = Some(error);
+    while let Some(current) = link {
+        if let Some(io) = current.downcast_ref::<std::io::Error>() {
+            if is_dead_socket_kind(io.kind()) {
+                return Some(io.kind().to_string());
+            }
+        }
+        let message = current.to_string().to_ascii_lowercase();
+        if let Some(marker) = DEAD_CONNECTION_MARKERS
+            .iter()
+            .find(|marker| message.contains(**marker))
+        {
+            return Some((*marker).to_string());
+        }
+        link = current.source();
+    }
+    None
+}
+
+/// Reason to retry a request that produced no response, or `None` when the
+/// failure is final (a malformed request, a body that started streaming, TLS).
+pub fn transport_retry_reason(error: &reqwest::Error) -> Option<String> {
+    if error.is_timeout() {
+        return Some("Connection timed out".to_string());
+    }
+    // Only a request that never got a response can be replayed. Anything else
+    // (body, decode, redirect, builder) is final, whatever its wording.
+    if !error.is_request() && !error.is_connect() {
+        return None;
+    }
+    if let Some(cause) = dead_connection_cause(error) {
+        return Some(format!("Provider closed the connection ({cause})"));
+    }
+    Some(if error.is_connect() {
+        "Connection failed".to_string()
+    } else {
+        // A truncated response head or a cancelled send: no output reached the
+        // turn, so replaying is still safe.
+        "Request failed before a response arrived".to_string()
+    })
+}
+
 /// Retry request setup. The prompt loop separately retries interrupted bodies.
 /// The remote provider may already have accepted a request when transport fails.
 pub async fn send(
@@ -39,21 +109,15 @@ pub async fn send(
                 result = next.send() => result,
             };
             let reason = match &result {
-                Ok(response) if retryable_status(response.status()) => {
-                    format!(
-                        "Provider temporarily unavailable (HTTP {})",
-                        response.status().as_u16()
-                    )
-                }
-                Err(error) if error.is_connect() || error.is_timeout() || error.is_request() => {
-                    if error.is_timeout() {
-                        "Connection timed out"
-                    } else {
-                        "Connection failed"
-                    }
-                    .to_string()
-                }
-                _ => return result.map_err(Into::into),
+                Ok(response) if retryable_status(response.status()) => Some(format!(
+                    "Provider temporarily unavailable (HTTP {})",
+                    response.status().as_u16()
+                )),
+                Ok(_) => None,
+                Err(error) => transport_retry_reason(error),
+            };
+            let Some(reason) = reason else {
+                return result.map_err(Into::into);
             };
             if attempt == MAX_ATTEMPTS {
                 // Preserve HTTP responses for the existing sanitized provider error path.
@@ -149,6 +213,95 @@ mod tests {
         }
         assert_eq!(retry_delay(1, None), Duration::from_secs(1));
         assert_eq!(retry_delay(3, None), Duration::from_secs(4));
+    }
+
+    /// An error chain shaped like the one `reqwest` hands to the engine: the
+    /// outer link is the rendered request URL, the causes carry the transport.
+    struct ChainError {
+        message: &'static str,
+        cause: Option<Box<dyn std::error::Error + 'static>>,
+    }
+
+    impl std::fmt::Debug for ChainError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::fmt::Display for ChainError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for ChainError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.cause
+                .as_ref()
+                .map(|cause| &**cause as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    fn request_error(cause: Box<dyn std::error::Error + 'static>) -> ChainError {
+        ChainError {
+            message: "error sending request for url (https://api.deepseek.com/chat/completions)",
+            cause: Some(cause),
+        }
+    }
+
+    /// The reported failure: the provider closed the pooled keep-alive socket
+    /// and `h2` failed the request with a broken pipe. It must stay retryable.
+    #[test]
+    fn classifies_a_provider_that_closed_the_connection() {
+        let broken_pipe = request_error(Box::new(ChainError {
+            message: "connection error: stream closed because of a broken pipe",
+            cause: None,
+        }));
+        assert_eq!(
+            dead_connection_cause(&broken_pipe).as_deref(),
+            Some("broken pipe")
+        );
+
+        let reset = request_error(Box::new(ChainError {
+            message: "connection error: connection reset by peer",
+            cause: None,
+        }));
+        assert_eq!(
+            dead_connection_cause(&reset).as_deref(),
+            Some("connection reset")
+        );
+
+        // `hyper` reports a socket closed before the response head as an
+        // incomplete message rather than a named io error.
+        let incomplete = request_error(Box::new(ChainError {
+            message: "connection closed before message completed",
+            cause: None,
+        }));
+        assert_eq!(
+            dead_connection_cause(&incomplete).as_deref(),
+            Some("before message completed")
+        );
+    }
+
+    #[test]
+    fn classifies_dead_socket_io_errors_without_a_named_cause() {
+        let error = request_error(Box::new(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "write failed",
+        )));
+        assert_eq!(
+            dead_connection_cause(&error).as_deref(),
+            Some("broken pipe")
+        );
+    }
+
+    #[test]
+    fn leaves_permanent_failures_unclassified() {
+        let invalid = ChainError {
+            message: "builder error: relative URL without a base",
+            cause: None,
+        };
+        assert!(dead_connection_cause(&invalid).is_none());
     }
 
     #[test]
@@ -289,17 +442,23 @@ mod tests {
             .unwrap();
         assert_eq!(response.text().await.unwrap(), "ok");
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert!(matches!(
-            rx.try_recv().unwrap(),
+        let status = match rx.try_recv().unwrap() {
             EngineEvent::ConnectionRetry {
-                status: Some(ConnectionRetryStatus {
-                    attempt: 2,
-                    max_attempts: 4,
-                    delay_ms: 1000,
-                    ..
-                })
-            }
-        ));
+                status: Some(status),
+            } => status,
+            other => panic!("unexpected event: {other:?}"),
+        };
+        assert_eq!(status.attempt, 2);
+        assert_eq!(status.max_attempts, 4);
+        assert_eq!(status.delay_ms, 1000);
+        // The dead-connection classifier, not the generic fallback, described
+        // the failure: the server accepted the request and closed without a
+        // response head.
+        assert!(
+            status.reason.starts_with("Provider closed the connection"),
+            "unexpected retry reason: {}",
+            status.reason
+        );
         assert!(matches!(
             rx.try_recv().unwrap(),
             EngineEvent::ConnectionRetry { status: None }

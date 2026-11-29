@@ -107,11 +107,11 @@ impl Server {
         let mut runtime = runtime;
         runtime.apply_server_settings(&config)?;
 
-        // Create shared HTTP client
-        let builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs(600))
-            .connect_timeout(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(90));
+        // Create shared HTTP client. Provider connections use the transport
+        // policy: a socket the provider retired while idle is never reused, so a
+        // turn cannot die on a broken pipe.
+        let builder = ri_sdk::transport::provider_client(Duration::from_secs(600))
+            .connect_timeout(Duration::from_secs(30));
         // Sandboxed tests cannot query macOS SystemConfiguration, and reqwest
         // aborts the process on a NULL dynamic store rather than returning an
         // error. Production keeps normal system proxy discovery.

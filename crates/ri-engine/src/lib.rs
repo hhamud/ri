@@ -50,10 +50,10 @@ pub struct Engine {
 impl Engine {
     /// Create engine with pre-built registry and model config
     pub fn new(tool_registry: ToolRegistry, model_config: ModelConfig) -> Self {
-        let builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs(600))
-            .connect_timeout(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(90));
+        // Provider sockets die while idle; `ri_sdk::transport` keeps them out
+        // of the pool so a request is never written onto a dead connection.
+        let builder = ri_sdk::transport::provider_client(Duration::from_secs(600))
+            .connect_timeout(Duration::from_secs(30));
         // Tests may run inside a sandbox that denies SystemConfiguration.
         // Production keeps normal system proxy discovery.
         #[cfg(test)]
