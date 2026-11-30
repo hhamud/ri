@@ -584,6 +584,11 @@ pub(in crate::views::chat) fn compaction_row(
     prose: Option<ProseHost>,
 ) -> impl IntoElement {
     div()
+        .id(format!("compaction-{id}"))
+        .debug_selector({
+            let selector = format!("compaction-divider-{id}");
+            move || selector.clone()
+        })
         .w_full()
         .my(px(14.))
         .flex()
@@ -613,7 +618,7 @@ pub(in crate::views::chat) fn compaction_row(
                         .font_family(FONT_SANS)
                         .text_size(px(11.))
                         .text_color(theme.muted_foreground)
-                        .child(drawn_text(&prose, id, content)),
+                        .child(drawn_text(&prose, format!("{id}-compacted"), content)),
                 ),
         )
         .child(div().flex_1().h(px(1.)).bg(theme.border))

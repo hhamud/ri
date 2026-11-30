@@ -45,7 +45,7 @@ pub fn message_bubble(
                 theme,
                 frost,
                 message.content.clone(),
-                format!("{}-compacted", message.id),
+                message.id.clone(),
                 handlers.prose.clone(),
             )
             .into_any_element(),

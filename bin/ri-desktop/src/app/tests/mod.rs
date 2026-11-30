@@ -637,6 +637,8 @@ mod browser_agent_panel_tests;
 #[cfg(feature = "visual-capture")]
 mod click_away_tests;
 #[cfg(feature = "visual-capture")]
+mod compaction_divider_tests;
+#[cfg(feature = "visual-capture")]
 mod diff_panel_tests;
 #[cfg(feature = "visual-capture")]
 mod drawer_new_session_tests;
