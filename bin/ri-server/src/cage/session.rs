@@ -1482,8 +1482,8 @@ async fn run_unix_unrestricted_cancellable(
 
     let mut child = cmd.spawn().context("spawn unrestricted host command")?;
     let child_pid = child.id();
-    let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
 
     let read_capped = |mut reader: tokio::process::ChildStdout| async move {
         let mut buf = Vec::new();

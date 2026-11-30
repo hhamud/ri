@@ -11,7 +11,7 @@ fn reserved_right() -> f32 {
     14.0 + 3.0 * 14.0 + 2.0 * 8.0 + 12.0
 }
 
-fn boot<'a>(cx: &'a mut TestAppContext) -> (Entity<RiApp>, &'a mut VisualTestContext) {
+fn boot(cx: &mut TestAppContext) -> (Entity<RiApp>, &mut VisualTestContext) {
     cx.update(bind_app_keys);
     let (transport, _inject) = TransportHandle::scripted();
     let (app, cx) =

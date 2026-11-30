@@ -19,7 +19,7 @@ struct Desktop {
     inject: async_channel::Sender<TransportEvent>,
 }
 
-fn boot<'a>(cx: &'a mut TestAppContext) -> (Desktop, &'a mut VisualTestContext) {
+fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     cx.update(bind_app_keys);
     let (transport, inject) = TransportHandle::scripted();
     let transport_for_app = transport.clone();

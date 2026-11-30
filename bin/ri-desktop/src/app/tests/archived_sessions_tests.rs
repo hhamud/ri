@@ -33,7 +33,7 @@ struct Desktop {
     transport: TransportHandle,
 }
 
-fn boot<'a>(cx: &'a mut TestAppContext) -> (Desktop, &'a mut VisualTestContext) {
+fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     cx.update(bind_app_keys);
     let (transport, _inject) = TransportHandle::scripted();
     let transport_for_app = transport.clone();

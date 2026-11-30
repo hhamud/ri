@@ -659,25 +659,112 @@ mod real_server_integration {
     use crate::state::ConnectionStatus;
     use crate::transport::{TransportEvent, TransportHandle};
 
+    /// What the fake provider needs to read back out of a captured request.
+    /// Spelled out here instead of reusing the engine's own types: a mock that
+    /// borrows the parser's schema cannot catch a schema mistake.
+    #[derive(serde::Deserialize)]
+    struct CapturedBody {
+        #[serde(default)]
+        messages: Vec<CapturedMessage>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct CapturedMessage {
+        #[serde(default)]
+        content: Option<CapturedContent>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum CapturedContent {
+        Text(String),
+        Parts(Vec<CapturedPart>),
+    }
+
+    #[derive(serde::Deserialize)]
+    struct CapturedPart {
+        #[serde(default)]
+        text: Option<String>,
+    }
+
     fn extract_last_user_message(body: &str) -> String {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        let Ok(captured) = serde_json::from_str::<CapturedBody>(body) else {
             return String::new();
         };
-        let Some(messages) = value.get("messages").and_then(|v| v.as_array()) else {
+        let Some(last) = captured.messages.last() else {
             return String::new();
         };
-        let Some(last) = messages.last() else {
-            return String::new();
-        };
-        match last.get("content") {
-            Some(serde_json::Value::String(s)) => s.clone(),
-            Some(serde_json::Value::Array(parts)) => parts
+        match last.content.as_ref() {
+            Some(CapturedContent::Text(text)) => text.clone(),
+            Some(CapturedContent::Parts(parts)) => parts
                 .iter()
-                .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
-                .collect::<Vec<_>>()
-                .join(""),
-            _ => String::new(),
+                .filter_map(|part| part.text.as_deref())
+                .collect::<String>(),
+            None => String::new(),
         }
+    }
+
+    /// The fake provider answers with whatever the last user message said, so
+    /// the scrape has to survive every shape the engine may send.
+    #[test]
+    fn the_fake_provider_reads_the_last_user_message_back_out() {
+        let text = extract_last_user_message(
+            r#"{"messages":[{"role":"user","content":"first"},{"role":"assistant","content":null},{"role":"user","content":"delay:5"}]}"#,
+        );
+        assert_eq!(text, "delay:5");
+
+        let parts = extract_last_user_message(
+            r#"{"messages":[{"role":"user","content":[{"type":"text","text":"two "},{"type":"text","text":"parts"}]}]}"#,
+        );
+        assert_eq!(parts, "two parts");
+
+        assert_eq!(extract_last_user_message(r#"{"messages":[]}"#), "");
+        assert_eq!(extract_last_user_message(r#"{"messages":[{"role":"user"}]}"#), "");
+        assert_eq!(extract_last_user_message("not json"), "");
+    }
+
+    /// One SSE chunk of the fake provider's reply, in the provider's wire shape.
+    #[derive(serde::Serialize)]
+    struct MockChunk {
+        choices: Vec<MockChoice>,
+        usage: MockUsage,
+    }
+
+    #[derive(serde::Serialize)]
+    struct MockChoice {
+        index: u32,
+        delta: MockDelta,
+        finish_reason: &'static str,
+    }
+
+    #[derive(serde::Serialize)]
+    struct MockDelta {
+        content: String,
+    }
+
+    #[derive(serde::Serialize)]
+    struct MockUsage {
+        prompt_tokens: u32,
+        completion_tokens: u32,
+        total_tokens: u32,
+        prompt_cache_hit_tokens: u32,
+    }
+
+    fn mock_chunk(output: String) -> String {
+        serde_json::to_string(&MockChunk {
+            choices: vec![MockChoice {
+                index: 0,
+                delta: MockDelta { content: output },
+                finish_reason: "stop",
+            }],
+            usage: MockUsage {
+                prompt_tokens: 10,
+                completion_tokens: 3,
+                total_tokens: 13,
+                prompt_cache_hit_tokens: 0,
+            },
+        })
+        .expect("a mock chunk always serializes")
     }
 
     async fn serve_mock_sse_provider(
@@ -732,19 +819,7 @@ mod real_server_integration {
                             tokio::time::sleep(Duration::from_millis(ms)).await;
                         }
                         let output = format!("answer:{user}");
-                        let payload = serde_json::json!({
-                            "choices": [{
-                                "index": 0,
-                                "delta": { "content": output },
-                                "finish_reason": "stop"
-                            }],
-                            "usage": {
-                                "prompt_tokens": 10,
-                                "completion_tokens": 3,
-                                "total_tokens": 13,
-                                "prompt_cache_hit_tokens": 0
-                            }
-                        });
+                        let payload = mock_chunk(output);
                         let resp = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {payload}\n\ndata: [DONE]\n\n"
                         );

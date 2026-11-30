@@ -43,7 +43,7 @@ pub async fn send_chat_request(
     let request_builder = if chatgpt.is_some() {
         request_builder.json(&super::chatgpt::responses_body(request_body))
     } else {
-        request_builder.json(&provider_body(api_base, request_body)?)
+        request_builder.json(&provider_body(api_base, request_body))
     };
     let response = super::connection_retry::send(request_builder, event_tx, cancel_token).await?;
     let is_chatgpt = chatgpt.is_some();
@@ -62,51 +62,43 @@ pub async fn send_chat_request(
     Ok((chatgpt, response))
 }
 
-// DeepSeek enables high thinking when the toggle is omitted. RI represents
-// thinking off with no reasoning_effort, so send the explicit provider toggle.
-fn provider_body(
-    api_base: &str,
-    request: &crate::api_types::ChatCompletionRequest,
-) -> Result<serde_json::Value> {
-    let mut body = serde_json::to_value(request)?;
-    if reqwest::Url::parse(api_base)
-        .ok()
-        .is_some_and(|url| url.host_str() == Some("api.deepseek.com"))
-    {
-        body["thinking"] = serde_json::json!({
-            "type": if request.reasoning_effort.is_some() { "enabled" } else { "disabled" }
-        });
-    }
-    Ok(body)
+/// DeepSeek's thinking toggle, sent only to that provider.
+#[derive(Debug, Clone, serde::Serialize)]
+struct ThinkingToggle {
+    #[serde(rename = "type")]
+    toggle: String,
 }
 
-#[cfg(test)]
-mod thinking_tests {
-    use super::provider_body;
-    use crate::api_types::ChatCompletionRequest;
+/// The chat-completions body: RI's typed request plus DeepSeek's extra field.
+#[derive(serde::Serialize)]
+struct ProviderBody<'a> {
+    #[serde(flatten)]
+    request: &'a crate::api_types::ChatCompletionRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking: Option<ThinkingToggle>,
+}
 
-    #[test]
-    fn deepseek_requires_an_explicit_toggle_but_other_providers_do_not() {
-        let mut request: ChatCompletionRequest = serde_json::from_value(serde_json::json!({
-            "model": "deepseek-flash", "messages": [], "stream": true
-        }))
-        .unwrap();
-        let body = provider_body("https://api.deepseek.com/v1", &request).unwrap();
-        assert_eq!(body["thinking"]["type"], "disabled");
-        request.reasoning_effort = Some("low".to_owned());
-        let body = provider_body("https://api.deepseek.com", &request).unwrap();
-        assert_eq!(body["thinking"]["type"], "enabled");
-        assert_eq!(body["reasoning_effort"], "low");
-        assert!(provider_body("https://api.openai.com/v1", &request)
-            .unwrap()
-            .get("thinking")
-            .is_none());
-        assert!(
-            provider_body("https://api.deepseek.com.example/v1", &request)
-                .unwrap()
-                .get("thinking")
-                .is_none()
-        );
+/// DeepSeek enables high thinking when the toggle is omitted. RI represents
+/// thinking off with no reasoning_effort, so send the explicit provider toggle.
+/// Typed rather than a JSON map: the body is still the request struct, and the
+/// one extra field is a struct field rather than a hand-built map entry.
+fn provider_body<'a>(
+    api_base: &str,
+    request: &'a crate::api_types::ChatCompletionRequest,
+) -> ProviderBody<'a> {
+    let deepseek = reqwest::Url::parse(api_base)
+        .ok()
+        .is_some_and(|url| url.host_str() == Some("api.deepseek.com"));
+    ProviderBody {
+        request,
+        thinking: deepseek.then(|| ThinkingToggle {
+            toggle: if request.reasoning_effort.is_some() {
+                "enabled"
+            } else {
+                "disabled"
+            }
+            .to_owned(),
+        }),
     }
 }
 
@@ -137,4 +129,63 @@ pub fn accumulate_usage(total: &mut TokenUsage, usage: &crate::streaming_types::
     total.total_tokens += usage.total_tokens.unwrap_or(0) as u32;
     total.cache_hit_tokens += cache_hit;
     total.cache_miss_tokens += cache_miss;
+}
+
+#[cfg(test)]
+mod thinking_tests {
+    use super::provider_body;
+    use crate::api_types::ChatCompletionRequest;
+
+    fn request() -> ChatCompletionRequest {
+        ChatCompletionRequest {
+            model: "deepseek-flash".to_owned(),
+            messages: Vec::new(),
+            tools: None,
+            tool_choice: None,
+            parallel_tool_calls: None,
+            max_tokens: None,
+            temperature: None,
+            reasoning_effort: None,
+            stream: Some(true),
+        }
+    }
+
+    fn body_json(api_base: &str, request: &ChatCompletionRequest) -> String {
+        serde_json::to_string(&provider_body(api_base, request)).unwrap()
+    }
+
+    #[test]
+    fn deepseek_requires_an_explicit_toggle_but_other_providers_do_not() {
+        let mut request = request();
+
+        let thinking_off = body_json("https://api.deepseek.com/v1", &request);
+        assert!(
+            thinking_off.contains(r#""thinking":{"type":"disabled"}"#),
+            "{thinking_off}"
+        );
+        assert!(!thinking_off.contains("reasoning_effort"), "{thinking_off}");
+
+        request.reasoning_effort = Some("low".to_owned());
+
+        let thinking_on = body_json("https://api.deepseek.com", &request);
+        assert!(
+            thinking_on.contains(r#""thinking":{"type":"enabled"}"#),
+            "{thinking_on}"
+        );
+        assert!(
+            thinking_on.contains(r#""reasoning_effort":"low""#),
+            "{thinking_on}"
+        );
+
+        let openai = body_json("https://api.openai.com/v1", &request);
+        assert!(!openai.contains("thinking"), "{openai}");
+        assert!(
+            openai.contains(r#""reasoning_effort":"low""#),
+            "{openai}"
+        );
+
+        // Only the exact host gets the toggle, not a lookalike suffix.
+        let lookalike = body_json("https://api.deepseek.com.example/v1", &request);
+        assert!(!lookalike.contains("thinking"), "{lookalike}");
+    }
 }

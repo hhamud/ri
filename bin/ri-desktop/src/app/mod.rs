@@ -266,7 +266,7 @@ impl RiApp {
     }
 
     /// Same app as [`Self::new`] without reading the Keychain or a saved token.
-    #[cfg(feature = "visual-capture")]
+    #[cfg(all(test, feature = "visual-capture"))]
     pub(crate) fn new_offline(
         cx: &mut Context<Self>,
         transport: TransportHandle,

@@ -195,16 +195,15 @@ impl RiApp {
                     .map(|d| (m.id.as_str(), d))
             })?;
             let sid = self.state.active_session_id.as_deref().unwrap_or("");
-            if let Some(pos) = self
+            let cached = self
                 .diff_cache
                 .iter()
                 .position(|(s, m, l, _)| s == sid && m == msg_id && *l == raw_diff.len())
-            {
-                if let Some(entry) = self.diff_cache.remove(pos) {
-                    let rc = Rc::clone(&entry.3);
-                    self.diff_cache.push_back(entry);
-                    return Some(rc);
-                }
+                .and_then(|pos| self.diff_cache.remove(pos));
+            if let Some(entry) = cached {
+                let rc = Rc::clone(&entry.3);
+                self.diff_cache.push_back(entry);
+                return Some(rc);
             }
             if raw_diff.len() < ASYNC_DIFF_THRESHOLD_BYTES {
                 let parsed = crate::views::diff::parse_unified_diff(raw_diff);

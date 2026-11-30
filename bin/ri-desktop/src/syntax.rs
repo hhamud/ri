@@ -673,9 +673,10 @@ fn scan_number(bytes: &[u8], start: usize) -> usize {
     let mut end = start + 1;
     while end < len {
         let c = bytes[end];
-        if c.is_ascii_alphanumeric() || c == b'_' {
-            end += 1;
-        } else if c == b'.' && end + 1 < len && bytes[end + 1].is_ascii_digit() {
+        // Exponent markers, suffixes and unit names are part of the literal, and
+        // so is the fractional part: `1.5` is one token, `1..2` is not.
+        let fraction = c == b'.' && end + 1 < len && bytes[end + 1].is_ascii_digit();
+        if c.is_ascii_alphanumeric() || c == b'_' || fraction {
             end += 1;
         } else {
             break;
@@ -2468,28 +2469,30 @@ fn scan_diff_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
     let Some(&first) = line.as_bytes().first() else {
         return;
     };
-    if matches!(first, b'+' | b'-' | b' ') {
-        if let Some(inner_lang) = state
+    let inner_lang = if matches!(first, b'+' | b'-' | b' ') {
+        state
             .diff_lang
             .filter(|&l| !matches!(l, Language::Diff | Language::Terminal | Language::Plain))
-        {
-            if first == b'+' {
-                push_span(out, line_base, 0, 1, TokenKind::String);
-            } else if first == b'-' {
-                push_span(out, line_base, 0, 1, TokenKind::Deleted);
-            }
-            let code = &line[1..];
-            if !code.is_empty() {
-                let mut inner_state = LexerState::default();
-                let sub_base = out.len();
-                scan_line(code, inner_lang, &mut inner_state, out);
-                for span in &mut out[sub_base..] {
-                    span.0 += 1;
-                    span.1 += 1;
-                }
-            }
-            return;
+    } else {
+        None
+    };
+    if let Some(inner_lang) = inner_lang {
+        if first == b'+' {
+            push_span(out, line_base, 0, 1, TokenKind::String);
+        } else if first == b'-' {
+            push_span(out, line_base, 0, 1, TokenKind::Deleted);
         }
+        let code = &line[1..];
+        if !code.is_empty() {
+            let mut inner_state = LexerState::default();
+            let sub_base = out.len();
+            scan_line(code, inner_lang, &mut inner_state, out);
+            for span in &mut out[sub_base..] {
+                span.0 += 1;
+                span.1 += 1;
+            }
+        }
+        return;
     }
     if first == b'+' {
         push_span(out, line_base, 0, len, TokenKind::String);
@@ -2594,22 +2597,24 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
         push_span(out, line_base, path_end, loc_end, TokenKind::Number);
         // If this is a grep/rg match on a known source file (`src/foo.rs:42:pub fn ...`),
         // highlight the matched code in that file's programming language!
-        if loc_end < len && bytes[loc_end] == b':' {
-            if let Some(code_lang) = Language::from_path(path)
+        let code_lang = if loc_end < len && bytes[loc_end] == b':' {
+            Language::from_path(path)
                 .filter(|&l| !matches!(l, Language::Diff | Language::Terminal | Language::Plain))
-            {
-                let rest = &line[loc_end + 1..];
-                if !rest.is_empty() {
-                    let mut inner = LexerState::default();
-                    let sub_base = out.len();
-                    scan_line(rest, code_lang, &mut inner, out);
-                    for span in &mut out[sub_base..] {
-                        span.0 += (loc_end + 1) as u32;
-                        span.1 += (loc_end + 1) as u32;
-                    }
+        } else {
+            None
+        };
+        if let Some(code_lang) = code_lang {
+            let rest = &line[loc_end + 1..];
+            if !rest.is_empty() {
+                let mut inner = LexerState::default();
+                let sub_base = out.len();
+                scan_line(rest, code_lang, &mut inner, out);
+                for span in &mut out[sub_base..] {
+                    span.0 += (loc_end + 1) as u32;
+                    span.1 += (loc_end + 1) as u32;
                 }
-                return;
             }
+            return;
         }
         i = loc_end;
     } else if let Some(gutter_end) = line_number_gutter_end(line) {
@@ -2724,9 +2729,9 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
             let word = &line[i..end];
             let mut span_end = end;
             if word.eq_ignore_ascii_case("error") && end < len && bytes[end] == b'[' {
-                if let Some(close) = line[end..].find(']') {
-                    span_end = end + close + 1;
-                }
+                span_end = line[end..]
+                    .find(']')
+                    .map_or(span_end, |close| end + close + 1);
             }
             let kind = match word {
                 "error" | "ERROR" | "Error" | "ERR" | "FAILED" | "FAIL" | "failed" | "panic"

@@ -27,6 +27,10 @@ pub(in crate::views::sessions) struct SessionRowHandlers {
 /// The row menu is narrower than a picker: it carries labels, not context.
 const SESSION_MENU_WIDTH: f32 = 188.;
 
+// One row needs the theme, the frost, the row data, the selection and menu state,
+// the clock and the handler set; grouping them would only move the list to the
+// call site.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::views::sessions) fn session_row(
     theme: Theme,
     frost: Frost,
@@ -407,6 +411,8 @@ pub(in crate::views::sessions) struct SessionGroupHandlers {
 /// the group, while clicking the row selects the parent's conversation.
 /// Collapsing never changes the selection — a selected child stays selected and
 /// is still reachable from the header breadcrumb.
+// See `session_row`: a group header needs its own slice of the same state.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::views::sessions) fn session_group(
     theme: Theme,
     frost: Frost,

@@ -286,16 +286,15 @@ impl RiApp {
         raw_len: usize,
         parsed: crate::views::diff::ParsedChangeset,
     ) -> Rc<crate::views::diff::ParsedChangeset> {
-        if let Some(pos) = self
+        let cached = self
             .diff_cache
             .iter()
             .position(|(s, m, l, _)| s == &sid && m == &msg_id && *l == raw_len)
-        {
-            if let Some(entry) = self.diff_cache.remove(pos) {
-                let rc = Rc::clone(&entry.3);
-                self.diff_cache.push_back(entry);
-                return rc;
-            }
+            .and_then(|pos| self.diff_cache.remove(pos));
+        if let Some(entry) = cached {
+            let rc = Rc::clone(&entry.3);
+            self.diff_cache.push_back(entry);
+            return rc;
         }
         if self.diff_cache.len() >= DIFF_CACHE_LRU_CAP {
             self.diff_cache.pop_front();

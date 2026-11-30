@@ -368,7 +368,7 @@ fn cached_table_block(
     cells: &[gpui::SharedString],
     prose: Option<ProseHost>,
 ) -> impl IntoElement {
-    let n_rows = if cols == 0 { 0 } else { cells.len() / cols };
+    let n_rows = cells.len().checked_div(cols).unwrap_or(0);
     if cols == 0 || n_rows == 0 {
         return div().id(block_id).into_any_element();
     }

@@ -260,6 +260,8 @@ pub(in crate::views::sessions) struct WorkspaceHandlers {
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
+// See `session_row`: a workspace block needs the same state its rows do.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn workspace_block(
     theme: Theme,
     frost: Frost,
