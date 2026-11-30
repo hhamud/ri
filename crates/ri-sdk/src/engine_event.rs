@@ -106,6 +106,9 @@ pub enum EngineEvent {
     ContextOverflow {
         estimated_tokens: usize,
         context_window: usize,
+        /// The heaviest messages still in the request, so the error names what
+        /// actually did not fit instead of blaming the session wholesale.
+        heaviest: String,
     },
     /// A provider refused a request as too long and named the window it
     /// enforces. The server stores it on the model's catalog row, so the next

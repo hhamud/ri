@@ -42,28 +42,88 @@ pub fn elide_middle(text: &str, keep_bytes: usize) -> String {
     )
 }
 
-/// Shorten `text` until it costs at most `ceiling_tokens`, keeping both ends.
-///
-/// This is the one bound that stops a single message from being larger than the
-/// model window. A message that big cannot be compacted — summarising it means
-/// sending it — so it must never reach the transcript in the first place. Text
-/// that already fits is returned untouched.
-pub fn elide_to_tokens(
-    estimator: &dyn TokenEstimator,
-    text: &str,
-    ceiling_tokens: usize,
-) -> String {
-    if estimator.count_tokens(text) <= ceiling_tokens {
-        return text.to_string();
+/// Prefix of engine-local synthetic user messages carrying images produced by a
+/// tool call (see [`crate::context::push_tool_result_messages`]).
+pub const TOOL_IMAGES_PREFIX: &str = "Images produced by tool `";
+
+/// Whether `message` is an engine-local synthetic user wrapper carrying tool
+/// image attachments (never persisted as its own session entry).
+pub fn is_synthetic_tool_image_message(message: &crate::api_types::ChatMessage) -> bool {
+    if message.role != MessageRole::User {
+        return false;
     }
-    // The kept window is searched in bytes; `best` only ever holds a candidate
-    // that was measured under the ceiling, so the result always fits.
+    let blocks = message.content.blocks();
+    let has_prefix = matches!(
+        blocks.first(),
+        Some(ContentBlock::Text { text }) if text.starts_with(TOOL_IMAGES_PREFIX)
+    );
+    let has_image = blocks
+        .iter()
+        .any(|block| matches!(block, ContentBlock::ImageUrl { .. }));
+    has_prefix && has_image
+}
+
+fn is_bare_elision_marker(text: &str) -> bool {
+    text.starts_with("\n…[")
+        && text.ends_with("]\n")
+        && text.contains(" bytes elided — ")
+        && text.len() <= 256
+}
+
+fn search_elision<F>(
+    estimator: &dyn TokenEstimator,
+    text_len: usize,
+    current_tokens: usize,
+    ceiling_tokens: usize,
+    mut candidate_for_keep: F,
+) -> String
+where
+    F: FnMut(usize) -> String,
+{
+    let mut best = candidate_for_keep(0);
+    if ceiling_tokens == 0 || text_len == 0 {
+        return best;
+    }
+    // Start from the observed bytes/token ratio instead of probing text_len / 2,
+    // which otherwise tokenizes half of a multi-megabyte string synchronously.
+    let guess = ((text_len as u128).saturating_mul(ceiling_tokens as u128)
+        / (current_tokens.max(1) as u128)) as usize;
+    let guess = guess.min(text_len);
+
     let mut low = 0usize;
-    let mut high = text.len();
-    let mut best = elide_middle(text, 0);
+    let mut high = text_len;
+
+    if guess > 0 {
+        let candidate = candidate_for_keep(guess);
+        if estimator.count_tokens(&candidate) <= ceiling_tokens {
+            best = candidate;
+            low = guess + 1;
+            let mut probe = guess.saturating_mul(2).min(text_len);
+            while probe > low && probe < text_len {
+                let candidate = candidate_for_keep(probe);
+                if estimator.count_tokens(&candidate) <= ceiling_tokens {
+                    best = candidate;
+                    low = probe + 1;
+                    probe = probe.saturating_mul(2).min(text_len);
+                } else {
+                    high = probe - 1;
+                    break;
+                }
+            }
+        } else {
+            high = guess - 1;
+        }
+    }
+
     while low <= high {
+        // Once we have a fitting non-trivial prefix, stop within ~3% of exact
+        // byte optimality rather than spending extra full BPE passes on the
+        // last few bytes.
+        if low >= 256 && high.saturating_sub(low) <= low / 32 {
+            break;
+        }
         let keep = low + (high - low) / 2;
-        let candidate = elide_middle(text, keep);
+        let candidate = candidate_for_keep(keep);
         if estimator.count_tokens(&candidate) <= ceiling_tokens {
             best = candidate;
             low = keep + 1;
@@ -76,6 +136,188 @@ pub fn elide_to_tokens(
     best
 }
 
+/// Shorten `text` until it costs at most `ceiling_tokens`, keeping both ends.
+///
+/// This is the one bound that stops a single message from being larger than the
+/// model window. A message that big cannot be compacted — summarising it means
+/// sending it — so it must never reach the transcript in the first place. Text
+/// that already fits is returned untouched.
+pub fn elide_to_tokens(
+    estimator: &dyn TokenEstimator,
+    text: &str,
+    ceiling_tokens: usize,
+) -> String {
+    let current = estimator.count_tokens(text);
+    if current <= ceiling_tokens || is_bare_elision_marker(text) {
+        return text.to_string();
+    }
+    search_elision(estimator, text.len(), current, ceiling_tokens, |keep| {
+        elide_middle(text, keep)
+    })
+}
+
+#[derive(serde::Serialize)]
+struct ElidedToolArguments {
+    elided: bool,
+    original_bytes: usize,
+    preview: String,
+}
+
+/// Shorten a JSON tool-call argument string to fit `ceiling_tokens` while
+/// keeping it valid JSON.
+///
+/// Providers and OpenAI-compatible gateways often parse historical
+/// `tool_calls[].function.arguments` as JSON; slicing raw JSON text in place or
+/// inserting unescaped newlines turns an overflow recovery into an HTTP 400
+/// parse failure. Arguments that already fit are returned untouched.
+pub fn elide_tool_arguments(
+    estimator: &dyn TokenEstimator,
+    arguments: &str,
+    ceiling_tokens: usize,
+) -> String {
+    let current = estimator.count_tokens(arguments);
+    if current <= ceiling_tokens {
+        return arguments.to_string();
+    }
+    let result = search_elision(
+        estimator,
+        arguments.len(),
+        current,
+        ceiling_tokens,
+        |keep| {
+            serde_json::to_string(&ElidedToolArguments {
+                elided: true,
+                original_bytes: arguments.len(),
+                preview: elide_middle(arguments, keep),
+            })
+            .unwrap_or_else(|_| r#"{"elided":true}"#.to_string())
+        },
+    );
+    if estimator.count_tokens(&result) <= ceiling_tokens {
+        result
+    } else {
+        r#"{"elided":true}"#.to_string()
+    }
+}
+
+/// Compute the uniform per-item cap `c` such that `sum(cost.min(c)) <= budget`.
+///
+/// Items already below the cap stay untouched while oversized items split the
+/// remaining room evenly.
+pub fn water_fill_cap(costs: &[usize], budget: usize) -> usize {
+    if costs.is_empty() {
+        return usize::MAX;
+    }
+    let mut sorted = costs.to_vec();
+    sorted.sort_unstable();
+    let mut remaining_budget = budget;
+    let mut remaining_parts = sorted.len();
+    for cost in sorted {
+        let share = remaining_budget / remaining_parts;
+        if cost <= share {
+            remaining_budget -= cost;
+            remaining_parts -= 1;
+        } else {
+            return share;
+        }
+    }
+    usize::MAX
+}
+
+/// Token cost of the re-obtainable parts of `message` (tool results, tool-call
+/// arguments, and reasoning).
+pub fn reobtainable_tokens(
+    estimator: &dyn TokenEstimator,
+    message: &crate::api_types::ChatMessage,
+) -> usize {
+    if message.role == MessageRole::System || message.role == MessageRole::Developer {
+        return 0;
+    }
+    let mut total = 0;
+    if message.role == MessageRole::Tool {
+        for block in message.content.blocks() {
+            if let ContentBlock::Text { text } = block {
+                total += estimator.count_tokens(text);
+            }
+        }
+    }
+    for call in message.tool_calls.iter().flatten() {
+        total += estimator.count_tokens(&call.function.arguments);
+    }
+    if let Some(reasoning) = message.reasoning_content.as_deref() {
+        total += estimator.count_tokens(reasoning);
+    }
+    total
+}
+
+/// Elide the re-obtainable parts of `message` so their combined cost fits
+/// inside `reobtainable_budget`.
+///
+/// Parts that already fit under the water-filled share are left verbatim, and
+/// tool-call arguments stay valid JSON. Returns whether the message changed.
+pub fn elide_message_reobtainable(
+    estimator: &dyn TokenEstimator,
+    message: &mut crate::api_types::ChatMessage,
+    reobtainable_budget: usize,
+) -> bool {
+    if message.role == MessageRole::System || message.role == MessageRole::Developer {
+        return false;
+    }
+    let mut part_costs = Vec::new();
+    if message.role == MessageRole::Tool {
+        for block in message.content.blocks() {
+            if let ContentBlock::Text { text } = block {
+                part_costs.push(estimator.count_tokens(text));
+            }
+        }
+    }
+    for call in message.tool_calls.iter().flatten() {
+        part_costs.push(estimator.count_tokens(&call.function.arguments));
+    }
+    if let Some(reasoning) = message.reasoning_content.as_deref() {
+        part_costs.push(estimator.count_tokens(reasoning));
+    }
+    let total_reobtainable: usize = part_costs.iter().sum();
+    if part_costs.is_empty() || total_reobtainable <= reobtainable_budget {
+        return false;
+    }
+    let cap = water_fill_cap(&part_costs, reobtainable_budget);
+    let mut changed = false;
+    if message.role == MessageRole::Tool {
+        let mut blocks = Vec::with_capacity(message.content.blocks().len());
+        let mut content_changed = false;
+        for block in message.content.blocks() {
+            match block {
+                ContentBlock::Text { text } => {
+                    let bounded = elide_to_tokens(estimator, text, cap);
+                    content_changed |= bounded != *text;
+                    blocks.push(ContentBlock::Text { text: bounded });
+                }
+                other => blocks.push(other.clone()),
+            }
+        }
+        if content_changed {
+            message.content = ContentField::from_blocks(blocks);
+            changed = true;
+        }
+    }
+    for call in message.tool_calls.iter_mut().flatten() {
+        let bounded = elide_tool_arguments(estimator, &call.function.arguments, cap);
+        if bounded != call.function.arguments {
+            call.function.arguments = bounded;
+            changed = true;
+        }
+    }
+    if let Some(reasoning) = message.reasoning_content.as_deref() {
+        let bounded = elide_to_tokens(estimator, reasoning, cap);
+        if bounded != reasoning {
+            message.reasoning_content = Some(bounded);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Elide the parts of one message that may be re-obtained.
 ///
 /// A tool result and a tool call's arguments are a record of work that already
@@ -86,6 +328,10 @@ pub fn elide_to_tokens(
 /// about; a request that is still too big for that reason is refused instead
 /// (see `compaction::enforce_budget`).
 ///
+/// The budget is shared across all re-obtainable parts of the message rather
+/// than granted independently to each field, so a multi-call assistant message
+/// or multi-block tool result stays inside `ceiling_tokens` as a whole.
+///
 /// Returns whether the message changed.
 pub fn elide_message(
     estimator: &dyn TokenEstimator,
@@ -95,38 +341,17 @@ pub fn elide_message(
     if message.role == MessageRole::System || message.role == MessageRole::Developer {
         return false;
     }
-    let mut changed = false;
-    if message.role == MessageRole::Tool {
-        let mut blocks = Vec::with_capacity(message.content.blocks().len());
-        for block in message.content.blocks() {
-            match block {
-                ContentBlock::Text { text } => {
-                    let bounded = elide_to_tokens(estimator, text, ceiling_tokens);
-                    changed |= bounded != *text;
-                    blocks.push(ContentBlock::Text { text: bounded });
-                }
-                other => blocks.push(other.clone()),
-            }
-        }
-        if changed {
-            message.content = ContentField::from_blocks(blocks);
-        }
+    let total = estimate_message_tokens(estimator, message);
+    if total <= ceiling_tokens {
+        return false;
     }
-    for call in message.tool_calls.iter_mut().flatten() {
-        let bounded = elide_to_tokens(estimator, &call.function.arguments, ceiling_tokens);
-        if bounded != call.function.arguments {
-            call.function.arguments = bounded;
-            changed = true;
-        }
+    let reobtainable = reobtainable_tokens(estimator, message);
+    if reobtainable == 0 {
+        return false;
     }
-    if let Some(reasoning) = message.reasoning_content.as_deref() {
-        let bounded = elide_to_tokens(estimator, reasoning, ceiling_tokens);
-        if bounded != reasoning {
-            message.reasoning_content = Some(bounded);
-            changed = true;
-        }
-    }
-    changed
+    let fixed = total.saturating_sub(reobtainable);
+    let budget = ceiling_tokens.saturating_sub(fixed);
+    elide_message_reobtainable(estimator, message, budget)
 }
 
 /// Token cost of a structured content field, images included.
@@ -155,14 +380,6 @@ pub fn ceil_char_boundary(s: &str, mut idx: usize) -> usize {
         idx += 1;
     }
     idx
-}
-
-/// Return the full tool output without truncation.
-///
-/// Retained as a lossless pass-through so callers never silently lose file or
-/// command output mid-turn; context-window pressure is handled by compaction.
-pub fn bounded_tool_output(output: &str) -> String {
-    output.to_string()
 }
 
 pub fn normalize_stream_chunk(accumulated: &str, incoming: &str) -> String {
@@ -449,8 +666,105 @@ mod tests {
             },
         }]);
         assert!(elide_message(&estimator, &mut call, 100));
+        let elided_args = &call.tool_calls.as_ref().unwrap()[0].function.arguments;
+        assert!(estimator.count_tokens(elided_args) <= 100);
         assert!(
-            estimator.count_tokens(&call.tool_calls.as_ref().unwrap()[0].function.arguments) <= 100
+            serde_json::from_str::<serde::de::IgnoredAny>(elided_args).is_ok(),
+            "elided tool-call arguments must remain valid JSON: {elided_args}"
+        );
+    }
+
+    #[test]
+    fn eliding_tool_arguments_always_produces_valid_json() {
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let tricky = format!(
+            r#"{{"path":"src/\"quoted\"\\file.rs","content":"line 1\n{}\nline end"}}"#,
+            "alpha \"beta\" \\gamma\\ ".repeat(5_000)
+        );
+        for ceiling in [500, 100, 30, 5, 0] {
+            let elided = elide_tool_arguments(&estimator, &tricky, ceiling);
+            assert!(
+                serde_json::from_str::<serde::de::IgnoredAny>(&elided).is_ok(),
+                "ceiling={ceiling} produced invalid JSON: {elided}"
+            );
+            assert!(
+                estimator.count_tokens(&elided) <= ceiling || elided == r#"{"elided":true}"#,
+                "ceiling={ceiling} exceeded budget: {elided}"
+            );
+        }
+    }
+
+    #[test]
+    fn multi_call_message_elision_bounds_the_whole_message_and_keeps_small_calls() {
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let mut call = msg(MessageRole::Assistant, "updating files");
+        call.tool_calls = Some(vec![
+            crate::api_types::ToolCall {
+                id: "small".into(),
+                call_type: "function".into(),
+                function: crate::api_types::FunctionCall {
+                    name: "read".into(),
+                    arguments: r#"{"path":"Cargo.toml"}"#.into(),
+                },
+            },
+            crate::api_types::ToolCall {
+                id: "big-1".into(),
+                call_type: "function".into(),
+                function: crate::api_types::FunctionCall {
+                    name: "write".into(),
+                    arguments: format!(r#"{{"content":"{}"}}"#, "word ".repeat(2_000)),
+                },
+            },
+            crate::api_types::ToolCall {
+                id: "big-2".into(),
+                call_type: "function".into(),
+                function: crate::api_types::FunctionCall {
+                    name: "write".into(),
+                    arguments: format!(r#"{{"content":"{}"}}"#, "word ".repeat(2_000)),
+                },
+            },
+        ]);
+
+        assert!(elide_message(&estimator, &mut call, 400));
+        assert!(
+            estimate_message_tokens(&estimator, &call) <= 400,
+            "the whole message must fit the ceiling, not each call independently"
+        );
+        let calls = call.tool_calls.as_ref().unwrap();
+        assert_eq!(
+            calls[0].function.arguments, r#"{"path":"Cargo.toml"}"#,
+            "small sibling calls stay verbatim"
+        );
+        for big in &calls[1..] {
+            assert!(
+                serde_json::from_str::<serde::de::IgnoredAny>(&big.function.arguments).is_ok(),
+                "elided call arguments must stay valid JSON: {}",
+                big.function.arguments
+            );
+        }
+    }
+
+    #[test]
+    fn elision_converges_quickly_and_is_idempotent_on_markers() {
+        let est = CountingEstimator {
+            calls: AtomicUsize::new(0),
+        };
+        // ~100k tokens trimmed slightly to 65k: a naive 0..len binary search
+        // needs ~20 full scans, while ratio-guided search finishes in a few.
+        let large = "token ".repeat(100_000);
+        let elided = elide_to_tokens(&est, &large, 65_000);
+        assert!(est.count_tokens(&elided) <= 65_000);
+        let calls = est.calls.load(Ordering::Relaxed);
+        assert!(
+            calls <= 12,
+            "expected ratio-guided elision to converge quickly, took {calls} calls"
+        );
+
+        let bare = elision_marker(500_000);
+        assert_eq!(
+            elide_to_tokens(&ri_sdk::context::WordCountEstimator, &bare, 5),
+            bare,
+            "re-eliding a bare marker must keep the original byte count"
         );
     }
 

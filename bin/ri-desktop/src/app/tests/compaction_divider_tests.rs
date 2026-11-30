@@ -114,3 +114,77 @@ fn a_fold_draws_as_one_slim_divider_not_a_bubble(cx: &mut TestAppContext) {
         "the divider stays in the transcript, above the composer: {divider:?} vs {composer:?}"
     );
 }
+
+/// Inside a live turn with a collapsed work log and a long step-completion
+/// reason, the divider stays visible and clips to one slim line rather than
+/// wrapping the pill taller.
+#[gpui::test]
+fn a_mid_turn_fold_with_a_long_reason_stays_one_slim_line(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    desktop
+        .inject
+        .try_send(authenticated("s1"))
+        .expect("the app takes the session");
+    cx.run_until_parked();
+
+    dispatch(
+        &desktop.app,
+        cx,
+        ChatAction::SendMessage {
+            session_id: "s1".into(),
+            content: "refactor the compaction loop".into(),
+            mode: None,
+            artifact_chip: None,
+            content_blocks: None,
+        },
+    );
+    dispatch(
+        &desktop.app,
+        cx,
+        ChatAction::ToolCall {
+            session_id: "s1".into(),
+            call_id: "c1".into(),
+            name: "read".into(),
+            arguments: r#"{"path":"crates/ri-engine/src/text.rs"}"#.into(),
+        },
+    );
+    dispatch(
+        &desktop.app,
+        cx,
+        ChatAction::ToolResult {
+            session_id: "s1".into(),
+            call_id: "c1".into(),
+            output: "ok".into(),
+            success: true,
+            presentation: None,
+        },
+    );
+    dispatch(
+        &desktop.app,
+        cx,
+        ChatAction::ContextCompacted {
+            session_id: "s1".into(),
+            folded_messages: 18,
+            kept_messages: 2,
+            tokens_before: 92_400,
+            tokens_after: 5_200,
+            reason: "completed: audit every single compaction pass, rewrite tool-argument elision to keep valid JSON, tighten parallel live-round fallback and verify layout geometry across narrow viewports".into(),
+        },
+    );
+
+    let id = cx.read_entity(&desktop.app, |app, _| {
+        app.state.session_states["s1"]
+            .messages
+            .last()
+            .expect("the fold left a row")
+            .id
+            .clone()
+    });
+
+    let divider = bounds(cx, &format!("compaction-divider-{id}"))
+        .expect("the mid-turn divider stays visible outside the collapsed work log");
+    assert!(
+        divider.size.height >= px(12.) && divider.size.height <= px(30.),
+        "even a long completion reason must clip to one row tall: {divider:?}"
+    );
+}

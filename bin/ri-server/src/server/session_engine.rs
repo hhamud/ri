@@ -943,8 +943,13 @@ impl SessionEngine {
         // A provider that names its context window in a rejection stores it on
         // the model's catalog row, so later turns fold under the real limit.
         let event_db = self.db.clone();
+        let overflow_reported = Arc::new(AtomicBool::new(false));
+        let overflow_reported_event = overflow_reported.clone();
         let event_handle = tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
+                if matches!(event, EngineEvent::ContextOverflow { .. }) {
+                    overflow_reported_event.store(true, Ordering::Relaxed);
+                }
                 SessionEngine::dispatch_event(
                     event,
                     &event_tx_frontend,
@@ -1001,9 +1006,13 @@ impl SessionEngine {
             let err_msg = format!("{}", e);
             if !err_msg.contains("cancelled") {
                 log::error!("Error processing prompt: {}", err_msg);
-                let _ = request
-                    .tx
-                    .send(ServerMessage::error(ErrorCode::InternalError, err_msg));
+                // `EngineEvent::ContextOverflow` already sent an `InvalidRequest`
+                // with the full breakdown, so avoid a duplicate `InternalError`.
+                if !overflow_reported.load(Ordering::Relaxed) {
+                    let _ = request
+                        .tx
+                        .send(ServerMessage::error(ErrorCode::InternalError, err_msg));
+                }
             }
         }
 
@@ -1303,10 +1312,11 @@ impl SessionEngine {
             EngineEvent::ContextOverflow {
                 estimated_tokens,
                 context_window,
+                heaviest,
             } => {
                 let _ = tx.send(ServerMessage::error(
                     ErrorCode::InvalidRequest,
-                    context_overflow_message(estimated_tokens, context_window),
+                    context_overflow_message(estimated_tokens, context_window, &heaviest),
                 ));
             }
             EngineEvent::ContextWindowLearned {
@@ -1469,12 +1479,22 @@ fn compaction_boundary(message_entries: &[String], kept: usize) -> Option<String
 }
 
 /// User-facing explanation for a request that cannot fit the model window.
-pub(crate) fn context_overflow_message(estimated_tokens: usize, context_window: usize) -> String {
+pub(crate) fn context_overflow_message(
+    estimated_tokens: usize,
+    context_window: usize,
+    heaviest: &str,
+) -> String {
+    let detail = if heaviest.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (heaviest messages: {heaviest})")
+    };
     format!(
         "This request needs about {estimated_tokens} tokens but the model window is \
-         {context_window}. Compaction already folded every finished step; what is left is \
-         a single oversized message. Start a new session (or branch) and point it at this \
-         one, or switch to a model with a larger context window."
+         {context_window}. Every finished step was folded, oversized tool output was \
+         elided and the summary was held under its ceiling, so what is left is content \
+         ri cannot shorten without changing the task{detail}. Switch to a larger-context \
+         model, or split the request into smaller turns."
     )
 }
 
@@ -1655,10 +1675,18 @@ mod tests {
 
     #[test]
     fn the_overflow_message_states_the_numbers_and_the_way_out() {
-        let message = context_overflow_message(120_000, 64_000);
+        let message = context_overflow_message(120_000, 64_000, "#1 user 118000 tokens");
         assert!(message.contains("120000"), "{message}");
         assert!(message.contains("64000"), "{message}");
-        assert!(message.contains("larger context window"), "{message}");
+        assert!(
+            message.contains("heaviest messages: #1 user 118000 tokens"),
+            "{message}"
+        );
+        assert!(message.contains("larger-context model"), "{message}");
+        assert!(
+            !message.contains("Start a new session"),
+            "branching or starting over replays the same entry: {message}"
+        );
         assert!(!message.contains("  "), "wrap artefacts leaked: {message}");
     }
 

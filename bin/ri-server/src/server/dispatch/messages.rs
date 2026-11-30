@@ -409,10 +409,15 @@ pub(crate) async fn handle_edit_message(
                                 EngineEvent::ContextOverflow {
                                     estimated_tokens,
                                     context_window,
+                                    heaviest,
                                 } => {
                                     let _ = event_tx_frontend.send(ServerMessage::error(
                                         ErrorCode::InvalidRequest,
-                                        context_overflow_message(estimated_tokens, context_window),
+                                        context_overflow_message(
+                                            estimated_tokens,
+                                            context_window,
+                                            &heaviest,
+                                        ),
                                     ));
                                 }
                                 EngineEvent::ContextWindowLearned {

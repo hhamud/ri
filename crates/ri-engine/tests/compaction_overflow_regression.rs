@@ -513,8 +513,9 @@ async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
         rx.try_recv(),
         Ok(ri_engine::EngineEvent::ContextOverflow {
             context_window: 2_000,
+            heaviest,
             ..
-        })
+        }) if heaviest.contains("#1 user")
     ));
     assert_eq!(
         messages.len(),
@@ -573,7 +574,7 @@ async fn a_completed_step_on_a_short_transcript_folds_nothing() {
         "sanity: this transcript is nowhere near a 128K window ({estimate} tokens)"
     );
     assert_eq!(
-        step_fold(&messages, &state, estimate, &config),
+        step_fold(&messages, &state, estimate, &config, &estimator),
         StepFold::UnderFoldPoint
     );
 
@@ -761,4 +762,184 @@ async fn a_fold_reports_a_smaller_request_than_it_started_with() {
         message_tokens(&estimator, &messages),
         "the after half is measured on the request as it now stands"
     );
+}
+
+/// Mid-loop, the live round has no trailing user message for `instruction_start`
+/// to keep. Even when every individual parallel tool result sits below
+/// `message_ceiling()`, Step 5 tightens re-obtainable content proportionally so
+/// the turn recovers instead of dead-ending, and keeps tool arguments valid JSON.
+#[tokio::test]
+async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_ending() {
+    let estimator = WordCountEstimator;
+    let window = 8_000;
+    let config = ContextConfig::with_context_window(window);
+    let reserved_output = 1_024;
+    // message_ceiling() is 1_024: each tool result below is ~950 tokens (under
+    // the single-message ceiling), yet 8 of them plus the call exceed 8_000.
+    let mut assistant_calls = Vec::new();
+    let mut tool_messages = Vec::new();
+    for index in 0..8 {
+        let id = format!("p{index}");
+        assistant_calls.push(ri_engine::api_types::ToolCall {
+            id: id.clone(),
+            call_type: "function".into(),
+            function: ri_engine::api_types::FunctionCall {
+                name: "write".into(),
+                arguments: format!(
+                    r#"{{"path":"file_{index}.rs","content":"{}"}}"#,
+                    "code ".repeat(80)
+                ),
+            },
+        });
+        tool_messages.push(tool_result(
+            &id,
+            &format!("result-{index}-head\n{}", "output ".repeat(900)),
+        ));
+    }
+    let mut live_call = msg(MessageRole::Assistant, "running parallel checks");
+    live_call.tool_calls = Some(assistant_calls);
+
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "check all modules"),
+        live_call,
+    ];
+    messages.extend(tool_messages);
+
+    assert!(
+        estimate_request(&estimator, &messages, &[], reserved_output) > window,
+        "sanity: parallel results exceed the window"
+    );
+
+    let mut state = CompactionState::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    enforce_budget(
+        &mut messages,
+        &mut state,
+        &[],
+        &config,
+        reserved_output,
+        &FixedSummarizer::new("SUMMARY: checking all modules"),
+        &tx,
+        &estimator,
+    )
+    .await
+    .expect("Step 5 must tighten parallel tool results instead of dead-ending");
+
+    let after = estimate_request(&estimator, &messages, &[], reserved_output);
+    assert!(
+        after <= window,
+        "tightened request must fit the window: {after} > {window}"
+    );
+    // Every remaining tool call's arguments must still be valid JSON.
+    for message in &messages {
+        for tc in message.tool_calls.iter().flatten() {
+            assert!(
+                serde_json::from_str::<serde::de::IgnoredAny>(&tc.function.arguments).is_ok(),
+                "elided arguments must remain valid JSON: {}",
+                tc.function.arguments
+            );
+        }
+    }
+}
+
+/// Synthetic tool-image user wrappers are never persisted by the server, so
+/// `kept_messages` must not count them and shift the persisted boundary.
+#[tokio::test]
+async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
+    let estimator = WordCountEstimator;
+    let summarizer = FixedSummarizer::new("SUMMARY: prior work");
+    let config = ContextConfig::with_context_window(12_000);
+    let reserved_output = 512;
+    let mut messages = pressured_transcript();
+    // Append a synthetic vision tool-image wrapper to the live round.
+    messages.push(ChatMessage {
+        role: MessageRole::User,
+        content: ContentField::from_blocks(vec![
+            ri_sdk::content::ContentBlock::text(format!(
+                "{}screenshot` (call live):",
+                ri_engine::text::TOOL_IMAGES_PREFIX
+            )),
+            ri_sdk::content::ContentBlock::image_url(
+                "data:image/png;base64,AAAA".to_string(),
+                Some("high".to_string()),
+            ),
+        ]),
+        tool_calls: None,
+        tool_call_id: None,
+        reasoning_content: None,
+    });
+
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = TokenEstimateCache::default();
+    let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
+
+    let folded = fold_completed_step(
+        &mut messages,
+        &mut state,
+        &["step one".to_string()],
+        estimate,
+        &config,
+        &summarizer,
+        &tx,
+        &estimator,
+        reserved_output,
+        &mut cache,
+    )
+    .await;
+    assert!(folded);
+
+    let kept_messages = rx
+        .try_recv()
+        .map(|event| match event {
+            ri_engine::EngineEvent::ContextCompacted { kept_messages, .. } => kept_messages,
+            other => panic!("unexpected event: {other:?}"),
+        })
+        .expect("fold emits ContextCompacted");
+    assert_eq!(
+        kept_messages, 2,
+        "only persisted live-round messages (assistant call + tool result) count toward the boundary"
+    );
+}
+
+/// When tool schemas and reserved output alone push the request past the step
+/// fold point, a tiny trail behind the live round is not folded into a larger
+/// summary.
+#[tokio::test]
+async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() {
+    let estimator = WordCountEstimator;
+    let summarizer = FixedSummarizer::new("SUMMARY: tiny trail");
+    let config = ContextConfig::with_context_window(8_000);
+    let reserved_output = 512;
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "fix the typo"),
+        call("live", "execution_plan", r#"{"goal":"fix typo"}"#),
+        tool_result("live", "step one complete"),
+    ];
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = TokenEstimateCache::default();
+    // Simulate heavy tool schemas pushing total request estimate past 4_000.
+    let estimate = config.step_fold_point() + 1_000;
+
+    let folded = fold_completed_step(
+        &mut messages,
+        &mut state,
+        &["step one".to_string()],
+        estimate,
+        &config,
+        &summarizer,
+        &tx,
+        &estimator,
+        reserved_output,
+        &mut cache,
+    )
+    .await;
+
+    assert!(!folded, "a tiny trail must not spend a summariser request");
+    assert_eq!(summarizer.calls(), 0);
+    assert!(rx.try_recv().is_err());
+    assert_eq!(messages.len(), 4);
 }

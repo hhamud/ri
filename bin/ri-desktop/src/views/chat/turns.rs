@@ -615,6 +615,9 @@ pub(in crate::views::chat) fn compaction_row(
                 .child(
                     div()
                         .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .font_family(FONT_SANS)
                         .text_size(px(11.))
                         .text_color(theme.muted_foreground)

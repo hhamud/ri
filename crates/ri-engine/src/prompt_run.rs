@@ -265,7 +265,7 @@ impl EngineCtx<'_> {
                         &mut token_cache,
                     )
                     .await;
-                    if let Some(window) = recovered.as_ref().ok().copied().flatten().or(stated) {
+                    if let Some(window) = stated {
                         let _ = event_tx.send(EngineEvent::ContextWindowLearned {
                             model: active_model.clone(),
                             provider: provider_override.clone(),
@@ -513,7 +513,7 @@ impl EngineCtx<'_> {
                     execution_continuation.observe(&call.tool_name, result.success, &result.output);
                 }
 
-                // Add full tool result messages for next LLM iteration.
+                // Add bounded tool result messages for next LLM iteration.
                 crate::context::push_tool_result_messages(
                     &mut messages,
                     &pending_tool_calls,
@@ -753,6 +753,9 @@ pub enum StepFold {
     UnderFoldPoint,
     /// Past the fold point, but the live round is all there is to fold.
     LiveRoundOnly,
+    /// Past the fold point, but the trail behind the live round is too small
+    /// to justify replacing it with a summary.
+    TrailTooSmall,
     /// Fold `messages[..index]` into the running summary.
     Fold(usize),
 }
@@ -760,24 +763,30 @@ pub enum StepFold {
 /// Decide what a completed checklist step folds, if anything.
 ///
 /// `estimate` is the request as it stands (see
-/// [`crate::text::TokenEstimateCache::estimate_request`]), so the decision costs no
-/// tokenisation of its own. A fold stops at [`crate::text::safe_tail_start`]: the
-/// live round — the assistant call that just finished and the tool results it
-/// produced — stays verbatim, so the request after the fold is
-/// `[system, summary, live round]` instead of a summary with no raw record of
-/// the work in flight.
+/// [`crate::text::TokenEstimateCache::estimate_request`]), so an under-point
+/// check costs no tokenisation of its own. Past the fold point, a fold stops at
+/// [`crate::text::safe_tail_start`] — keeping the live round verbatim — and
+/// skips when the foldable trail itself is smaller than half a summary ceiling,
+/// so tool-schema/reserve overhead on a small window cannot trigger a fold that
+/// replaces a handful of tokens with a larger summary.
 pub fn step_fold(
     messages: &[crate::api_types::ChatMessage],
     state: &CompactionState,
     estimate: usize,
     config: &ri_sdk::context::ContextConfig,
+    estimator: &dyn TokenEstimator,
 ) -> StepFold {
     if estimate <= config.step_fold_point() {
         return StepFold::UnderFoldPoint;
     }
+    let start = state.summary_slot();
     let cut = crate::text::safe_tail_start(messages);
-    if cut <= state.summary_slot() {
+    if cut <= start {
         return StepFold::LiveRoundOnly;
+    }
+    let trail_tokens = crate::text::message_tokens(estimator, &messages[start..cut]);
+    if trail_tokens <= config.summary_ceiling() / 2 {
+        return StepFold::TrailTooSmall;
     }
     StepFold::Fold(cut)
 }
@@ -803,7 +812,7 @@ pub async fn fold_completed_step(
     reserved_output: usize,
     cache: &mut crate::text::TokenEstimateCache,
 ) -> bool {
-    let end = match step_fold(messages, state, estimate, config) {
+    let end = match step_fold(messages, state, estimate, config, estimator) {
         StepFold::Fold(end) => end,
         StepFold::UnderFoldPoint => {
             log::debug!(
@@ -817,6 +826,13 @@ pub async fn fold_completed_step(
             log::trace!(
                 "checklist step(s) {completed:?} complete: the live round is the whole transcript, \
                  so there is nothing behind it to fold"
+            );
+            return false;
+        }
+        StepFold::TrailTooSmall => {
+            log::debug!(
+                "checklist step(s) {completed:?} complete at about {estimate} tokens, but the \
+                 foldable trail is too small to justify a summary"
             );
             return false;
         }
@@ -908,11 +924,12 @@ mod step_fold_tests {
         message
     }
 
-    /// A finished step, one full round behind it.
+    /// A finished step, one full round behind it with a trail substantial
+    /// enough to justify summarizing.
     fn transcript() -> Vec<ChatMessage> {
         vec![
             prose(MessageRole::System, "persona"),
-            prose(MessageRole::User, "go"),
+            prose(MessageRole::User, &"work ".repeat(5_000)),
             call(),
             result(),
         ]
@@ -927,14 +944,15 @@ mod step_fold_tests {
         let messages = transcript();
         let state = CompactionState::default();
         let point = config.step_fold_point();
+        let estimator = WordCountEstimator;
 
         assert_eq!(
-            step_fold(&messages, &state, point, &config),
+            step_fold(&messages, &state, point, &config, &estimator),
             StepFold::UnderFoldPoint,
             "the fold point itself is still under it: the boundary is inclusive"
         );
         assert_eq!(
-            step_fold(&messages, &state, 0, &config),
+            step_fold(&messages, &state, 0, &config, &estimator),
             StepFold::UnderFoldPoint
         );
     }
@@ -946,8 +964,15 @@ mod step_fold_tests {
         let config = ContextConfig::with_context_window(128_000);
         let messages = transcript();
         let state = CompactionState::default();
+        let estimator = WordCountEstimator;
 
-        let decision = step_fold(&messages, &state, config.step_fold_point() + 1, &config);
+        let decision = step_fold(
+            &messages,
+            &state,
+            config.step_fold_point() + 1,
+            &config,
+            &estimator,
+        );
         match decision {
             StepFold::Fold(cut) => {
                 assert_eq!(cut, 2, "the cut lands on the assistant call in flight");
@@ -960,6 +985,33 @@ mod step_fold_tests {
         }
     }
 
+    /// Even past the fold point (e.g. when tool schemas and reserved output
+    /// fill half of a small window), a tiny trail is not worth replacing with
+    /// a summary.
+    #[test]
+    fn a_finished_step_with_a_tiny_trail_folds_nothing() {
+        let config = ContextConfig::with_context_window(8_000);
+        let messages = vec![
+            prose(MessageRole::System, "persona"),
+            prose(MessageRole::User, "go"),
+            call(),
+            result(),
+        ];
+        let state = CompactionState::default();
+        let estimator = WordCountEstimator;
+
+        assert_eq!(
+            step_fold(
+                &messages,
+                &state,
+                config.step_fold_point() + 1,
+                &config,
+                &estimator,
+            ),
+            StepFold::TrailTooSmall
+        );
+    }
+
     /// Nothing behind the live round: there is nothing worth spending a
     /// summarisation request on, however large the round is.
     #[test]
@@ -967,10 +1019,11 @@ mod step_fold_tests {
         let config = ContextConfig::with_context_window(128_000);
         let messages = vec![prose(MessageRole::System, "persona"), call(), result()];
         let estimate = config.step_fold_point() + 1;
+        let estimator = WordCountEstimator;
 
         let state = CompactionState::default();
         assert_eq!(
-            step_fold(&messages, &state, estimate, &config),
+            step_fold(&messages, &state, estimate, &config, &estimator),
             StepFold::LiveRoundOnly
         );
 
@@ -981,7 +1034,7 @@ mod step_fold_tests {
             ..CompactionState::default()
         };
         assert_eq!(
-            step_fold(&messages, &state, estimate, &config),
+            step_fold(&messages, &state, estimate, &config, &estimator),
             StepFold::LiveRoundOnly
         );
     }

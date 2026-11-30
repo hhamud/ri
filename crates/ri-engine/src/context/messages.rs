@@ -246,8 +246,10 @@ pub fn push_tool_result_messages(
         });
         if supports_vision && !outcome.image_attachments.is_empty() {
             let mut blocks: Vec<ContentBlock> = vec![ContentBlock::text(format!(
-                "Images produced by tool `{}` (call {}):",
-                call.tool_name, call.call_id
+                "{}{}` (call {}):",
+                crate::text::TOOL_IMAGES_PREFIX,
+                call.tool_name,
+                call.call_id
             ))];
             for img in &outcome.image_attachments {
                 match std::fs::read(&img.path) {

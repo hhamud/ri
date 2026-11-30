@@ -506,3 +506,39 @@ mod limits_protocol {
         assert_eq!(LimitWindow::ALL[1], LimitWindow::Weekly);
     }
 }
+
+#[test]
+fn context_compacted_roundtrips_over_the_wire() {
+    let msg = ServerMessage::ContextCompacted {
+        session_id: "sess-1".into(),
+        folded_messages: 24,
+        kept_messages: 2,
+        tokens_before: 148_200,
+        tokens_after: 6_100,
+        reason: "context-window pressure".into(),
+    };
+    let raw = serde_json::to_string(&msg).unwrap();
+    assert!(
+        raw.contains(r#""type":"context_compacted""#),
+        "wire tag must match protocol: {raw}"
+    );
+    let parsed: ServerMessage = serde_json::from_str(&raw).unwrap();
+    match parsed {
+        ServerMessage::ContextCompacted {
+            session_id,
+            folded_messages,
+            kept_messages,
+            tokens_before,
+            tokens_after,
+            reason,
+        } => {
+            assert_eq!(session_id, "sess-1");
+            assert_eq!(folded_messages, 24);
+            assert_eq!(kept_messages, 2);
+            assert_eq!(tokens_before, 148_200);
+            assert_eq!(tokens_after, 6_100);
+            assert_eq!(reason, "context-window pressure");
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+}

@@ -59,11 +59,14 @@ pub async fn compact(
         }
     };
     let summary = crate::text::elide_to_tokens(estimator, &summary, budget.summary_tokens);
-    // System notes are engine-local: the server never persists them, so
-    // they must not shift the boundary it anchors on.
+    // System notes and engine-local tool-image user wrappers are never
+    // persisted by the server, so they must not shift the boundary it anchors on.
     let kept_messages = messages[end..]
         .iter()
-        .filter(|message| message.role != MessageRole::System)
+        .filter(|message| {
+            message.role != MessageRole::System
+                && !crate::text::is_synthetic_tool_image_message(message)
+        })
         .count();
     let had_summary = state.summary.is_some();
     messages.drain(start..end);
@@ -106,10 +109,17 @@ pub async fn summarize_slice(
     estimator: &dyn TokenEstimator,
     budget: FoldBudget,
 ) -> Result<String> {
-    // `ContextConfig::fold_budget` floors this well above zero. It is not
-    // floored again here, so an explicit budget is honoured as given — but a
-    // zero is never read as "no ceiling" (see `bounded_transcript`).
-    let pass_tokens = budget.pass_tokens;
+    // `ContextConfig::fold_budget` floors this well above zero. Reserve the
+    // summarizer's own instruction and framing tokens whenever the budget is
+    // large enough that subtracting them still leaves a working pass; tiny
+    // explicit budgets (such as unit tests) are honoured as given, and zero is
+    // never read as "no ceiling" (see `bounded_transcript`).
+    let framing_tokens = estimator.count_tokens(super::SYSTEM_INSTRUCTION) + 32;
+    let pass_tokens = if budget.pass_tokens > framing_tokens * 2 {
+        budget.pass_tokens - framing_tokens
+    } else {
+        budget.pass_tokens
+    };
     let mut summary: Option<String> = previous
         .map(str::to_string)
         .filter(|text| !text.trim().is_empty());
@@ -202,6 +212,9 @@ pub fn shrink_summary(
         return false;
     }
     let bounded = crate::text::elide_to_tokens(estimator, summary, ceiling_tokens);
+    if bounded == summary {
+        return false;
+    }
     log::warn!(
         "compaction summary was {before} tokens, over its {ceiling_tokens}-token ceiling; \
          elided to {} tokens",
@@ -215,6 +228,46 @@ pub fn shrink_summary(
         *slot = summary_message(&bounded);
     }
     true
+}
+
+/// Tighten re-obtainable content across `messages` so the request can drop
+/// `excess` tokens proportionally.
+///
+/// Used as a last resort after folding: parallel tool results in a live round
+/// can each sit below `message_ceiling()` yet sum over the window, and mid-loop
+/// there is no trailing user instruction for `instruction_start` to keep.
+/// Authored prose is never touched.
+fn elide_reobtainable_to_fit(
+    messages: &mut [ChatMessage],
+    estimator: &dyn TokenEstimator,
+    excess: usize,
+) -> bool {
+    let costs: Vec<usize> = messages
+        .iter()
+        .map(|message| crate::text::reobtainable_tokens(estimator, message))
+        .collect();
+    let total_reobtainable: usize = costs.iter().sum();
+    if total_reobtainable == 0 {
+        return false;
+    }
+    let allowed = total_reobtainable.saturating_sub(excess);
+    let non_zero: Vec<usize> = costs.iter().copied().filter(|cost| *cost > 0).collect();
+    let per_message_cap = crate::text::water_fill_cap(&non_zero, allowed);
+    let mut changed = false;
+    for (message, cost) in messages.iter_mut().zip(costs) {
+        if cost == 0 || cost <= per_message_cap {
+            continue;
+        }
+        if crate::text::elide_message_reobtainable(estimator, message, per_message_cap) {
+            log::warn!(
+                "tightened {} message re-obtainable content to {per_message_cap} tokens to fit \
+                 the window",
+                role_label(message.role)
+            );
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Re-measure a request after history changed, dropping the stale cache.
@@ -482,14 +535,26 @@ pub async fn enforce_budget_cached(
             estimate = refresh(estimator, messages, tools, reserved_output, cache);
         }
     }
-    // 5. Last resort: the folds above produced a summary that is itself over
-    //    the window, or a message is still oversized after being folded onto.
-    if estimate > ceiling && shrink_summary(messages, state, estimator, budget.summary_tokens) {
+    // 5. Last resort: multiple re-obtainable items (such as parallel tool
+    //    results in a live round) can each sit below `message_ceiling()` yet
+    //    sum over the window, or a small window can leave the summary over the
+    //    remaining room. Tighten both proportionally before refusing; authored
+    //    prose is still left untouched.
+    if estimate > ceiling && elide_reobtainable_to_fit(messages, estimator, estimate - ceiling) {
         estimate = refresh(estimator, messages, tools, reserved_output, cache);
     }
-    if estimate > ceiling && elide_oversized_messages(messages, estimator, config.message_ceiling())
-    {
-        estimate = refresh(estimator, messages, tools, reserved_output, cache);
+    if estimate > ceiling {
+        let current_summary = state
+            .summary
+            .as_deref()
+            .map(|text| estimator.count_tokens(text))
+            .unwrap_or(0);
+        let tighter = current_summary
+            .saturating_sub(estimate - ceiling)
+            .min(budget.summary_tokens);
+        if shrink_summary(messages, state, estimator, tighter) {
+            estimate = refresh(estimator, messages, tools, reserved_output, cache);
+        }
     }
     if estimate > ceiling {
         if !config.is_known() {
@@ -502,15 +567,16 @@ pub async fn enforce_budget_cached(
             );
             return Ok(());
         }
+        let heaviest = heaviest_messages(estimator, messages, 5);
         let _ = event_tx.send(EngineEvent::ContextOverflow {
             estimated_tokens: estimate,
             context_window: config.context_window,
+            heaviest: heaviest.clone(),
         });
         log::error!(
             "request still about {estimate} tokens for a {}-token window after eliding and \
-             folding; heaviest messages: {}",
-            config.context_window,
-            heaviest_messages(estimator, messages, 5)
+             folding; heaviest messages: {heaviest}",
+            config.context_window
         );
         anyhow::bail!(
             concat!(
@@ -522,7 +588,7 @@ pub async fn enforce_budget_cached(
             ),
             estimate = estimate,
             window = config.context_window,
-            heaviest = heaviest_messages(estimator, messages, 5)
+            heaviest = heaviest
         );
     }
     Ok(())
