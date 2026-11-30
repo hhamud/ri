@@ -333,6 +333,27 @@ pub(super) fn route_stream(
                 notice: Some(message.clone()),
             });
         }
+        ServerMessage::ContextCompacted {
+            session_id,
+            folded_messages,
+            kept_messages,
+            tokens_before,
+            tokens_after,
+            reason,
+        } => {
+            // Not a toast: the transcript below this point is the summary, so
+            // the fold has to sit where it happened.
+            if let Some(sid) = event_session(session_id, acc) {
+                actions.push(ChatAction::ContextCompacted {
+                    session_id: sid,
+                    folded_messages: *folded_messages,
+                    kept_messages: *kept_messages,
+                    tokens_before: *tokens_before,
+                    tokens_after: *tokens_after,
+                    reason: reason.clone(),
+                });
+            }
+        }
         ServerMessage::ProcessingStatus {
             active,
             queued,

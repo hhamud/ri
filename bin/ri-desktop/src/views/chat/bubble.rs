@@ -34,6 +34,23 @@ pub fn message_bubble(
             annotation_row(theme, frost, count).into_any_element(),
         );
     }
+    // A compaction is a fact about context, not something anyone said. It draws
+    // as a slim divider so the transcript below it reads as a summary of work
+    // already done rather than as a turn that lost messages.
+    if message.entry_type == Some(ri_sdk::message::EntryKind::Compaction) {
+        return turn_frame(
+            theme,
+            &row,
+            compaction_row(
+                theme,
+                frost,
+                message.content.clone(),
+                format!("{}-compacted", message.id),
+                handlers.prose.clone(),
+            )
+            .into_any_element(),
+        );
+    }
     let content = message.content.as_str();
     let entry_id = message.entry_id.clone();
     let reasoning = message

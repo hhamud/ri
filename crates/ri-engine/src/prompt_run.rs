@@ -523,29 +523,33 @@ impl EngineCtx<'_> {
                     context_config.message_ceiling(),
                 );
 
-                // Checklist boundary: every step the agent just marked
-                // complete folds its slice into the running summary, so the
-                // next round continues from [summary, tail] instead of a
-                // transcript that only grows.
+                // Checklist boundary: a completed step is a checkpoint, not an
+                // order to fold. `completed_steps` is always consulted — it is
+                // what advances the remembered plan — but the transcript only
+                // folds once the request is actually filling the window, and
+                // then only the trail behind the live round.
                 let completed =
                     completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
-                {
-                    if !completed.is_empty() {
-                        log::info!("compacting after checklist step(s): {completed:?}");
-                        let end = messages.len();
-                        crate::compaction::compact(
-                            &mut messages,
-                            &mut compaction_state,
-                            end,
-                            &format!("completed: {}", completed.join(", ")),
-                            summarizer.as_ref(),
-                            &event_tx,
-                            estimator.as_ref(),
-                            context_config.fold_budget(reserved_output),
-                        )
-                        .await;
-                        token_cache.invalidate_messages();
-                    }
+                if !completed.is_empty() {
+                    let estimate = token_cache.estimate_request(
+                        estimator.as_ref(),
+                        &messages,
+                        &tools,
+                        reserved_output,
+                    );
+                    fold_completed_step(
+                        &mut messages,
+                        &mut compaction_state,
+                        &completed,
+                        estimate,
+                        &context_config,
+                        summarizer.as_ref(),
+                        &event_tx,
+                        estimator.as_ref(),
+                        reserved_output,
+                        &mut token_cache,
+                    )
+                    .await;
                 }
 
                 // Drain any pending steer messages injected by the frontend
@@ -733,6 +737,107 @@ pub fn completed_steps(
         state.last_plan = Some(plan);
     }
     completed
+}
+
+/// What a completed checklist step does to the transcript.
+///
+/// A finished step is a checkpoint, not an order to fold. Folding spends a
+/// summarisation request and replaces the raw trail with a summary, so it only
+/// earns that once the request is actually filling the window (see
+/// [`ri_sdk::context::ContextConfig::step_fold_point`]) — below the fold point the
+/// transcript simply stays, raw, because a session that never came near its
+/// window used to lose its trail after every step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepFold {
+    /// The request is under the fold point: nothing is worth folding yet.
+    UnderFoldPoint,
+    /// Past the fold point, but the live round is all there is to fold.
+    LiveRoundOnly,
+    /// Fold `messages[..index]` into the running summary.
+    Fold(usize),
+}
+
+/// Decide what a completed checklist step folds, if anything.
+///
+/// `estimate` is the request as it stands (see
+/// [`crate::text::TokenEstimateCache::estimate_request`]), so the decision costs no
+/// tokenisation of its own. A fold stops at [`crate::text::safe_tail_start`]: the
+/// live round — the assistant call that just finished and the tool results it
+/// produced — stays verbatim, so the request after the fold is
+/// `[system, summary, live round]` instead of a summary with no raw record of
+/// the work in flight.
+pub fn step_fold(
+    messages: &[crate::api_types::ChatMessage],
+    state: &CompactionState,
+    estimate: usize,
+    config: &ri_sdk::context::ContextConfig,
+) -> StepFold {
+    if estimate <= config.step_fold_point() {
+        return StepFold::UnderFoldPoint;
+    }
+    let cut = crate::text::safe_tail_start(messages);
+    if cut <= state.summary_slot() {
+        return StepFold::LiveRoundOnly;
+    }
+    StepFold::Fold(cut)
+}
+
+/// Act on the checklist steps that just finished: fold their trail, or not.
+///
+/// This is the whole of the step boundary. `estimate` is the request as it
+/// stands, which the loop already keeps cached, so deciding costs nothing;
+/// `cache` is dropped after a fold because draining messages and inserting the
+/// summary invalidates every per-message count in it.
+///
+/// Returns whether the transcript folded.
+#[allow(clippy::too_many_arguments)]
+pub async fn fold_completed_step(
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    state: &mut CompactionState,
+    completed: &[String],
+    estimate: usize,
+    config: &ri_sdk::context::ContextConfig,
+    summarizer: &dyn crate::compaction::SliceSummarizer,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    estimator: &dyn TokenEstimator,
+    reserved_output: usize,
+    cache: &mut crate::text::TokenEstimateCache,
+) -> bool {
+    let end = match step_fold(messages, state, estimate, config) {
+        StepFold::Fold(end) => end,
+        StepFold::UnderFoldPoint => {
+            log::debug!(
+                "checklist step(s) {completed:?} complete at about {estimate} tokens, under the \
+                 {}-token fold point: the trail stays raw",
+                config.step_fold_point()
+            );
+            return false;
+        }
+        StepFold::LiveRoundOnly => {
+            log::trace!(
+                "checklist step(s) {completed:?} complete: the live round is the whole transcript, \
+                 so there is nothing behind it to fold"
+            );
+            return false;
+        }
+    };
+    log::info!(
+        "compacting after checklist step(s) {completed:?}: about {estimate} tokens, folding the \
+         trail before message {end}"
+    );
+    crate::compaction::compact(
+        messages,
+        state,
+        end,
+        &format!("completed: {}", completed.join(", ")),
+        summarizer,
+        event_tx,
+        estimator,
+        config.fold_budget(reserved_output),
+    )
+    .await;
+    cache.invalidate_messages();
+    true
 }
 
 pub fn should_use_orchestrator(prompt: &str) -> bool {

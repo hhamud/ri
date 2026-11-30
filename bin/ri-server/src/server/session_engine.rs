@@ -1283,14 +1283,17 @@ impl SessionEngine {
                 folded_messages,
                 kept_messages,
                 tokens_before,
+                tokens_after,
                 reason,
             } => {
                 persist_compaction(
                     session,
+                    tx,
                     summary,
                     folded_messages,
                     kept_messages,
                     tokens_before,
+                    tokens_after,
                     reason,
                 )
                 .await;
@@ -1404,12 +1407,15 @@ impl SessionEngine {
 /// the prompt from the summary plus everything written after that entry. A
 /// failed write only degrades the *next* turn (it replays more history), so it
 /// is logged instead of aborting the running prompt.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn persist_compaction(
     session: &SessionManager,
+    tx: &mpsc::UnboundedSender<ServerMessage>,
     summary: String,
     folded_messages: usize,
     kept_messages: usize,
     tokens_before: u32,
+    tokens_after: u32,
     reason: String,
 ) {
     let branch = session.get_branch().await;
@@ -1426,10 +1432,23 @@ pub(crate) async fn persist_compaction(
         .append_compaction(summary, boundary, tokens_before)
         .await
     {
-        Ok(entry_id) => log::info!(
-            "compacted {} message(s) ({reason}) into entry {entry_id}; {tokens_before} tokens before",
-            folded_messages
-        ),
+        Ok(entry_id) => {
+            log::info!(
+                "compacted {} message(s) ({reason}) into entry {entry_id}; \
+                 {tokens_before} tokens before, {tokens_after} after",
+                folded_messages
+            );
+            // Tell the reader. Without this the transcript simply loses rows
+            // between two turns, with nothing on screen saying why.
+            let _ = tx.send(ServerMessage::ContextCompacted {
+                session_id: session.get_session_id().to_string(),
+                folded_messages,
+                kept_messages,
+                tokens_before,
+                tokens_after,
+                reason,
+            });
+        }
         Err(error) => log::warn!("failed to persist compaction: {error}"),
     }
 }

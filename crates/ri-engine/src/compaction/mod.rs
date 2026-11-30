@@ -1,11 +1,15 @@
 //! Context compaction: folding finished work into summaries under budget
 //! pressure.
+//!
 //! Checklist-driven context compaction.
 //!
-//! Every time a checklist item in the agent's `execution_plan` becomes
-//! `complete`, the slice of conversation that produced it is folded into a
-//! durable summary: the finished work is described once, the raw tool trail is
-//! released, and the next request continues from `[system, summary, live tail]`.
+//! When the agent's `execution_plan` reaches a checkpoint *and* the request is
+//! filling the window, the trail that produced the finished steps is folded into
+//! a durable summary: the finished work is described once, the raw tool trail is
+//! released, and the next request continues from
+//! `[system, summary, live round]`. A finished step alone does not fold — see
+//! [`ri_sdk::context::ContextConfig::step_fold_point`] — because folding a
+//! transcript that is nowhere near its window spends a request and buys nothing.
 //!
 //! This replaces the old `DropOld` strategy, which evicted the oldest messages
 //! regardless of what they contained and could still send a request the model
@@ -438,15 +442,14 @@ async fn summarize_with_model(
     Ok(summary)
 }
 
-const SYSTEM_INSTRUCTION: &str = "You compact the transcript of one finished agent checklist step into a \
-summary the same agent will keep working from. Preserve: instructions and constraints that are still in \
-force, decisions and their reasons, files and paths touched with what changed, commands run with their \
-outcomes, errors and how they were resolved, and anything left open. Drop narration, abandoned dead ends \
-and repeated output. Write Markdown with the sections Goal, Decisions, Changes, Verification, Open \
-items. Length is your call: write as much as the step's substance needs and no more, and never so little \
-that a fact the next step depends on is gone. Nothing was truncated for you, so the transcript is the \
-whole record. When the transcript is a continuation of an earlier summary, merge the two instead of \
-restating the older work twice. Never invent facts. Output only the summary.";
+const SYSTEM_INSTRUCTION: &str = "You compact one finished agent checklist step into the index the same agent \
+will keep working from, not a retelling of it. Keep: instructions and constraints still in force, decisions and \
+their reasons, files and paths touched with what changed, commands run with their outcomes, errors and how they \
+were resolved, and anything left open. Drop narration, abandoned dead ends and repeated output. Write Markdown \
+with the sections Goal, Decisions, Changes, Verification, Open items. It rides in every later request, so keep it \
+short: every fact the next step depends on must survive, and nothing else needs to. Nothing was truncated for you, \
+so the transcript is the whole record. When it continues an earlier summary, merge the two instead of restating \
+the older work. Never invent facts. Output only the summary.";
 
 #[derive(Debug, Deserialize)]
 struct ChatCompletionResponse {

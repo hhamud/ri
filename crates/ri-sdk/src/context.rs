@@ -65,7 +65,22 @@ pub const SUMMARY_WINDOW_SHARE: usize = 8;
 pub const MIN_SUMMARY_CEILING: usize = 1_024;
 
 /// Largest summary ceiling: a summary is an index of the work, not the work.
-pub const MAX_SUMMARY_CEILING: usize = 32_768;
+///
+/// The summary is carried by **every** later request and by every later fold,
+/// so its ceiling is a cost paid on every turn of the session, not a one-off.
+/// A retelling of the folded slice buys nothing the agent cannot re-read from
+/// the session record; what has to survive is the index — decisions, paths,
+/// commands, open items — and that fits in a few thousand tokens.
+pub const MAX_SUMMARY_CEILING: usize = 8_192;
+
+/// Share of the fold ceiling a request must reach before a completed checklist
+/// step folds anything (`fold_ceiling / STEP_FOLD_WINDOW_SHARE`).
+///
+/// A finished step used to fold the whole transcript every time, so a session
+/// that never came near its window still lost its raw trail after each step.
+/// Folding early buys nothing: the trail has to stay under the ceiling, not under
+/// half of it, and window pressure already folds (see `enforce_budget`).
+pub const STEP_FOLD_WINDOW_SHARE: usize = 2;
 
 /// Smallest input budget one fold pass may be given.
 ///
@@ -157,6 +172,15 @@ impl ContextConfig {
     /// and by every later fold, so it is held well below the window.
     pub fn summary_ceiling(&self) -> usize {
         (self.fold_ceiling() / SUMMARY_WINDOW_SHARE).clamp(MIN_SUMMARY_CEILING, MAX_SUMMARY_CEILING)
+    }
+
+    /// Whether a completed checklist step is worth folding yet.
+    ///
+    /// Folding spends a summarisation request and replaces the raw trail with a
+    /// summary, so it only earns that once the request is actually filling the
+    /// window. Below [`STEP_FOLD_WINDOW_SHARE`] the transcript simply stays.
+    pub fn step_fold_point(&self) -> usize {
+        (self.fold_ceiling() / STEP_FOLD_WINDOW_SHARE).max(MIN_FOLD_PASS_TOKENS)
     }
 
     /// Fraction of the budget a request of `tokens` consumes (may exceed 1.0).
@@ -385,7 +409,13 @@ mod tests {
         );
         assert_eq!(
             ContextConfig::with_context_window(128_000).summary_ceiling(),
-            16_000
+            MAX_SUMMARY_CEILING,
+            "a summary rides in every later request, so even an eighth of a 128K window is too much"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(16_000).summary_ceiling(),
+            2_000,
+            "under the cap the window share decides"
         );
         assert_eq!(
             ContextConfig::with_context_window(2_000).summary_ceiling(),
@@ -395,6 +425,42 @@ mod tests {
             ContextConfig::with_context_window(1_048_576).summary_ceiling()
                 < ContextConfig::with_context_window(1_048_576).fold_ceiling(),
             "a summary that outgrew the window makes every later fold unfittable"
+        );
+    }
+
+    #[test]
+    fn a_known_window_folds_a_finished_step_only_near_its_window() {
+        assert_eq!(
+            ContextConfig::with_context_window(128_000).step_fold_point(),
+            64_000,
+            "half the window: a completed step is not a reason to fold most of it away"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(1_048_576).step_fold_point(),
+            524_288
+        );
+    }
+
+    #[test]
+    fn an_unknown_window_folds_a_finished_step_at_half_the_fallback_ceiling() {
+        let config = ContextConfig::default();
+        assert_eq!(
+            config.step_fold_point(),
+            UNKNOWN_WINDOW_FOLD_CEILING / STEP_FOLD_WINDOW_SHARE,
+            "a window nobody published is still a fold point, never a refusal"
+        );
+    }
+
+    #[test]
+    fn a_tiny_window_still_has_a_fold_point_above_zero() {
+        assert_eq!(
+            ContextConfig::with_context_window(2_000).step_fold_point(),
+            MIN_FOLD_PASS_TOKENS,
+            "a fold point of a few hundred tokens would fold the request it was measuring"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(256).step_fold_point(),
+            MIN_FOLD_PASS_TOKENS
         );
     }
 

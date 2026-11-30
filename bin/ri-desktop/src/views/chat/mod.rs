@@ -214,7 +214,9 @@ pub use turns::{
     diff_stat, is_turn_start, micro_label, reasoning_preview, run_files, run_summary, turn_places,
     turn_work_index,
 };
-use turns::{annotation_row, count_sides, format_work_duration, is_user_turn, truncate};
+use turns::{
+    annotation_row, compaction_row, count_sides, format_work_duration, is_user_turn, truncate,
+};
 use worklog::{
     WorklogHead, narration_step, thinking_step, work_duration_for, work_headline_for, worklog_bar,
 };

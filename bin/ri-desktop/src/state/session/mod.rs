@@ -393,6 +393,21 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
             next.is_processing = false;
             next
         }
+        ChatAction::ContextCompacted {
+            folded_messages,
+            kept_messages,
+            tokens_before,
+            tokens_after,
+            reason,
+            ..
+        } => apply_context_compacted(
+            state,
+            *folded_messages,
+            *kept_messages,
+            *tokens_before,
+            *tokens_after,
+            reason,
+        ),
         ChatAction::ProcessingStatus { active, queued, .. } => {
             apply_processing_status(state, *active, *queued)
         }
@@ -572,8 +587,10 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
     }
 }
 
+mod compaction;
 mod history;
 mod panels;
+use compaction::*;
 use history::*;
 use panels::reduce_panels;
 

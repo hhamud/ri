@@ -391,14 +391,17 @@ pub(crate) async fn handle_edit_message(
                                     folded_messages,
                                     kept_messages,
                                     tokens_before,
+                                    tokens_after,
                                     reason,
                                 } => {
                                     persist_compaction(
                                         &event_session,
+                                        &event_tx_frontend,
                                         summary,
                                         folded_messages,
                                         kept_messages,
                                         tokens_before,
+                                        tokens_after,
                                         reason,
                                     )
                                     .await;

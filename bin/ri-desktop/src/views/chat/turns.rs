@@ -569,6 +569,56 @@ pub(in crate::views::chat) fn annotation_row(
         )
 }
 
+/// The compaction divider: the fold the engine made by itself, stated in one
+/// line between two hairlines.
+///
+/// It is a fact about context, not a turn: no prose mark, no copy control, and
+/// nothing to click. The label and the numbers are the whole row, so a
+/// transcript that starts mid-conversation explains itself without looking like
+/// something the model said.
+pub(in crate::views::chat) fn compaction_row(
+    theme: Theme,
+    frost: Frost,
+    content: String,
+    id: String,
+    prose: Option<ProseHost>,
+) -> impl IntoElement {
+    div()
+        .w_full()
+        .my(px(14.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(div().flex_1().h(px(1.)).bg(theme.border))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .rounded_full()
+                .bg(theme.surface_chrome(frost))
+                .px(px(9.))
+                .py(px(4.))
+                .child(
+                    icon_at(Icon::Archive, ICON_SM)
+                        .text_color(theme.muted_foreground)
+                        .flex_shrink_0(),
+                )
+                .child(div().flex_shrink_0().child(micro_label(theme, "Context")))
+                .child(
+                    div()
+                        .min_w_0()
+                        .font_family(FONT_SANS)
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .child(drawn_text(&prose, id, content)),
+                ),
+        )
+        .child(div().flex_1().h(px(1.)).bg(theme.border))
+}
+
 /// One line of reasoning, whitespace-collapsed and bounded.
 ///
 /// Streams tokens directly into a single bounded `String` so a 30 KB chain of

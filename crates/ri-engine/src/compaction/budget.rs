@@ -22,6 +22,10 @@ use crate::summarizer::SliceSummarizer;
 /// [`summarize_slice`]) rather than truncated, and the summary is held to its
 /// own ceiling — a summary that outgrew the window would make every later fold
 /// unfittable by construction.
+///
+/// `end` is where the fold stops: callers pass the start of the live round (see
+/// [`crate::text::safe_tail_start`]) so the assistant call in flight and the
+/// tool results it just produced stay in the request verbatim.
 #[allow(clippy::too_many_arguments)]
 pub async fn compact(
     messages: &mut Vec<ChatMessage>,
@@ -72,11 +76,16 @@ pub async fn compact(
     }
     state.summary = Some(summary.clone());
     state.compactions += 1;
+    // Measured after the drain and the insert: the summary rides in the
+    // transcript, so "what the fold bought" is only true of the request as it
+    // now stands, not of the arithmetic the slice was expected to save.
+    let tokens_after = crate::text::message_tokens(estimator, messages);
     let _ = event_tx.send(EngineEvent::ContextCompacted {
         summary: summary.clone(),
         folded_messages: end - start,
         kept_messages,
         tokens_before: tokens_before as u32,
+        tokens_after: tokens_after as u32,
         reason: reason.to_string(),
     });
     Some(summary)

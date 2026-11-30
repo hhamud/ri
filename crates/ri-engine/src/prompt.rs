@@ -1701,8 +1701,8 @@ mod compaction_tests {
     }
 
     #[tokio::test]
-    async fn the_tool_loop_compacts_after_a_finished_step() {
-        if !require_loopback("the_tool_loop_compacts_after_a_finished_step") {
+    async fn a_finished_step_is_a_checkpoint_not_an_order_to_fold() {
+        if !require_loopback("a_finished_step_is_a_checkpoint_not_an_order_to_fold") {
             return;
         }
         let (url, bodies) = spawn_llm(|index| match index {
@@ -1716,6 +1716,8 @@ mod compaction_tests {
             ri_sdk::session::ChatMessageWrapper::assistant("working on it"),
         ];
 
+        // A 128K window and a handful of tokens of history: nothing here is
+        // near the fold point, so the step that just finished folds nothing.
         let (result, events) = run_loop(
             &url,
             history,
@@ -1724,23 +1726,102 @@ mod compaction_tests {
         .await;
         assert_eq!(result.unwrap(), "done");
 
-        let second_request = {
-            let bodies = bodies.lock().await;
-            assert!(bodies.len() >= 2, "tool round then follow-up");
-            bodies[1].clone()
-        };
         assert!(
-            second_request.contains("SUMMARY-MARKER"),
+            !events.iter().any(|event| matches!(
+                event,
+                EngineEvent::ContextCompacted { reason, .. } if reason.contains("step one")
+            )),
+            "a finished step far under the window folds nothing: {events:?}"
+        );
+        let bodies = bodies.lock().await;
+        assert!(
+            bodies[1].contains("TASK-ALPHA"),
+            "the raw trail stays in the request when nothing is under pressure"
+        );
+        assert!(
+            !bodies[1].contains("SUMMARY-MARKER"),
+            "no summary is produced for a transcript that never needed one"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_finished_step_past_the_fold_point_keeps_the_live_round_verbatim() {
+        if !require_loopback("a_finished_step_past_the_fold_point_keeps_the_live_round_verbatim") {
+            return;
+        }
+        let (url, bodies) = spawn_llm(|index| match index {
+            1 => sse_tool_call("execution_plan", &plan_args("complete")),
+            2 => sse_tool_call("execution_plan", &settled_plan_args("complete")),
+            _ => sse_content("done"),
+        })
+        .await;
+        // ~8k tokens of finished work: over the 6k fold point of a 12K window,
+        // but still under the window itself, so the fold is the step boundary's
+        // doing and not window pressure.
+        let filler = "loud output ".repeat(2_000);
+        let history = vec![
+            ri_sdk::session::ChatMessageWrapper::user(format!(
+                "TASK-ALPHA: refactor the thing {filler}"
+            )),
+            ri_sdk::session::ChatMessageWrapper::assistant(&filler),
+        ];
+
+        let (result, events) = run_loop_with_context(
+            &url,
+            history,
+            Box::new(RecordingSummarizer::new("SUMMARY-MARKER: step one done")),
+            ContextConfig::with_context_window(12_000),
+        )
+        .await;
+        assert_eq!(result.unwrap(), "done");
+
+        let (folded, kept, reason, before, after) = events
+            .iter()
+            .find_map(|event| match event {
+                EngineEvent::ContextCompacted {
+                    folded_messages,
+                    kept_messages,
+                    reason,
+                    tokens_before,
+                    tokens_after,
+                    ..
+                } => Some((
+                    *folded_messages,
+                    *kept_messages,
+                    reason.clone(),
+                    *tokens_before,
+                    *tokens_after,
+                )),
+                _ => None,
+            })
+            .expect("a transcript past the fold point must fold");
+        assert!(reason.contains("step one"), "the fold says why: {reason}");
+        assert!(
+            folded > 0,
+            "the trail behind the live round is what was folded"
+        );
+        assert_eq!(
+            kept, 2,
+            "the live round — the assistant call and its tool result — is kept verbatim"
+        );
+        assert!(
+            after < before,
+            "a fold that does not shrink the request is not worth the summary: {before} -> {after}"
+        );
+
+        let bodies = bodies.lock().await;
+        assert!(
+            bodies[1].contains("SUMMARY-MARKER"),
             "the summary must be in the next request"
         );
         assert!(
-            !second_request.contains("TASK-ALPHA"),
-            "the folded transcript must not be re-sent"
+            !bodies[1].contains("TASK-ALPHA"),
+            "the folded trail must not be re-sent"
         );
-        assert!(events.iter().any(|event| matches!(
-            event,
-            EngineEvent::ContextCompacted { reason, .. } if reason.contains("step one")
-        )));
+        assert!(
+            bodies[1].contains("execution_plan") && bodies[1].contains("ship compaction"),
+            "the live round stays verbatim: its call and the result it produced"
+        );
     }
 
     #[tokio::test]

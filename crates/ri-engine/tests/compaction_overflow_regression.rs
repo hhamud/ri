@@ -22,10 +22,13 @@ use ri_engine::compaction::{
     bounded_transcript, digest, elide_oversized_messages, enforce_budget, recover_from_overflow,
     shrink_summary, summarize_slice, CompactionState, SliceSummarizer,
 };
-use ri_engine::text::{elide_to_tokens, estimate_request};
+use ri_engine::prompt_run::{fold_completed_step, step_fold, StepFold};
+use ri_engine::text::{elide_to_tokens, estimate_request, message_tokens, TokenEstimateCache};
 use ri_sdk::content::ContentField;
 use ri_sdk::context::{ContextConfig, FoldBudget, TokenEstimator, WordCountEstimator};
 use ri_sdk::message::MessageRole;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 /// A summarizer that always fails, exactly like a provider answering
 /// `400 ... maximum context length is 1048576 tokens`.
@@ -35,6 +38,36 @@ struct RefusedSummarizer;
 impl SliceSummarizer for RefusedSummarizer {
     async fn summarize(&self, _previous: Option<&str>, _transcript: &str) -> Result<String> {
         anyhow::bail!("compaction request rejected (400 Bad Request): maximum context length")
+    }
+}
+
+/// A summarizer with a fixed reply that counts how often it was asked.
+///
+/// Folding spends a request, so "nothing folded" has to mean nothing was asked,
+/// not merely that the answer was ignored.
+struct FixedSummarizer {
+    reply: &'static str,
+    calls: Arc<AtomicUsize>,
+}
+
+impl FixedSummarizer {
+    fn new(reply: &'static str) -> Self {
+        Self {
+            reply,
+            calls: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::Relaxed)
+    }
+}
+
+#[async_trait::async_trait]
+impl SliceSummarizer for FixedSummarizer {
+    async fn summarize(&self, _previous: Option<&str>, _transcript: &str) -> Result<String> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok(self.reply.to_string())
     }
 }
 
@@ -490,4 +523,242 @@ async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
     );
     // Sanity: the same bound really would shorten a tool result.
     assert!(elide_to_tokens(&estimator, &runaway_output(), 500).len() < 10_000);
+}
+
+/// A transcript whose trail is over the fold point of a small window and that
+/// ends in the live round: the assistant call that just finished and the tool
+/// result it produced.
+fn pressured_transcript() -> Vec<ChatMessage> {
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "TASK-ALPHA: refactor the thing"),
+    ];
+    for index in 0..2 {
+        messages.push(call(
+            &format!("h{index}"),
+            "bash",
+            r#"{"command":"cargo test"}"#,
+        ));
+        messages.push(tool_result(
+            &format!("h{index}"),
+            &"loud output ".repeat(2_000),
+        ));
+    }
+    messages.push(call("live", "execution_plan", r#"{"goal":"ship it"}"#));
+    messages.push(tool_result("live", "step one complete"));
+    messages
+}
+
+/// A finished step is a checkpoint, not an order to fold: a session nowhere
+/// near its window used to lose its raw trail after every step.
+#[tokio::test]
+async fn a_completed_step_on_a_short_transcript_folds_nothing() {
+    let estimator = WordCountEstimator;
+    let summarizer = FixedSummarizer::new("SUMMARY-MARKER");
+    let config = ContextConfig::with_context_window(128_000);
+    let reserved_output = 512;
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "TASK-ALPHA: refactor the thing"),
+        msg(MessageRole::Assistant, "working on it"),
+        call("live", "execution_plan", r#"{"goal":"ship it"}"#),
+        tool_result("live", r#"{"goal":"ship it"}"#),
+    ];
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = TokenEstimateCache::default();
+    let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
+    assert!(
+        estimate <= config.step_fold_point(),
+        "sanity: this transcript is nowhere near a 128K window ({estimate} tokens)"
+    );
+    assert_eq!(
+        step_fold(&messages, &state, estimate, &config),
+        StepFold::UnderFoldPoint
+    );
+
+    let folded = fold_completed_step(
+        &mut messages,
+        &mut state,
+        &["step one".to_string()],
+        estimate,
+        &config,
+        &summarizer,
+        &tx,
+        &estimator,
+        reserved_output,
+        &mut cache,
+    )
+    .await;
+
+    assert!(!folded, "a step far under the fold point folds nothing");
+    assert_eq!(
+        summarizer.calls(),
+        0,
+        "no summarisation request is spent on a transcript that never needed one"
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "no ContextCompacted event: nothing was compacted"
+    );
+    assert_eq!(messages.len(), 5, "every raw message survives");
+    assert!(
+        text_of(&messages[1]).contains("TASK-ALPHA"),
+        "the raw trail is still the record of the work"
+    );
+    assert!(state.summary.is_none());
+    assert_eq!(state.compactions, 0);
+}
+
+/// Past the fold point the trail folds — but only the trail. The live round
+/// stays verbatim, because the next request is for that round's work.
+#[tokio::test]
+async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
+    let estimator = WordCountEstimator;
+    let summarizer = FixedSummarizer::new("SUMMARY: two rounds folded");
+    let config = ContextConfig::with_context_window(12_000);
+    let reserved_output = 512;
+    let mut messages = pressured_transcript();
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = TokenEstimateCache::default();
+    let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
+    assert!(
+        estimate > config.step_fold_point(),
+        "sanity: {estimate} tokens is past the {}-token fold point",
+        config.step_fold_point()
+    );
+    assert!(
+        estimate <= config.fold_ceiling(),
+        "sanity: still under the window, so this fold is the step boundary's doing"
+    );
+
+    let folded = fold_completed_step(
+        &mut messages,
+        &mut state,
+        &["step one".to_string()],
+        estimate,
+        &config,
+        &summarizer,
+        &tx,
+        &estimator,
+        reserved_output,
+        &mut cache,
+    )
+    .await;
+
+    assert!(folded, "a transcript past the fold point folds");
+    assert_eq!(summarizer.calls(), 1, "one fold, one request");
+    assert_eq!(
+        messages[1].role,
+        MessageRole::System,
+        "the summary sits in the slot a fold puts it in"
+    );
+    assert!(
+        text_of(&messages[1]).contains("Compacted work summary")
+            && text_of(&messages[1]).contains("SUMMARY: two rounds folded"),
+        "the summary the model wrote is what the request now carries: {}",
+        text_of(&messages[1])
+    );
+
+    // The live round — the call that just finished and the result it produced —
+    // is untouched, in order.
+    let live_call = messages
+        .iter()
+        .rposition(|message| message.role == MessageRole::Assistant && message.tool_calls.is_some())
+        .expect("the live assistant call survives the fold");
+    let call = &messages[live_call].tool_calls.as_ref().unwrap()[0];
+    assert_eq!(call.id, "live", "the call in flight is not the one folded");
+    assert_eq!(call.function.name, "execution_plan");
+    assert_eq!(
+        messages[live_call + 1].tool_call_id.as_deref(),
+        Some("live"),
+        "the result stays attached to the call it answers"
+    );
+    assert_eq!(text_of(&messages[live_call + 1]), "step one complete");
+
+    // The older trail is represented by the summary, not re-sent.
+    assert!(
+        !messages
+            .iter()
+            .any(|message| text_of(message).contains("TASK-ALPHA")),
+        "the folded trail is released"
+    );
+
+    let (folded_messages, kept_messages, reason) = rx
+        .try_recv()
+        .map(|event| match event {
+            ri_engine::EngineEvent::ContextCompacted {
+                folded_messages,
+                kept_messages,
+                reason,
+                ..
+            } => (folded_messages, kept_messages, reason),
+            other => panic!("unexpected event: {other:?}"),
+        })
+        .expect("a fold reports itself");
+    assert_eq!(reason, "completed: step one");
+    assert_eq!(
+        folded_messages, 5,
+        "the trail behind the live round is what was folded"
+    );
+    assert_eq!(
+        kept_messages, 2,
+        "the live round is kept verbatim: the call and its result"
+    );
+}
+
+/// The client shows what a fold bought, so the event has to carry both halves.
+#[tokio::test]
+async fn a_fold_reports_a_smaller_request_than_it_started_with() {
+    let estimator = WordCountEstimator;
+    let summarizer = FixedSummarizer::new("SUMMARY: two rounds folded");
+    let config = ContextConfig::with_context_window(12_000);
+    let reserved_output = 512;
+    let mut messages = pressured_transcript();
+    let before = message_tokens(&estimator, &messages);
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = TokenEstimateCache::default();
+    let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
+
+    fold_completed_step(
+        &mut messages,
+        &mut state,
+        &["step one".to_string()],
+        estimate,
+        &config,
+        &summarizer,
+        &tx,
+        &estimator,
+        reserved_output,
+        &mut cache,
+    )
+    .await;
+
+    let (tokens_before, tokens_after) = rx
+        .try_recv()
+        .map(|event| match event {
+            ri_engine::EngineEvent::ContextCompacted {
+                tokens_before,
+                tokens_after,
+                ..
+            } => (tokens_before, tokens_after),
+            other => panic!("unexpected event: {other:?}"),
+        })
+        .expect("a fold reports itself");
+    assert_eq!(
+        tokens_before as usize, before,
+        "the event quotes the request it measured"
+    );
+    assert!(
+        tokens_after < tokens_before,
+        "a fold that does not shrink the request is not worth a summary: \
+         {tokens_before} -> {tokens_after}"
+    );
+    assert_eq!(
+        tokens_after as usize,
+        message_tokens(&estimator, &messages),
+        "the after half is measured on the request as it now stands"
+    );
 }

@@ -778,3 +778,77 @@ fn removing_a_qued_prompt_keeps_the_draft_and_transcript() {
     assert_eq!(next.messages.len(), 1);
     assert_eq!(next.messages[0].content, "already sent");
 }
+
+/// The fold states three things at most: how many messages it replaced, what
+/// the context cost on either side of it, and why it ran.
+#[test]
+fn compaction_line_states_the_fold_and_the_context_it_released() {
+    assert_eq!(
+        compaction_line(24, 0, 148_200, 6_100, "context-window pressure"),
+        "Auto-compacted 24 messages · 148.2k → 6.1k tokens · context-window pressure"
+    );
+}
+
+/// A count a reader scans, not a number they parse: no thousands separator to
+/// misread, one fraction in the thousands, two in the millions, and never a
+/// trailing `.0`.
+#[test]
+fn compaction_tokens_round_to_a_short_figure() {
+    assert_eq!(compact_tokens(820), "820");
+    assert_eq!(compact_tokens(6_100), "6.1k");
+    assert_eq!(compact_tokens(12_000), "12k");
+    assert_eq!(compact_tokens(148_200), "148.2k");
+    assert_eq!(compact_tokens(1_480_000), "1.48M");
+    assert_eq!(compact_tokens(2_000_000), "2M");
+}
+
+/// Nothing the engine did not report is invented: no token pair before a fold
+/// measured one, no kept clause when nothing stayed verbatim, no trailing
+/// separator for a reason the engine left out.
+#[test]
+fn compaction_line_omits_what_the_fold_did_not_report() {
+    assert_eq!(compaction_line(1, 0, 0, 0, ""), "Auto-compacted 1 message");
+    assert_eq!(
+        compaction_line(3, 0, 820, 400, "   "),
+        "Auto-compacted 3 messages · 820 → 400 tokens"
+    );
+}
+
+/// A fold that kept a tail says so, between the count it replaced and the
+/// context it released.
+#[test]
+fn compaction_line_names_the_messages_that_stayed_verbatim() {
+    assert_eq!(
+        compaction_line(40, 6, 1_480_000, 12_000, "step one finished"),
+        "Auto-compacted 40 messages · kept 6 verbatim · 1.48M → 12k tokens · step one finished"
+    );
+}
+
+/// The row is a fact about context, so it is a system row that carries no
+/// `entry_index`: history replay has nothing to merge it onto, and the transcript
+/// below it stays exactly what the server stored.
+#[test]
+fn context_compacted_appends_one_quiet_row() {
+    let next = reduce_session(
+        SessionState::default(),
+        &ChatAction::ContextCompacted {
+            session_id: "s".into(),
+            folded_messages: 24,
+            kept_messages: 0,
+            tokens_before: 148_200,
+            tokens_after: 6_100,
+            reason: "context-window pressure".into(),
+        },
+    );
+    assert_eq!(next.messages.len(), 1);
+    let row = &next.messages[0];
+    assert_eq!(row.role, MessageRole::System);
+    assert_eq!(row.entry_type, Some(ri_sdk::message::EntryKind::Compaction));
+    assert_eq!(row.entry_index, None);
+    assert_eq!(
+        row.content,
+        "Auto-compacted 24 messages · 148.2k → 6.1k tokens · context-window pressure"
+    );
+    assert!(row.timestamp > 0);
+    assert_eq!(next.messages_revision, 1, "the transcript repaints once");
+}
