@@ -1,0 +1,493 @@
+//! Regression tests for the 2026-11-29 compaction dead-end.
+//!
+//! Incident shape, taken from the server log:
+//!
+//! * history plus a live round whose tool result was far larger than the window
+//!   (~3.6M tokens of one command's output),
+//! * `enforce_budget` folded everything it was allowed to fold, twice,
+//! * the estimate shrank by 0.02% — folding recovered nothing, because the
+//!   deterministic digest reproduced the giant result verbatim,
+//! * the *compaction* request itself was refused
+//!   (`400 … maximum context length is 1048576 tokens … requested 3701848`),
+//! * and the turn died with "start a new session (or branch)".
+//!
+//! Each test below pins one half of the fix: a single message can no longer be
+//! bigger than a share of the window, a fold pass always fits the window it is
+//! sent to, the summary is bounded and cumulative, and a request that is still
+//! too big says what actually is too big.
+
+use anyhow::Result;
+use ri_engine::api_types::ChatMessage;
+use ri_engine::compaction::{
+    bounded_transcript, digest, elide_oversized_messages, enforce_budget, recover_from_overflow,
+    shrink_summary, summarize_slice, CompactionState, SliceSummarizer,
+};
+use ri_engine::text::{elide_to_tokens, estimate_request};
+use ri_sdk::content::ContentField;
+use ri_sdk::context::{ContextConfig, FoldBudget, TokenEstimator, WordCountEstimator};
+use ri_sdk::message::MessageRole;
+
+/// A summarizer that always fails, exactly like a provider answering
+/// `400 ... maximum context length is 1048576 tokens`.
+struct RefusedSummarizer;
+
+#[async_trait::async_trait]
+impl SliceSummarizer for RefusedSummarizer {
+    async fn summarize(&self, _previous: Option<&str>, _transcript: &str) -> Result<String> {
+        anyhow::bail!("compaction request rejected (400 Bad Request): maximum context length")
+    }
+}
+
+fn msg(role: MessageRole, text: &str) -> ChatMessage {
+    ChatMessage {
+        role,
+        content: ContentField::text(text),
+        tool_calls: None,
+        tool_call_id: None,
+        reasoning_content: None,
+    }
+}
+
+fn call(id: &str, name: &str, arguments: &str) -> ChatMessage {
+    let mut message = msg(MessageRole::Assistant, "running the tool");
+    message.tool_calls = Some(vec![ri_engine::api_types::ToolCall {
+        id: id.to_string(),
+        call_type: "function".into(),
+        function: ri_engine::api_types::FunctionCall {
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+        },
+    }]);
+    message
+}
+
+fn tool_result(id: &str, text: &str) -> ChatMessage {
+    let mut message = msg(MessageRole::Tool, text);
+    message.tool_call_id = Some(id.to_string());
+    message
+}
+
+fn runaway_output() -> String {
+    format!("error: 2 tests failed\n{}", "loud output ".repeat(20_000))
+}
+
+fn text_of(message: &ChatMessage) -> String {
+    message
+        .content
+        .as_plain_text()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// One message bigger than the fold budget used to be handed to the
+/// summariser whole — that pass *was* the request the provider rejected.
+#[test]
+fn a_fold_pass_fits_even_when_one_message_is_bigger_than_the_whole_pass() {
+    let estimator = WordCountEstimator;
+    let giant = tool_result("c1", &runaway_output());
+    let history = [
+        msg(MessageRole::User, "go"),
+        giant,
+        msg(MessageRole::User, "and now"),
+    ];
+
+    let pass = &history[1..2];
+    let rendered = bounded_transcript(pass, 1_000, &estimator);
+    assert!(
+        estimator.count_tokens(&rendered) <= 1_000,
+        "the pass sent to the summariser must fit the window it is sent to"
+    );
+    assert!(
+        rendered.contains("error: 2 tests failed"),
+        "what the command reported is at the head and survives"
+    );
+    assert!(
+        rendered.contains("bytes elided"),
+        "the model is told the output was cut: {rendered}"
+    );
+}
+
+/// The ingestion bound: a tool result never enters the transcript at full size.
+#[test]
+fn a_runaway_tool_result_is_bounded_when_it_enters_the_transcript() {
+    let estimator = WordCountEstimator;
+    let ceiling = 500;
+    let output = runaway_output();
+    let mut messages = vec![msg(MessageRole::System, "persona")];
+    ri_engine::context::push_tool_result_messages(
+        &mut messages,
+        &[ri_engine::execution::PendingToolCall {
+            call_id: "c1".into(),
+            tool_name: "bash".into(),
+            args: ri_sdk::extension::ToolArguments::new("{}"),
+        }],
+        &[ri_engine::execution::ToolExecOutcome {
+            output: output.clone(),
+            success: false,
+            image_attachments: Vec::new(),
+        }],
+        false,
+        &estimator,
+        ceiling,
+    );
+
+    let result = &messages[1];
+    assert_eq!(result.role, MessageRole::Tool);
+    let text = text_of(result);
+    assert!(
+        estimator.count_tokens(&text) <= ceiling,
+        "a tool result larger than a share of the window cannot be folded, so it is bounded \
+         where it enters the transcript"
+    );
+    assert!(text.contains("error: 2 tests failed"), "the head survives");
+    assert!(text.contains("bytes elided"), "the cut is stated in band");
+    assert_eq!(
+        output.len(),
+        runaway_output().len(),
+        "the full output is untouched; it is the UI and the session record that keep it"
+    );
+}
+
+/// End to end: the turn that used to die now finishes.
+#[tokio::test]
+async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
+    let estimator = WordCountEstimator;
+    let mut messages = vec![msg(MessageRole::System, "persona")];
+    for index in 0..8 {
+        messages.push(msg(MessageRole::User, &format!("step {index}")));
+        messages.push(call(&format!("h{index}"), "bash", r#"{"command":"true"}"#));
+        messages.push(tool_result(&format!("h{index}"), &"done work ".repeat(400)));
+    }
+    messages.push(call("live", "bash", r#"{"command":"cargo test 2>&1"}"#));
+    messages.push(tool_result("live", &runaway_output()));
+    messages.push(msg(MessageRole::User, "fix the failing tests"));
+
+    let window = 12_000;
+    let config = ContextConfig::with_context_window(window);
+    let reserved_output = 1_024;
+    let before = estimate_request(&estimator, &messages, &[], reserved_output);
+    assert!(before > window, "the request starts over the window");
+
+    let mut state = CompactionState::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    enforce_budget(
+        &mut messages,
+        &mut state,
+        &[],
+        &config,
+        reserved_output,
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+    )
+    .await
+    .expect("the turn must recover, not die asking for a new session");
+
+    let after = estimate_request(&estimator, &messages, &[], reserved_output);
+    assert!(
+        after <= window,
+        "the request must fit after recovery: {before} -> {after} tokens for a {window}-token window"
+    );
+    assert_eq!(
+        messages.last().unwrap().content.as_plain_text(),
+        Some("fix the failing tests"),
+        "the instruction this request is for is kept"
+    );
+    // The runaway result is still there, bounded and marked, so the agent knows
+    // what the command said and that there is more of it.
+    let results: Vec<String> = messages
+        .iter()
+        .filter(|message| message.role == MessageRole::Tool)
+        .map(text_of)
+        .collect();
+    let live = results
+        .iter()
+        .find(|text| text.contains("error: 2 tests failed"))
+        .or_else(|| {
+            state
+                .summary
+                .as_ref()
+                .and_then(|summary| summary.contains("2 tests failed").then_some(summary))
+        })
+        .expect("neither the result nor its summary may lose what the command reported");
+    assert!(!live.is_empty());
+    if let Some(summary) = state.summary.as_deref() {
+        assert!(
+            estimator.count_tokens(summary) <= config.summary_ceiling(),
+            "the summary is held under its own ceiling, so it cannot poison later folds"
+        );
+    }
+}
+
+/// A window small enough that folding is still needed: the fold must not carry
+/// the runaway result into the summary.
+#[tokio::test]
+async fn a_fold_after_a_runaway_result_stays_inside_the_window() {
+    let estimator = WordCountEstimator;
+    let mut messages = vec![msg(MessageRole::System, "persona")];
+    for index in 0..8 {
+        messages.push(msg(MessageRole::User, &format!("step {index}")));
+        messages.push(tool_result(&format!("h{index}"), &"done work ".repeat(400)));
+    }
+    messages.push(call("live", "bash", r#"{"command":"cargo test 2>&1"}"#));
+    messages.push(tool_result("live", &runaway_output()));
+    messages.push(msg(MessageRole::User, "fix the failing tests"));
+
+    let window = 3_000;
+    let config = ContextConfig::with_context_window(window);
+    let reserved_output = 256;
+    let mut state = CompactionState::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    enforce_budget(
+        &mut messages,
+        &mut state,
+        &[],
+        &config,
+        reserved_output,
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+    )
+    .await
+    .expect("the turn must recover");
+    assert!(state.compactions >= 1, "finished work was folded");
+    let summary = state.summary.as_deref().expect("a summary was produced");
+    assert!(
+        estimator.count_tokens(summary) <= config.summary_ceiling(),
+        "a summary bigger than the window makes every later fold unfittable"
+    );
+    assert!(
+        estimate_request(&estimator, &messages, &[], reserved_output) <= window,
+        "the folded request fits the window"
+    );
+}
+
+/// A summary that has grown past the window used to poison every later fold:
+/// `budget - carried` saturated to zero and zero meant "send everything".
+#[tokio::test]
+async fn a_summary_bigger_than_the_window_never_makes_a_fold_unfittable() {
+    struct Recording(tokio::sync::Mutex<Vec<usize>>);
+    #[async_trait::async_trait]
+    impl SliceSummarizer for Recording {
+        async fn summarize(&self, _previous: Option<&str>, transcript: &str) -> Result<String> {
+            self.0
+                .lock()
+                .await
+                .push(WordCountEstimator.count_tokens(transcript));
+            Ok("merged".into())
+        }
+    }
+    let estimator = WordCountEstimator;
+    let summarizer = Recording(tokio::sync::Mutex::new(Vec::new()));
+    let previous = "carried ".repeat(20_000);
+    let slice = vec![
+        tool_result("c1", &"result ".repeat(500)),
+        tool_result("c2", &"result ".repeat(500)),
+    ];
+    let budget = 4_000;
+
+    let summary = summarize_slice(
+        &slice,
+        Some(&previous),
+        &summarizer,
+        &estimator,
+        FoldBudget {
+            pass_tokens: budget,
+            summary_tokens: budget,
+        },
+    )
+    .await
+    .expect("a fold must stay possible whatever the carried summary has become");
+    assert_eq!(summary, "merged");
+
+    let sent = summarizer.0.lock().await.clone();
+    assert!(!sent.is_empty());
+    assert!(
+        sent.iter().all(|tokens| *tokens <= budget),
+        "every pass fits the window it is sent to: {sent:?} for a {budget}-token pass"
+    );
+}
+
+/// The summary slot is the one thing folds never started at, so a bloated
+/// summary was immortal. It is shrunk in place now.
+#[tokio::test]
+async fn a_bloated_summary_is_shrunk_in_place() {
+    let estimator = WordCountEstimator;
+    let bloated = format!("TASK-ALPHA\n{}\nLATEST DECISION", "summary ".repeat(20_000));
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        ri_engine::compaction::summary_message(&bloated),
+        msg(MessageRole::User, "the real question"),
+    ];
+    let mut state = CompactionState {
+        summary: Some(bloated.clone()),
+        last_plan: None,
+        compactions: 0,
+    };
+
+    assert!(
+        shrink_summary(&mut messages, &mut state, &estimator, 500),
+        "a summary over its ceiling is shrunk"
+    );
+    let summary = state.summary.as_deref().unwrap();
+    assert!(
+        estimator.count_tokens(summary) <= 500,
+        "the summary is bounded by its ceiling"
+    );
+    assert!(summary.contains("TASK-ALPHA"), "the head survives");
+    assert!(summary.contains("LATEST DECISION"), "the tail survives");
+    assert!(
+        text_of(&messages[1]).contains(summary),
+        "the slot the request actually carries is the shrunk summary"
+    );
+    assert!(
+        !shrink_summary(&mut messages, &mut state, &estimator, 500),
+        "a summary already under its ceiling is left alone"
+    );
+}
+
+/// Only re-obtainable content is elided; the user's instruction is not.
+#[test]
+fn elision_leaves_authored_prose_alone() {
+    let estimator = WordCountEstimator;
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, &"instruction ".repeat(20_000)),
+        tool_result("c1", &runaway_output()),
+    ];
+    let instruction = text_of(&messages[1]);
+
+    assert!(elide_oversized_messages(&mut messages, &estimator, 500));
+    assert_eq!(
+        text_of(&messages[1]),
+        instruction,
+        "the task statement is not re-obtainable, so it is never rewritten here"
+    );
+    assert!(text_of(&messages[2]).contains("bytes elided"));
+}
+
+/// The digest fallback must recover tokens and keep the earlier summary.
+#[test]
+fn the_fallback_digest_is_small_and_cumulative() {
+    let estimator = WordCountEstimator;
+    let folded = vec![
+        call("c1", "bash", r#"{"command":"cargo test"}"#),
+        tool_result("c1", &runaway_output()),
+    ];
+    let before = estimate_request(&estimator, &folded, &[], 0);
+    let previous = "Summary so far: steps one and two shipped, src/a.rs changed.";
+    let digest = digest(None, Some(previous), &folded);
+    let after = estimator.count_tokens(&digest);
+    assert!(
+        after * 20 < before,
+        "the fallback must recover tokens ({after} of {before}); a digest as big as the slice \
+         makes folding a no-op"
+    );
+    assert!(digest.contains(previous), "the earlier summary is carried");
+    assert!(
+        digest.contains("error: 2 tests failed"),
+        "the failure survives"
+    );
+}
+
+/// A giant message the provider refuses is learned from and recovered from —
+/// once was all it took to lose the learned window and the turn.
+#[tokio::test]
+async fn a_giant_message_is_recovered_from_and_the_window_is_learned() {
+    let estimator = WordCountEstimator;
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "go"),
+        tool_result("live", &runaway_output()),
+        msg(MessageRole::User, "the real question"),
+    ];
+    let mut state = CompactionState::default();
+    let mut config = ContextConfig::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut cache = ri_engine::text::TokenEstimateCache::default();
+
+    let measured = estimate_request(&estimator, &messages, &[], 0);
+    let recollection = recover_from_overflow(
+        &mut messages,
+        &mut state,
+        &[],
+        &mut config,
+        1_024,
+        ri_sdk::api::ContextLengthRejection {
+            window: Some(4_000),
+            requested: Some(measured),
+        },
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+        &mut cache,
+    )
+    .await
+    .expect("the refusal names the window, so the turn can be saved");
+
+    assert_eq!(
+        recollection,
+        Some(4_000),
+        "the window the provider stated is returned for the catalog"
+    );
+    assert_eq!(config.context_window, 4_000);
+    assert_eq!(
+        messages.last().unwrap().content.as_plain_text(),
+        Some("the real question"),
+        "the instruction is kept"
+    );
+    assert!(
+        estimate_request(&estimator, &messages, &[], 1_024) <= config.context_window,
+        "the recovered request fits the learned window"
+    );
+}
+
+/// A request that is still too big must say what is too big.
+#[tokio::test]
+async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
+    let estimator = WordCountEstimator;
+    // Authored prose cannot be elided, and nothing here is finished work: the
+    // instruction itself is larger than the window.
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, &"instruction ".repeat(20_000)),
+    ];
+    let mut state = CompactionState::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let error = enforce_budget(
+        &mut messages,
+        &mut state,
+        &[],
+        &ContextConfig::with_context_window(2_000),
+        256,
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+    )
+    .await
+    .expect_err("a request that cannot be shortened is refused, not sent");
+    let message = error.to_string();
+    assert!(message.contains("larger-context model"), "{message}");
+    assert!(
+        message.contains("heaviest messages"),
+        "the report must say what is too big: {message}"
+    );
+    assert!(
+        !message.contains("start a new session"),
+        "a new session replays the same giant entry, so it is not the advice: {message}"
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ri_engine::EngineEvent::ContextOverflow {
+            context_window: 2_000,
+            ..
+        })
+    ));
+    assert_eq!(
+        messages.len(),
+        2,
+        "authored prose is never dropped to make a request fit"
+    );
+    // Sanity: the same bound really would shorten a tool result.
+    assert!(elide_to_tokens(&estimator, &runaway_output(), 500).len() < 10_000);
+}

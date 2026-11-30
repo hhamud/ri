@@ -20,8 +20,6 @@ use crate::execution::ToolExecOutcome;
 #[cfg(test)]
 use crate::chatgpt_impl::endpoint::{provider_endpoint_requires_key, provider_error_message};
 #[cfg(test)]
-use crate::text::{bounded_tool_output, TOOL_OUTPUT_HEAD_BYTES, TOOL_OUTPUT_TAIL_BYTES};
-#[cfg(test)]
 use base64::Engine as _;
 #[cfg(test)]
 use ri_sdk::config::ModelConfig;
@@ -251,50 +249,6 @@ mod tests {
         };
         copy_attachments_into_workspace(&[attachment], sandbox.path()).unwrap();
         assert_eq!(fs::read(path).unwrap(), b"image bytes");
-    }
-
-    #[test]
-    fn bounded_tool_output_passes_small_outputs_through_unchanged() {
-        let small = "hello world";
-        assert_eq!(bounded_tool_output(small), small);
-        let boundary = "x".repeat(TOOL_OUTPUT_HEAD_BYTES + TOOL_OUTPUT_TAIL_BYTES);
-        assert_eq!(bounded_tool_output(&boundary), boundary);
-    }
-
-    #[test]
-    fn bounded_tool_output_preserves_large_outputs_without_truncation() {
-        let big = "a".repeat(TOOL_OUTPUT_HEAD_BYTES + TOOL_OUTPUT_TAIL_BYTES + 10_000);
-        let output = bounded_tool_output(&big);
-        assert_eq!(output, big);
-    }
-
-    /// Seeded fuzz: arbitrary outputs must pass through verbatim without panicking.
-    #[test]
-    fn bounded_tool_output_never_panics_and_preserves_content() {
-        struct Rng(u64);
-        impl Rng {
-            fn next(&mut self) -> u64 {
-                let mut x = self.0;
-                x ^= x >> 12;
-                x ^= x << 25;
-                x ^= x >> 27;
-                self.0 = x;
-                x.wrapping_mul(0x2545F4914F6CDD1D)
-            }
-        }
-        let iters: u64 = std::env::var("RI_FUZZ_ITERS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(5_000);
-        let mut rng = Rng(0x9E3779B97F4A7C15);
-        for _ in 0..iters {
-            let len = (rng.next() % 30_000) as usize;
-            let bytes: Vec<u8> = (0..len).map(|_| (rng.next() % 256) as u8).collect();
-            let text = String::from_utf8_lossy(&bytes).to_string();
-            let result = std::panic::catch_unwind(|| bounded_tool_output(&text))
-                .expect("bounded_tool_output must never panic");
-            assert_eq!(result, text);
-        }
     }
 }
 
@@ -1205,7 +1159,10 @@ mod compaction_tests {
             &summarizer,
             &tx,
             &ri_sdk::context::WordCountEstimator,
-            0,
+            ri_sdk::context::FoldBudget {
+                pass_tokens: 4_096,
+                summary_tokens: 4_096,
+            },
         )
         .await;
 
@@ -1255,7 +1212,10 @@ mod compaction_tests {
             &summarizer,
             &tx,
             &ri_sdk::context::WordCountEstimator,
-            0,
+            ri_sdk::context::FoldBudget {
+                pass_tokens: 4_096,
+                summary_tokens: 4_096,
+            },
         )
         .await
         .expect("first fold");
@@ -1271,7 +1231,10 @@ mod compaction_tests {
             &summarizer,
             &tx,
             &ri_sdk::context::WordCountEstimator,
-            0,
+            ri_sdk::context::FoldBudget {
+                pass_tokens: 4_096,
+                summary_tokens: 4_096,
+            },
         )
         .await
         .expect("second fold");
@@ -1297,9 +1260,18 @@ mod compaction_tests {
             .map(|index| user(&format!("note{index} {}", "x ".repeat(30))))
             .collect();
 
-        let summary = crate::compaction::summarize_slice(&slice, None, &summarizer, &estimator, 40)
-            .await
-            .expect("multi-pass fold");
+        let summary = crate::compaction::summarize_slice(
+            &slice,
+            None,
+            &summarizer,
+            &estimator,
+            ri_sdk::context::FoldBudget {
+                pass_tokens: 40,
+                summary_tokens: 40,
+            },
+        )
+        .await
+        .expect("multi-pass fold");
 
         assert_eq!(summary, "SUMMARY");
         let seen = seen.lock().await;
@@ -1546,6 +1518,18 @@ mod compaction_tests {
         )
     }
 
+    /// A provider refusal, as the wire bytes of a `400`.
+    fn http_error(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// The refusal the incident log carries: the window the provider enforces.
+    const CONTEXT_REFUSAL: &str =
+        r#"{"error":{"message":"This model's maximum context length is 8000 tokens."}}"#;
+
     /// Serve canned replies on loopback and record every POST body.
     async fn spawn_llm(
         responder: impl Fn(usize) -> String + Send + Sync + 'static,
@@ -1623,6 +1607,21 @@ mod compaction_tests {
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
         summarizer: Box<dyn SliceSummarizer>,
     ) -> (Result<String>, Vec<EngineEvent>) {
+        run_loop_with_context(
+            api_url,
+            history,
+            summarizer,
+            ContextConfig::with_context_window(128_000),
+        )
+        .await
+    }
+
+    async fn run_loop_with_context(
+        api_url: &str,
+        history: Vec<ri_sdk::session::ChatMessageWrapper>,
+        summarizer: Box<dyn SliceSummarizer>,
+        context: ContextConfig,
+    ) -> (Result<String>, Vec<EngineEvent>) {
         let mut registry = ToolRegistry::new();
         let _ = registry.register(Box::new(ChecklistStub));
         let workspace = tempfile::tempdir().expect("workspace");
@@ -1645,7 +1644,7 @@ mod compaction_tests {
                 history,
                 compacted_summary: None,
                 summarizer_override: Some(summarizer),
-                context_override: Some(ContextConfig::with_context_window(128_000)),
+                context_override: Some(context),
                 api_key: None,
                 model_override: None,
                 provider_override: None,
@@ -1814,6 +1813,86 @@ mod compaction_tests {
                 ..
             })
         ));
+    }
+
+    /// The incident end to end: a session whose history carries a runaway tool
+    /// result, a model whose window ri does not know, and a provider that
+    /// refuses the first request as too long.
+    ///
+    /// The turn must learn the window, make the retried request smaller and
+    /// finish. It used to fold twice, reproduce the runaway result in its own
+    /// summary, get every fold request refused and die telling the user to
+    /// start a new session.
+    #[tokio::test]
+    async fn a_refused_request_over_a_replayed_giant_result_finishes_the_turn() {
+        if !require_loopback("a_refused_request_over_a_replayed_giant_result_finishes_the_turn") {
+            return;
+        }
+        let (url, bodies) = spawn_llm(|index| {
+            if index == 1 {
+                http_error("400 Bad Request", CONTEXT_REFUSAL)
+            } else {
+                sse_content("done")
+            }
+        })
+        .await;
+        // ~6k tokens of one command's output, as a replayed session records it,
+        // with a marker in the middle so "was the tail of it re-sent?" has a
+        // precise answer.
+        let giant = format!(
+            "error: 2 tests failed\n{}MIDDLE-MARKER\n{}",
+            "loud output ".repeat(1_500),
+            "loud output ".repeat(1_500)
+        );
+        let history = vec![
+            ri_sdk::session::ChatMessageWrapper::user("TASK-ALPHA: fix the build"),
+            ri_sdk::session::ChatMessageWrapper::assistant("running the tests").with_tool_calls(
+                vec![ri_sdk::session::ToolCallWrapper {
+                    id: "call-1".into(),
+                    name: "bash".into(),
+                    arguments: r#"{"command":"cargo test"}"#.into(),
+                }],
+            ),
+            ri_sdk::session::ChatMessageWrapper::tool("call-1", giant.clone()),
+        ];
+
+        let (result, events) = run_loop_with_context(
+            &url,
+            history,
+            Box::new(RecordingSummarizer::new("SUMMARY: the build failed twice")),
+            // No window: only the provider knows its own limit.
+            ContextConfig::default(),
+        )
+        .await;
+
+        assert_eq!(
+            result.as_deref().ok(),
+            Some("done"),
+            "the turn must finish instead of dead-ending: {result:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                EngineEvent::ContextWindowLearned { window: 8_000, .. }
+            )),
+            "the number the provider stated must reach the catalog: {events:?}"
+        );
+        let bodies = bodies.lock().await;
+        assert_eq!(bodies.len(), 2, "one refusal, then one retry");
+        assert!(
+            bodies[1].len() < bodies[0].len(),
+            "the retried request must be smaller than the refused one ({} -> {} bytes)",
+            bodies[0].len(),
+            bodies[1].len()
+        );
+        assert!(
+            bodies[0].contains("MIDDLE-MARKER"),
+            "sanity: the refused request carried the whole runaway result"
+        );
+        assert!(
+            !bodies[1].contains("MIDDLE-MARKER"),
+            "the middle of the runaway result must not be re-sent"
+        );
     }
 
     #[tokio::test]

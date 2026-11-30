@@ -36,6 +36,46 @@ pub const MESSAGE_OVERHEAD: usize = 4;
 /// fallback.
 pub const UNKNOWN_WINDOW_FOLD_CEILING: usize = 256_000;
 
+/// Share of the window a single message may occupy (`window / MESSAGE_WINDOW_SHARE`).
+///
+/// Compaction shortens history by *folding messages*: a message bigger than the
+/// window cannot be folded, because summarising it means sending it. That is
+/// how a single runaway tool result turned into a compaction request the
+/// provider refused (`requested 3701848` against a 1048576-token window). One
+/// message therefore never gets more than an eighth of the window; anything
+/// larger is elided where it enters the transcript.
+pub const MESSAGE_WINDOW_SHARE: usize = 8;
+
+/// Smallest per-message ceiling, so a tiny window still carries a message.
+pub const MIN_MESSAGE_CEILING: usize = 1_024;
+
+/// Largest per-message ceiling. Past this a single tool result stops being
+/// context and starts being a payload the model cannot use whole anyway.
+pub const MAX_MESSAGE_CEILING: usize = 65_536;
+
+/// Share of the window the compaction summary may occupy (`window / SUMMARY_WINDOW_SHARE`).
+///
+/// The summary rides along in **every** request until it is folded again, so it
+/// has to stay small. A summary that outgrows the window makes every later
+/// fold unfittable by construction: the fold request carries the previous
+/// summary plus the new slice, and both together exceed the window.
+pub const SUMMARY_WINDOW_SHARE: usize = 8;
+
+/// Smallest summary ceiling, so a fold always leaves something readable.
+pub const MIN_SUMMARY_CEILING: usize = 1_024;
+
+/// Largest summary ceiling: a summary is an index of the work, not the work.
+pub const MAX_SUMMARY_CEILING: usize = 32_768;
+
+/// Smallest input budget one fold pass may be given.
+///
+/// `fold_input_budget` is a subtraction, so a reserve larger than the ceiling
+/// saturates it to zero. Zero used to mean "the window is unknown, hand over
+/// everything", which turned a saturated budget into the largest possible
+/// request. It is a floor instead: a pass is always bounded, even if that
+/// bound is a guess that the provider will correct.
+pub const MIN_FOLD_PASS_TOKENS: usize = 1_024;
+
 /// Context window configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ContextConfig {
@@ -93,6 +133,32 @@ impl ContextConfig {
         self.fold_ceiling().saturating_sub(reserved_output)
     }
 
+    /// Both ceilings one fold works under.
+    pub fn fold_budget(&self, reserved_output: usize) -> FoldBudget {
+        FoldBudget {
+            pass_tokens: self
+                .fold_input_budget(reserved_output)
+                .max(MIN_FOLD_PASS_TOKENS),
+            summary_tokens: self.summary_ceiling(),
+        }
+    }
+
+    /// Largest token cost one message may have before it is elided.
+    ///
+    /// See [`MESSAGE_WINDOW_SHARE`]: a message larger than a fraction of the
+    /// window is one compaction cannot fold, so it must not exist.
+    pub fn message_ceiling(&self) -> usize {
+        (self.fold_ceiling() / MESSAGE_WINDOW_SHARE).clamp(MIN_MESSAGE_CEILING, MAX_MESSAGE_CEILING)
+    }
+
+    /// Largest token cost the compaction summary may have.
+    ///
+    /// See [`SUMMARY_WINDOW_SHARE`]: the summary is carried by every request
+    /// and by every later fold, so it is held well below the window.
+    pub fn summary_ceiling(&self) -> usize {
+        (self.fold_ceiling() / SUMMARY_WINDOW_SHARE).clamp(MIN_SUMMARY_CEILING, MAX_SUMMARY_CEILING)
+    }
+
     /// Fraction of the budget a request of `tokens` consumes (may exceed 1.0).
     pub fn utilization(&self, tokens: usize) -> f64 {
         if self.context_window == 0 {
@@ -100,6 +166,19 @@ impl ContextConfig {
         }
         tokens as f64 / self.context_window as f64
     }
+}
+
+/// How much of the model window one fold may use.
+///
+/// Two ceilings, because a fold spends window in two places: the slice it sends
+/// to the summariser, and the summary that comes back and then travels in every
+/// later request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoldBudget {
+    /// Input tokens one summarisation pass may use.
+    pub pass_tokens: usize,
+    /// Tokens the summary a fold produces may occupy.
+    pub summary_tokens: usize,
 }
 
 /// Trait for estimating token counts from text.
@@ -250,6 +329,72 @@ mod tests {
         assert_eq!(
             ContextConfig::with_context_window(1_048_576).fold_input_budget(8_192),
             1_040_384
+        );
+    }
+
+    #[test]
+    fn a_fold_is_bounded_by_the_window_not_by_a_subtraction_that_underflows() {
+        // A reserve larger than the ceiling used to saturate the pass budget to
+        // zero, and zero meant "the window is unknown, send everything".
+        let tiny = ContextConfig::with_context_window(256);
+        assert_eq!(
+            tiny.fold_input_budget(4_096),
+            0,
+            "the raw subtraction still saturates"
+        );
+        assert_eq!(
+            tiny.fold_budget(4_096).pass_tokens,
+            MIN_FOLD_PASS_TOKENS,
+            "a fold pass is always bounded, never \"send everything\""
+        );
+
+        let big = ContextConfig::with_context_window(1_048_576);
+        assert_eq!(big.fold_budget(8_192).pass_tokens, 1_040_384);
+    }
+
+    #[test]
+    fn one_message_never_gets_more_than_a_share_of_the_window() {
+        assert_eq!(
+            ContextConfig::with_context_window(1_048_576).message_ceiling(),
+            MAX_MESSAGE_CEILING,
+            "a huge window still caps one message"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(128_000).message_ceiling(),
+            16_000,
+            "an eighth of a 128K window leaves room for the rest of the request"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(2_000).message_ceiling(),
+            MIN_MESSAGE_CEILING,
+            "a tiny window still carries a message"
+        );
+        assert_eq!(
+            ContextConfig::default().message_ceiling(),
+            UNKNOWN_WINDOW_FOLD_CEILING / MESSAGE_WINDOW_SHARE,
+            "an unknown window folds at the fallback ceiling"
+        );
+    }
+
+    #[test]
+    fn the_summary_is_held_below_the_window() {
+        assert_eq!(
+            ContextConfig::with_context_window(1_048_576).summary_ceiling(),
+            MAX_SUMMARY_CEILING,
+            "a summary is an index of the work, not the work"
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(128_000).summary_ceiling(),
+            16_000
+        );
+        assert_eq!(
+            ContextConfig::with_context_window(2_000).summary_ceiling(),
+            MIN_SUMMARY_CEILING
+        );
+        assert!(
+            ContextConfig::with_context_window(1_048_576).summary_ceiling()
+                < ContextConfig::with_context_window(1_048_576).fold_ceiling(),
+            "a summary that outgrew the window makes every later fold unfittable"
         );
     }
 

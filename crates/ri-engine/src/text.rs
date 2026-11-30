@@ -4,13 +4,130 @@ use ri_sdk::content::{ContentBlock, ContentField};
 use ri_sdk::context::TokenEstimator;
 use ri_sdk::message::MessageRole;
 
-/// Bytes of tool stdout/stderr kept at the head of a model-facing tool
-/// result (plan §5.3: full outputs go to the UI/DB; the model prompt gets
-/// a bounded window and re-reads via bash).
-pub const TOOL_OUTPUT_HEAD_BYTES: usize = 4096;
-/// Bytes of tool stdout/stderr kept at the tail of a model-facing tool
-/// result.
-pub const TOOL_OUTPUT_TAIL_BYTES: usize = 2048;
+/// Marker that replaces text dropped from something the model reads.
+///
+/// Elision is stated in band rather than hidden: a model that sees it knows the
+/// rest exists and can re-read the file or re-run the command, instead of
+/// concluding the output ended there. The full output is never lost — it is in
+/// the session record and the UI.
+pub fn elision_marker(dropped_bytes: usize) -> String {
+    format!(
+        "\n…[{dropped_bytes} bytes elided — the full text is in the session record; \
+         re-read the file or re-run the command for the rest]\n"
+    )
+}
+
+/// Shorten `text` to roughly `keep_bytes`, keeping both ends.
+///
+/// Both ends matter: a command's failure is at the head and its result at the
+/// tail, so cutting one end alone throws away exactly what the agent needs.
+pub fn elide_middle(text: &str, keep_bytes: usize) -> String {
+    if text.len() <= keep_bytes {
+        return text.to_string();
+    }
+    let head_end = floor_char_boundary(text, keep_bytes.saturating_mul(2) / 3);
+    let tail_start = ceil_char_boundary(
+        text,
+        text.len()
+            .saturating_sub(keep_bytes.saturating_sub(keep_bytes.saturating_mul(2) / 3)),
+    );
+    if tail_start <= head_end {
+        return elision_marker(text.len());
+    }
+    format!(
+        "{}{}{}",
+        &text[..head_end],
+        elision_marker(tail_start - head_end),
+        &text[tail_start..]
+    )
+}
+
+/// Shorten `text` until it costs at most `ceiling_tokens`, keeping both ends.
+///
+/// This is the one bound that stops a single message from being larger than the
+/// model window. A message that big cannot be compacted — summarising it means
+/// sending it — so it must never reach the transcript in the first place. Text
+/// that already fits is returned untouched.
+pub fn elide_to_tokens(
+    estimator: &dyn TokenEstimator,
+    text: &str,
+    ceiling_tokens: usize,
+) -> String {
+    if estimator.count_tokens(text) <= ceiling_tokens {
+        return text.to_string();
+    }
+    // The kept window is searched in bytes; `best` only ever holds a candidate
+    // that was measured under the ceiling, so the result always fits.
+    let mut low = 0usize;
+    let mut high = text.len();
+    let mut best = elide_middle(text, 0);
+    while low <= high {
+        let keep = low + (high - low) / 2;
+        let candidate = elide_middle(text, keep);
+        if estimator.count_tokens(&candidate) <= ceiling_tokens {
+            best = candidate;
+            low = keep + 1;
+        } else if keep == 0 {
+            break;
+        } else {
+            high = keep - 1;
+        }
+    }
+    best
+}
+
+/// Elide the parts of one message that may be re-obtained.
+///
+/// A tool result and a tool call's arguments are a record of work that already
+/// happened: the file can be read again and the command re-run, so trimming
+/// them loses nothing the agent cannot recover. Authored prose — the system
+/// persona, the user's instruction, the model's own answer — is deliberately
+/// never rewritten here, because trimming it silently changes what the turn is
+/// about; a request that is still too big for that reason is refused instead
+/// (see `compaction::enforce_budget`).
+///
+/// Returns whether the message changed.
+pub fn elide_message(
+    estimator: &dyn TokenEstimator,
+    message: &mut crate::api_types::ChatMessage,
+    ceiling_tokens: usize,
+) -> bool {
+    if message.role == MessageRole::System || message.role == MessageRole::Developer {
+        return false;
+    }
+    let mut changed = false;
+    if message.role == MessageRole::Tool {
+        let mut blocks = Vec::with_capacity(message.content.blocks().len());
+        for block in message.content.blocks() {
+            match block {
+                ContentBlock::Text { text } => {
+                    let bounded = elide_to_tokens(estimator, text, ceiling_tokens);
+                    changed |= bounded != *text;
+                    blocks.push(ContentBlock::Text { text: bounded });
+                }
+                other => blocks.push(other.clone()),
+            }
+        }
+        if changed {
+            message.content = ContentField::from_blocks(blocks);
+        }
+    }
+    for call in message.tool_calls.iter_mut().flatten() {
+        let bounded = elide_to_tokens(estimator, &call.function.arguments, ceiling_tokens);
+        if bounded != call.function.arguments {
+            call.function.arguments = bounded;
+            changed = true;
+        }
+    }
+    if let Some(reasoning) = message.reasoning_content.as_deref() {
+        let bounded = elide_to_tokens(estimator, reasoning, ceiling_tokens);
+        if bounded != reasoning {
+            message.reasoning_content = Some(bounded);
+            changed = true;
+        }
+    }
+    changed
+}
 
 /// Token cost of a structured content field, images included.
 pub fn total_text_tokens(estimator: &dyn TokenEstimator, content: &ContentField) -> usize {
@@ -264,6 +381,112 @@ mod tests {
             tool_calls: None,
             tool_call_id: None,
             reasoning_content: None,
+        }
+    }
+
+    #[test]
+    fn elision_keeps_both_ends_and_says_what_it_dropped() {
+        let text = format!("HEAD-MARKER\n{}\nTAIL-MARKER", "filler ".repeat(10_000));
+        let elided = elide_to_tokens(&ri_sdk::context::WordCountEstimator, &text, 100);
+        assert!(elided.len() < text.len(), "the text must actually shrink");
+        assert!(elided.starts_with("HEAD-MARKER"), "the head survives");
+        assert!(elided.ends_with("TAIL-MARKER"), "the tail survives");
+        assert!(
+            elided.contains("bytes elided"),
+            "a model must know the rest exists, or it reads a truncated output as the whole one"
+        );
+    }
+
+    #[test]
+    fn text_that_fits_is_never_touched() {
+        let text = "hello world";
+        assert_eq!(
+            elide_to_tokens(&ri_sdk::context::WordCountEstimator, text, 1_000),
+            text
+        );
+        assert_eq!(elide_middle(text, 1_000), text);
+    }
+
+    #[test]
+    fn elision_is_bounded_by_tokens_not_by_bytes() {
+        // Multibyte text: cutting on bytes alone would either split a char or
+        // land far from the token ceiling.
+        let text = "é ".repeat(20_000);
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let elided = elide_to_tokens(&estimator, &text, 500);
+        assert!(
+            estimator.count_tokens(&elided) <= 500,
+            "elision must respect the token ceiling"
+        );
+        assert!(!elided.is_empty());
+    }
+
+    #[test]
+    fn only_re_obtainable_parts_of_a_message_are_elided() {
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let mut authored = msg(MessageRole::User, &"instruction ".repeat(10_000));
+        let before = authored.content.as_plain_text().unwrap().to_string();
+        assert!(
+            !elide_message(&estimator, &mut authored, 100),
+            "the user's instruction is not re-obtainable, so it is never rewritten here"
+        );
+        assert_eq!(authored.content.as_plain_text().unwrap(), before);
+
+        let mut result = msg(MessageRole::Tool, &"output ".repeat(10_000));
+        assert!(elide_message(&estimator, &mut result, 100));
+        assert!(
+            estimator.count_tokens(result.content.as_plain_text().unwrap()) <= 100,
+            "a tool result can be produced again, so it is bounded"
+        );
+
+        let mut call = msg(MessageRole::Assistant, "writing the file");
+        call.tool_calls = Some(vec![crate::api_types::ToolCall {
+            id: "c1".into(),
+            call_type: "function".into(),
+            function: crate::api_types::FunctionCall {
+                name: "write".into(),
+                arguments: format!(r#"{{"content":"{}"}}"#, "line ".repeat(10_000)),
+            },
+        }]);
+        assert!(elide_message(&estimator, &mut call, 100));
+        assert!(
+            estimator.count_tokens(&call.tool_calls.as_ref().unwrap()[0].function.arguments) <= 100
+        );
+    }
+
+    /// Seeded fuzz: arbitrary text must be elided to the ceiling without panicking.
+    #[test]
+    fn elision_never_panics_on_arbitrary_text() {
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                let mut x = self.0;
+                x ^= x >> 12;
+                x ^= x << 25;
+                x ^= x >> 27;
+                self.0 = x;
+                x.wrapping_mul(0x2545F4914F6CDD1D)
+            }
+        }
+        let iters: u64 = std::env::var("RI_FUZZ_ITERS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2_000);
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let mut rng = Rng(0x9E3779B97F4A7C15);
+        for _ in 0..iters {
+            let len = (rng.next() % 30_000) as usize;
+            let bytes: Vec<u8> = (0..len).map(|_| (rng.next() % 256) as u8).collect();
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            let ceiling = (rng.next() % 400) as usize + 1;
+            let elided = std::panic::catch_unwind(|| elide_to_tokens(&estimator, &text, ceiling))
+                .expect("elision must never panic");
+            // Either it fits the ceiling, or the ceiling is smaller than the
+            // marker itself and only the marker is left.
+            assert!(
+                estimator.count_tokens(&elided) <= ceiling || elided.len() <= 256,
+                "elision must bound the text or reduce it to the marker"
+            );
         }
     }
 

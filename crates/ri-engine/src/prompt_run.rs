@@ -247,7 +247,12 @@ impl EngineCtx<'_> {
                         return Err(error);
                     };
                     context_recoveries += 1;
-                    let learned = crate::compaction::recover_from_overflow(
+                    // The window the provider named is a fact about the model,
+                    // not about this attempt: it is worth persisting even when
+                    // folding still cannot make the request fit, otherwise the
+                    // next turn learns the same number from another 400.
+                    let stated = rejection.window.filter(|window| *window > 0);
+                    let recovered = crate::compaction::recover_from_overflow(
                         &mut messages,
                         &mut compaction_state,
                         &tools,
@@ -259,14 +264,15 @@ impl EngineCtx<'_> {
                         estimator.as_ref(),
                         &mut token_cache,
                     )
-                    .await?;
-                    if let Some(window) = learned {
+                    .await;
+                    if let Some(window) = recovered.as_ref().ok().copied().flatten().or(stated) {
                         let _ = event_tx.send(EngineEvent::ContextWindowLearned {
                             model: active_model.clone(),
                             provider: provider_override.clone(),
                             window,
                         });
                     }
+                    recovered?;
                     ensure_not_cancelled(&cancel_token, &event_tx, "")?;
                     continue;
                 }
@@ -513,6 +519,8 @@ impl EngineCtx<'_> {
                     &pending_tool_calls,
                     &tool_outputs,
                     supports_vision,
+                    estimator.as_ref(),
+                    context_config.message_ceiling(),
                 );
 
                 // Checklist boundary: every step the agent just marked
@@ -533,7 +541,7 @@ impl EngineCtx<'_> {
                             summarizer.as_ref(),
                             &event_tx,
                             estimator.as_ref(),
-                            context_config.fold_input_budget(reserved_output),
+                            context_config.fold_budget(reserved_output),
                         )
                         .await;
                         token_cache.invalidate_messages();
