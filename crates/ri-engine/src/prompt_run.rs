@@ -872,3 +872,117 @@ pub fn orchestrator_reason(prompt: &str) -> &'static str {
         "multi_step_heuristic"
     }
 }
+
+#[cfg(test)]
+mod step_fold_tests {
+    use super::*;
+    use crate::api_types::{ChatMessage, FunctionCall, ToolCall};
+    use ri_sdk::context::ContextConfig;
+
+    fn prose(role: MessageRole, text: &str) -> ChatMessage {
+        ChatMessage {
+            role,
+            content: ContentField::text(text),
+            tool_calls: None,
+            tool_call_id: None,
+            reasoning_content: None,
+        }
+    }
+
+    fn call() -> ChatMessage {
+        let mut message = prose(MessageRole::Assistant, "reading the file");
+        message.tool_calls = Some(vec![ToolCall {
+            id: "c1".into(),
+            call_type: "function".into(),
+            function: FunctionCall {
+                name: "read".into(),
+                arguments: r#"{"path":"src/main.rs"}"#.into(),
+            },
+        }]);
+        message
+    }
+
+    fn result() -> ChatMessage {
+        let mut message = prose(MessageRole::Tool, "fn main() {}");
+        message.tool_call_id = Some("c1".into());
+        message
+    }
+
+    /// A finished step, one full round behind it.
+    fn transcript() -> Vec<ChatMessage> {
+        vec![
+            prose(MessageRole::System, "persona"),
+            prose(MessageRole::User, "go"),
+            call(),
+            result(),
+        ]
+    }
+
+    /// The gate this module exists for: a finished step under the fold point
+    /// changes nothing. It used to fold on every completed step, so this is the
+    /// regression that made compaction feel constant.
+    #[test]
+    fn a_finished_step_under_the_fold_point_folds_nothing() {
+        let config = ContextConfig::with_context_window(128_000);
+        let messages = transcript();
+        let state = CompactionState::default();
+        let point = config.step_fold_point();
+
+        assert_eq!(
+            step_fold(&messages, &state, point, &config),
+            StepFold::UnderFoldPoint,
+            "the fold point itself is still under it: the boundary is inclusive"
+        );
+        assert_eq!(
+            step_fold(&messages, &state, 0, &config),
+            StepFold::UnderFoldPoint
+        );
+    }
+
+    /// Past the fold point the trail folds — but only up to the round in flight,
+    /// which stays verbatim.
+    #[test]
+    fn a_finished_step_past_the_fold_point_folds_only_the_trail() {
+        let config = ContextConfig::with_context_window(128_000);
+        let messages = transcript();
+        let state = CompactionState::default();
+
+        let decision = step_fold(&messages, &state, config.step_fold_point() + 1, &config);
+        match decision {
+            StepFold::Fold(cut) => {
+                assert_eq!(cut, 2, "the cut lands on the assistant call in flight");
+                assert!(
+                    cut < messages.len(),
+                    "the live round must survive the fold, so the cut cannot be the end"
+                );
+            }
+            other => panic!("expected the trail to fold, got {other:?}"),
+        }
+    }
+
+    /// Nothing behind the live round: there is nothing worth spending a
+    /// summarisation request on, however large the round is.
+    #[test]
+    fn a_finished_step_with_nothing_behind_the_live_round_folds_nothing() {
+        let config = ContextConfig::with_context_window(128_000);
+        let messages = vec![prose(MessageRole::System, "persona"), call(), result()];
+        let estimate = config.step_fold_point() + 1;
+
+        let state = CompactionState::default();
+        assert_eq!(
+            step_fold(&messages, &state, estimate, &config),
+            StepFold::LiveRoundOnly
+        );
+
+        // A summary in slot 1 moves the floor out, not in: the cut is still
+        // behind it, so a fold would have nothing to fold.
+        let state = CompactionState {
+            summary: Some("what happened so far".into()),
+            ..CompactionState::default()
+        };
+        assert_eq!(
+            step_fold(&messages, &state, estimate, &config),
+            StepFold::LiveRoundOnly
+        );
+    }
+}
