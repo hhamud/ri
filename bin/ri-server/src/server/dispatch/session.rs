@@ -1,7 +1,6 @@
 //! Session dispatch handlers extracted for readability.
 //! Each function handles a ClientMessage variant related to session lifecycle, tree, and messages.
 
-use ri_session::SessionManager;
 use super::super::{db, session_engine::SessionEngineHandle, subscribe_to_session};
 use crate::server::helpers::{
     apply_profile_defaults, hydrate_active_model_from_provider, persist_active_model,
@@ -17,6 +16,7 @@ use ri_sdk::{
     registry::ToolRegistry,
     session::SessionEntry,
 };
+use ri_session::SessionManager;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},

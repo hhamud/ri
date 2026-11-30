@@ -409,10 +409,7 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     let cmd = |script: &str| {
         format!(
             "{}{}",
-            ri_server::extensions::bash::bash_env_prefix(
-                &session_id,
-                &cage::CageConfig::default()
-            ),
+            ri_server::extensions::bash::bash_env_prefix(&session_id, &cage::CageConfig::default()),
             script
         )
     };
@@ -980,7 +977,10 @@ async fn github_cli_login_and_pull_inside_cage() {
         "set -eu; if ( : >> \"$GH_CONFIG_DIR/hosts.yml\" ) 2>/dev/null; then echo 'unexpected write access to gh login'; exit 1; fi; gh api user --jq .login; gh api repos/{repo} --jq .full_name; test -f \"$XDG_STATE_HOME/gh/device-id\"; test ! -e .local; git init -q; git remote add origin git@github.com:{repo}.git; git fetch --depth=1 origin HEAD; git checkout -q -b test-head FETCH_HEAD"
     );
     let result = extension
-        .execute(command_args_timeout(cmd, 60), &tool_context(&session_id, &ws))
+        .execute(
+            command_args_timeout(cmd, 60),
+            &tool_context(&session_id, &ws),
+        )
         .await
         .unwrap();
     coordinator.deprovision(&session_id).await;

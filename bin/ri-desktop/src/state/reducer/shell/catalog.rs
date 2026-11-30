@@ -697,8 +697,11 @@ mod cage_settings_tests {
         assert!(!state.undo_pending);
         assert!(state.undo_conflict.is_none());
         assert!(state.session_states["s1"].undo_turns[0].undone);
-        assert!(state.toasts.iter().any(|t| {
-            t.tone == ToastTone::Success && t.message == "Reverted 1 file"
-        }));
+        assert!(
+            state
+                .toasts
+                .iter()
+                .any(|t| { t.tone == ToastTone::Success && t.message == "Reverted 1 file" })
+        );
     }
 }

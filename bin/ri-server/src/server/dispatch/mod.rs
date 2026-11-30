@@ -44,9 +44,7 @@ use super::types::{ActiveModelState, ActiveProfileState};
 use crate::cage::{normalize_policy_settings, validate_policy_rule_budget};
 use crate::server::db::config::ConfigRepository;
 use crate::server::types::ClientMessageContext;
-use ri_sdk::{
-    protocol::{ClientMessage, ErrorCode, ServerMessage},
-};
+use ri_sdk::protocol::{ClientMessage, ErrorCode, ServerMessage};
 use std::sync::Arc;
 
 /// Map the live cage config's network mode back to the wire posture. A backend
@@ -798,11 +796,8 @@ async fn handle_client_message_iner(
     }
 }
 
-async fn handle_undo_command<F, Fut>(
-    dispatch_ctx: &DispatchCtx<'_>,
-    session_id: &str,
-    op: F,
-) where
+async fn handle_undo_command<F, Fut>(dispatch_ctx: &DispatchCtx<'_>, session_id: &str, op: F)
+where
     F: FnOnce(Arc<crate::cage::UndoTracker>) -> Fut,
     Fut: std::future::Future<
         Output = anyhow::Result<(

@@ -1,6 +1,4 @@
-use super::{
-    compile_guarded_host_profile, compile_profile_with_localhost, compile_worker_profile,
-};
+use super::{compile_guarded_host_profile, compile_profile_with_localhost, compile_worker_profile};
 use crate::policy::schema::SessionPolicyDoc;
 use crate::protocol::Response;
 use anyhow::{Context, Result};

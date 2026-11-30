@@ -589,7 +589,9 @@ fn a_thinking_level_echo_never_opens_a_session() {
         Some("s-1"),
         false
     ));
-    assert!(authenticated_opens_session("fresh", true, None, None, false));
+    assert!(authenticated_opens_session(
+        "fresh", true, None, None, false
+    ));
 }
 
 #[test]

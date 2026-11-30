@@ -9,7 +9,6 @@
 //! Additional tabs that try to send while the engine is busy receive a
 //! WriteConflict error.
 
-use ri_session::SessionManager;
 use crate::server::db::{
     message::MessageRepository, provider::ProvidersRepository, session::SessionRepository,
 };
@@ -20,6 +19,7 @@ use ri_sdk::{
     registry::ToolRegistry,
     session::ChatMessageWrapper,
 };
+use ri_session::SessionManager;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -750,22 +750,23 @@ impl SessionEngine {
             .cage_coordinator
             .effective_session_access(self.session.get_session_id())
             .await;
-        let working_dir = match crate::server::dispatch::session::direct_tool_working_dir_for_access(
-            self.db.as_ref(),
-            Some(&self.session),
-            &access_policy,
-        )
-        .await
-        {
-            Ok(dir) => dir,
-            Err(error) => {
-                let _ = request.tx.send(ServerMessage::error(
-                    ErrorCode::InvalidRequest,
-                    error.to_string(),
-                ));
-                return;
-            }
-        };
+        let working_dir =
+            match crate::server::dispatch::session::direct_tool_working_dir_for_access(
+                self.db.as_ref(),
+                Some(&self.session),
+                &access_policy,
+            )
+            .await
+            {
+                Ok(dir) => dir,
+                Err(error) => {
+                    let _ = request.tx.send(ServerMessage::error(
+                        ErrorCode::InvalidRequest,
+                        error.to_string(),
+                    ));
+                    return;
+                }
+            };
         // Persist user message to session, attaching image content
         // blocks so uploaded images survive history replay.
         let user_content = request.content.clone();
@@ -1026,15 +1027,16 @@ impl SessionEngine {
             if let Err(e) = self.db.set_session_access_policy(&sid, &reverted).await {
                 log::warn!("failed to persist reverted access policy for {sid}: {e}");
             }
-            let effective_cwd = crate::server::dispatch::session::direct_tool_working_dir_for_access(
-                self.db.as_ref(),
-                Some(&self.session),
-                &reverted,
-            )
-            .await
-            .ok()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+            let effective_cwd =
+                crate::server::dispatch::session::direct_tool_working_dir_for_access(
+                    self.db.as_ref(),
+                    Some(&self.session),
+                    &reverted,
+                )
+                .await
+                .ok()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
             self.broadcast(ServerMessage::SessionAccessUpdated {
                 session_id: sid.clone(),
                 policy: reverted,
@@ -1313,7 +1315,10 @@ impl SessionEngine {
                 window,
             } => match provider.filter(|name| !name.trim().is_empty()) {
                 Some(provider) => {
-                    match db.record_model_context_window(&provider, &model, window).await {
+                    match db
+                        .record_model_context_window(&provider, &model, window)
+                        .await
+                    {
                         Ok(()) => log::info!(
                             "stored the {window}-token window {provider}/{model} enforces"
                         ),
@@ -1361,7 +1366,8 @@ impl SessionEngine {
         let _ = (active_model, active_profile);
         let has_subscribers = {
             let sub = subscriber_map.read().await;
-            sub.get(session_id).is_some_and(|senders| !senders.is_empty())
+            sub.get(session_id)
+                .is_some_and(|senders| !senders.is_empty())
         };
         if !has_subscribers {
             return;

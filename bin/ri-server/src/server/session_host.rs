@@ -9,7 +9,7 @@
 use ri_session::SessionManager;
 use std::sync::Arc;
 
-use ri_sdk::{config::ModelConfig};
+use ri_sdk::config::ModelConfig;
 
 use super::{
     session_engine::{EngineServices, SessionEngine, SessionEngineHandle},

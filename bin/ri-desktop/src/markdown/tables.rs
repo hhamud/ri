@@ -6,10 +6,7 @@ use super::*;
 
 /// Normalize flat cell storage to a rectangular `rows * cols` buffer.
 /// Uniform rows (the common case) return `cells` untouched with zero copies.
-pub(super) fn finalize_table_cells(
-    row_lens: &[usize],
-    cells: Vec<String>,
-) -> (usize, Vec<String>) {
+pub(super) fn finalize_table_cells(row_lens: &[usize], cells: Vec<String>) -> (usize, Vec<String>) {
     let cols = row_lens.iter().copied().max().unwrap_or(0);
     if cols == 0 {
         return (0, Vec::new());

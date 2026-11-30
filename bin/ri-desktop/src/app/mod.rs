@@ -204,8 +204,12 @@ pub struct RiApp {
     latest_pill_dismissed: bool,
     /// Multi-session LRU of parsed diffs keyed by `(session_id, message_id, raw_diff_len)`
     /// so hover/scroll/session-switch frames do not re-run `diffy`.
-    diff_cache:
-        std::collections::VecDeque<(String, String, usize, Rc<crate::views::diff::ParsedChangeset>)>,
+    diff_cache: std::collections::VecDeque<(
+        String,
+        String,
+        usize,
+        Rc<crate::views::diff::ParsedChangeset>,
+    )>,
     /// In-flight Tokio blocking parse key for a large diff so we never spawn duplicates.
     pending_diff_key: Option<(String, String, usize)>,
     /// Last `(session_id, messages_revision)` for which Tokio Markdown/diff
@@ -322,9 +326,8 @@ impl RiApp {
         });
         let token_input =
             cx.new(|cx| TextInput::new(cx, "Auth token", theme, "token-input").compact());
-        let serper_key_input = cx.new(|cx| {
-            TextInput::new(cx, "Serper API key", theme, "serper-key-input").compact()
-        });
+        let serper_key_input =
+            cx.new(|cx| TextInput::new(cx, "Serper API key", theme, "serper-key-input").compact());
         let agents_input = cx.new(|cx| TextInput::new(cx, "agents.md", theme, "agents-md"));
         let skill_name_input =
             cx.new(|cx| TextInput::new(cx, "skill-name", theme, "skill-name").compact());
@@ -375,8 +378,9 @@ impl RiApp {
             cx.new(|cx| TextInput::new(cx, "30", theme, "cage-idle-timeout").compact());
         let cage_rule_path_input =
             cx.new(|cx| TextInput::new(cx, "/srv/data", theme, "cage-rule-path").compact());
-        let access_rule_path_input =
-            cx.new(|cx| TextInput::new(cx, "~/Desktop or /opt/data", theme, "access-rule-path").compact());
+        let access_rule_path_input = cx.new(|cx| {
+            TextInput::new(cx, "~/Desktop or /opt/data", theme, "access-rule-path").compact()
+        });
         let provider_transport = transport.clone();
         let provider_panel = cx.new(|cx| {
             ProviderPanel::new(

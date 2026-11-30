@@ -236,11 +236,13 @@ fn attachment_chip(theme: Theme, name: &str, unavailable: bool) -> impl IntoElem
                 } else {
                     theme.brand
                 })
-                .child(icon_at(Icon::FileImage, ICON_SM).text_color(if unavailable {
-                    theme.destructive
-                } else {
-                    theme.brand
-                })),
+                .child(
+                    icon_at(Icon::FileImage, ICON_SM).text_color(if unavailable {
+                        theme.destructive
+                    } else {
+                        theme.brand
+                    }),
+                ),
         )
         .child(
             div()
@@ -447,8 +449,7 @@ pub(in crate::views::chat) fn diff_excerpt(
         let row_id = format!("excerpt-{path}-{}", rows.len());
         let code_el: AnyElement = match prose.clone() {
             Some(host) => {
-                let spans =
-                    crate::syntax::highlight_line_hsla(code, lang, &mut lex_state, palette);
+                let spans = crate::syntax::highlight_line_hsla(code, lang, &mut lex_state, palette);
                 if spans.is_empty() {
                     selectable_text(row_id, code.to_string(), host).into_any_element()
                 } else {

@@ -620,4 +620,3 @@ mod coalesce_tests {
         }
     }
 }
-

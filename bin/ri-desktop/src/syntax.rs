@@ -1606,7 +1606,10 @@ fn scan_c_like_line(
 
     // C/C++ preprocessor `#include`, `#define`, `#ifdef`, `#pragma`
     if i == 0 && matches!(lang, Language::C | Language::Cpp) {
-        let ws = bytes.iter().take_while(|&&b| b == b' ' || b == b'\t').count();
+        let ws = bytes
+            .iter()
+            .take_while(|&&b| b == b' ' || b == b'\t')
+            .count();
         if ws < len && bytes[ws] == b'#' {
             let mut end = ws + 1;
             while end < len && bytes[end] == b' ' {
@@ -1905,7 +1908,10 @@ fn scan_toml_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
     let bytes = line.as_bytes();
     let len = bytes.len();
     let line_base = out.len();
-    let ws = bytes.iter().take_while(|&&b| b == b' ' || b == b'\t').count();
+    let ws = bytes
+        .iter()
+        .take_while(|&&b| b == b' ' || b == b'\t')
+        .count();
     if ws >= len {
         return;
     }
@@ -2066,11 +2072,7 @@ fn scan_json_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
         }
         if b.is_ascii_digit() || (b == b'-' && i + 1 < len && bytes[i + 1].is_ascii_digit()) {
             let mut end = i + 1;
-            while end < len
-                && matches!(
-                    bytes[end],
-                    b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-'
-                )
+            while end < len && matches!(bytes[end], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
             {
                 end += 1;
             }
@@ -2368,7 +2370,9 @@ fn scan_css_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, To
         }
         if is_ident_start(b) || (b == b'-' && i + 1 < len && bytes[i + 1] == b'-') {
             let mut end = i + 1;
-            while end < len && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'-' | b'_')) {
+            while end < len
+                && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'-' | b'_'))
+            {
                 end += 1;
             }
             let mut look = end;
@@ -2584,7 +2588,13 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
     let trimmed_offset = bytes.iter().take_while(|&&b| b == b' ').count();
     if line[trimmed_offset..].starts_with("--> ") {
         let arrow_end = trimmed_offset + 3;
-        push_span(out, line_base, trimmed_offset, arrow_end, TokenKind::Function);
+        push_span(
+            out,
+            line_base,
+            trimmed_offset,
+            arrow_end,
+            TokenKind::Function,
+        );
         i = arrow_end + 1;
         if let Some((path_end, loc_end)) = match_file_location(line, i) {
             push_span(out, line_base, i, path_end, TokenKind::Property);
@@ -2593,7 +2603,13 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
         }
     } else if let Some((path_end, loc_end)) = match_file_location(line, trimmed_offset) {
         let path = &line[trimmed_offset..path_end];
-        push_span(out, line_base, trimmed_offset, path_end, TokenKind::Property);
+        push_span(
+            out,
+            line_base,
+            trimmed_offset,
+            path_end,
+            TokenKind::Property,
+        );
         push_span(out, line_base, path_end, loc_end, TokenKind::Number);
         // If this is a grep/rg match on a known source file (`src/foo.rs:42:pub fn ...`),
         // highlight the matched code in that file's programming language!
@@ -2696,10 +2712,9 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
                 "ms", "us", "ns", "KB", "MB", "GB", "KiB", "MiB", "GiB", "%", "s", "B",
             ] {
                 if let Some(rest) = suffix.strip_prefix(unit)
-                    && rest
-                        .as_bytes()
-                        .first()
-                        .is_none_or(|&c| !c.is_ascii_alphanumeric() && !matches!(c, b'_' | b'/' | b'-'))
+                    && rest.as_bytes().first().is_none_or(|&c| {
+                        !c.is_ascii_alphanumeric() && !matches!(c, b'_' | b'/' | b'-')
+                    })
                 {
                     end += unit.len();
                     break;
@@ -2950,10 +2965,22 @@ diff --git a/src/lib.rs b/src/lib.rs
     fn language_detection_maps_extensions_and_filenames() {
         assert_eq!(Language::from_path("src/main.rs"), Some(Language::Rust));
         assert_eq!(Language::from_path("Cargo.toml"), Some(Language::Toml));
-        assert_eq!(Language::from_path("web/App.tsx"), Some(Language::TypeScript));
-        assert_eq!(Language::from_path("scripts/run.py"), Some(Language::Python));
-        assert_eq!(Language::from_path("cmd/server/main.go"), Some(Language::Go));
-        assert_eq!(Language::from_path("migrations/001.sql"), Some(Language::Sql));
+        assert_eq!(
+            Language::from_path("web/App.tsx"),
+            Some(Language::TypeScript)
+        );
+        assert_eq!(
+            Language::from_path("scripts/run.py"),
+            Some(Language::Python)
+        );
+        assert_eq!(
+            Language::from_path("cmd/server/main.go"),
+            Some(Language::Go)
+        );
+        assert_eq!(
+            Language::from_path("migrations/001.sql"),
+            Some(Language::Sql)
+        );
         assert_eq!(Language::from_fence("rust"), Some(Language::Rust));
         assert_eq!(Language::from_fence("ts"), Some(Language::TypeScript));
     }

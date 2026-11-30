@@ -303,15 +303,14 @@ impl SessionRepository for Database {
         &self,
         session_id: &str,
     ) -> ri_sdk::protocol::SessionAccessPolicy {
-        let raw = sqlx::query_scalar::<_, String>(
-            "SELECT access_policy_json FROM sessions WHERE id = ?",
-        )
-        .bind(session_id)
-        .fetch_optional(&self.read_pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+        let raw =
+            sqlx::query_scalar::<_, String>("SELECT access_policy_json FROM sessions WHERE id = ?")
+                .bind(session_id)
+                .fetch_optional(&self.read_pool)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
         if raw.trim().is_empty() {
             return ri_sdk::protocol::SessionAccessPolicy::default();
         }

@@ -611,9 +611,7 @@ pub enum HostAccessScope {
     /// Automatically reverts to `Workspace` once the next assistant turn completes.
     SingleTurn,
     /// Automatically reverts to `Workspace` once `expires_at_unix` (UTC unix seconds) passes.
-    Timed {
-        expires_at_unix: i64,
-    },
+    Timed { expires_at_unix: i64 },
     /// Stays active until the user locks it or ends the session.
     #[default]
     Session,

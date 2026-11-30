@@ -37,13 +37,10 @@ pub fn empty_state(
         .px(px(12.))
         .py(px(22.))
         .child(
-            div()
-                .text_color(theme.muted_foreground)
-                .opacity(0.7)
-                .child(
-                    crate::components::icon_at(icon, crate::components::ICON_MD)
-                        .text_color(theme.muted_foreground),
-                ),
+            div().text_color(theme.muted_foreground).opacity(0.7).child(
+                crate::components::icon_at(icon, crate::components::ICON_MD)
+                    .text_color(theme.muted_foreground),
+            ),
         )
         .child(
             div()

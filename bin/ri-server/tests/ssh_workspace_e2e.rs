@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 
 use ri_sdk::client::{rpc::Config as RpcConfig, AppChannel};
 use ri_sdk::config::ServerConfig;
+use ri_sdk::protocol::workspace::{ServerDirectoryEntry, WorkspaceActionPayload, WorkspaceData};
 use ri_sdk::protocol::{ClientMessage, ServerMessage};
 use ri_server::server::db::config::ConfigRepository;
 use ri_server::server::db::Database;
-use ri_sdk::protocol::workspace::{ServerDirectoryEntry, WorkspaceActionPayload, WorkspaceData};
 
 const TOKEN: &str = "ssh-workspace-e2e";
 

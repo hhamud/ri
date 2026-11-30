@@ -232,23 +232,23 @@ impl RiApp {
             return;
         }
 
-        let (run_index, turn_index, turn_work, execution_plan) =
-            match self.state.current_session() {
-                Some(session) => {
-                    let messages = session.messages.as_slice();
-                    let runs = Rc::new(crate::views::chat::run_index(messages));
-                    let places = Rc::new(crate::views::chat::turn_places(messages));
-                    let work = Rc::new(crate::views::chat::turn_work_index(messages, &places));
-                    let plan = crate::views::chat::latest_plan(session).map(Rc::new);
-                    (runs, places, work, plan)
-                }
-                None => (
-                    Rc::new(crate::views::chat::RunIndex::default()),
-                    Rc::new(Vec::new()),
-                    Rc::new(crate::views::chat::TurnWorkIndex::default()),
-                    None,
-                ),
-            };
+        let (run_index, turn_index, turn_work, execution_plan) = match self.state.current_session()
+        {
+            Some(session) => {
+                let messages = session.messages.as_slice();
+                let runs = Rc::new(crate::views::chat::run_index(messages));
+                let places = Rc::new(crate::views::chat::turn_places(messages));
+                let work = Rc::new(crate::views::chat::turn_work_index(messages, &places));
+                let plan = crate::views::chat::latest_plan(session).map(Rc::new);
+                (runs, places, work, plan)
+            }
+            None => (
+                Rc::new(crate::views::chat::RunIndex::default()),
+                Rc::new(Vec::new()),
+                Rc::new(crate::views::chat::TurnWorkIndex::default()),
+                None,
+            ),
+        };
 
         self.run_index = Rc::clone(&run_index);
         self.turn_index = Rc::clone(&turn_index);

@@ -311,7 +311,18 @@ fn extract_xargs_command(args: &[String]) -> Option<(&str, &[String])> {
         // Short flags that consume the next argument when not attached (`-n 1` vs `-n1`).
         let takes_separate_arg = matches!(
             a,
-            "-n" | "-L" | "-l" | "-I" | "-J" | "-P" | "-s" | "-d" | "-E" | "-e" | "-a" | "-R" | "-S"
+            "-n" | "-L"
+                | "-l"
+                | "-I"
+                | "-J"
+                | "-P"
+                | "-s"
+                | "-d"
+                | "-E"
+                | "-e"
+                | "-a"
+                | "-R"
+                | "-S"
         );
         i += if takes_separate_arg { 2 } else { 1 };
     }
@@ -987,7 +998,8 @@ fn extract_command(tokens: &[Token]) -> Option<(String, Vec<String>, bool)> {
         if matches!(w, "env" | "nice" | "sudo" | "nohup") {
             idx += 1;
             // Skip wrapper flags like `env -u FOO` or `nice -n 10`.
-            while idx < words.len() && (words[idx].starts_with('-') || is_env_assignment(words[idx]))
+            while idx < words.len()
+                && (words[idx].starts_with('-') || is_env_assignment(words[idx]))
             {
                 idx += 1;
             }
@@ -1080,10 +1092,7 @@ mod tests {
         ] {
             let err = check_bash_command_strict(cmd)
                 .expect_err(&format!("expected command to be blocked: {cmd}"));
-            assert!(
-                err.message.starts_with("[ri-cage] bash command"),
-                "{err:?}"
-            );
+            assert!(err.message.starts_with("[ri-cage] bash command"), "{err:?}");
         }
     }
 
@@ -1151,8 +1160,9 @@ mod tests {
             "gh pr list --limit 5",
             "python3 -c 'print(1 + 1)'",
         ] {
-            check_bash_command_strict(cmd)
-                .unwrap_or_else(|e| panic!("expected command to be allowed: {cmd}\nblocked: {e:?}"));
+            check_bash_command_strict(cmd).unwrap_or_else(|e| {
+                panic!("expected command to be allowed: {cmd}\nblocked: {e:?}")
+            });
         }
     }
 }

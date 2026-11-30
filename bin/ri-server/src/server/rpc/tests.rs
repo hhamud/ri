@@ -1198,7 +1198,10 @@ async fn explicit_session_id_prompt_routes_even_when_attached_elsewhere_and_reje
         .await
         .expect("targeted prompt on Session B must complete");
 
-        assert!(chunks_a.is_empty(), "Session A must not receive B's prompt: {chunks_a:?}");
+        assert!(
+            chunks_a.is_empty(),
+            "Session A must not receive B's prompt: {chunks_a:?}"
+        );
         assert!(
             chunks_b.contains("answer:targeted-to-b"),
             "Session B must receive its targeted prompt: {chunks_b:?}"
@@ -1332,9 +1335,15 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
                                     ..
                                 }) if !known_set.contains(&session_id) => break session_id,
                                 Some(other) => {
-                                    record_event(other, &mut chunks_by_session, &mut not_found_count);
+                                    record_event(
+                                        other,
+                                        &mut chunks_by_session,
+                                        &mut not_found_count,
+                                    );
                                 }
-                                None => panic!("event stream closed before NewSession authenticated"),
+                                None => {
+                                    panic!("event stream closed before NewSession authenticated")
+                                }
                             }
                         }
                     })
@@ -1380,11 +1389,7 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
                 MultiSessionRpcOp::Interrupt(idx) => {
                     let target = sessions[idx % sessions.len()].clone();
                     interrupted_sessions.insert(target.clone());
-                    world
-                        .client
-                        .interrupt_app_session(target)
-                        .await
-                        .unwrap();
+                    world.client.interrupt_app_session(target).await.unwrap();
                 }
                 MultiSessionRpcOp::UnknownSessionPrompt => {
                     let content = format!("ghost-prompt-{step}");
@@ -1406,7 +1411,8 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
 
         // Wait until every non-interrupted session has received all of its expected
         // prompt answers and every unknown-session prompt produced SessionNotFound.
-        let all_satisfied = |chunks: &std::collections::HashMap<String, String>, not_found: usize| {
+        let all_satisfied = |chunks: &std::collections::HashMap<String, String>,
+                             not_found: usize| {
             if not_found < expected_not_found {
                 return false;
             }
@@ -1415,10 +1421,7 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
                     continue;
                 }
                 let got = chunks.get(sid).map(String::as_str).unwrap_or("");
-                if !prompts
-                    .iter()
-                    .all(|p| got.contains(&format!("answer:{p}")))
-                {
+                if !prompts.iter().all(|p| got.contains(&format!("answer:{p}"))) {
                     return false;
                 }
             }
@@ -1431,7 +1434,9 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
                     Some(msg) => {
                         record_event(msg, &mut chunks_by_session, &mut not_found_count);
                     }
-                    None => panic!("event stream ended before all non-interrupted prompts finished"),
+                    None => {
+                        panic!("event stream ended before all non-interrupted prompts finished")
+                    }
                 }
             }
         })
@@ -1439,8 +1444,7 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
         .expect("all non-interrupted multi-session prompts must complete");
 
         // Drain any remaining buffered events briefly so cross-session leaks would be caught.
-        while let Ok(Some(msg)) =
-            tokio::time::timeout(Duration::from_millis(20), app.recv()).await
+        while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(20), app.recv()).await
         {
             record_event(msg, &mut chunks_by_session, &mut not_found_count);
         }
@@ -1479,4 +1483,3 @@ proptest::proptest! {
         runtime.block_on(run_multi_session_rpc_sequence(ops));
     }
 }
-

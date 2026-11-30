@@ -179,10 +179,7 @@ mod thinking_tests {
 
         let openai = body_json("https://api.openai.com/v1", &request);
         assert!(!openai.contains("thinking"), "{openai}");
-        assert!(
-            openai.contains(r#""reasoning_effort":"low""#),
-            "{openai}"
-        );
+        assert!(openai.contains(r#""reasoning_effort":"low""#), "{openai}");
 
         // Only the exact host gets the toggle, not a lookalike suffix.
         let lookalike = body_json("https://api.deepseek.com.example/v1", &request);

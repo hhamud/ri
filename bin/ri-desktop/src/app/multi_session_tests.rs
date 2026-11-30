@@ -719,7 +719,10 @@ mod real_server_integration {
         assert_eq!(parts, "two parts");
 
         assert_eq!(extract_last_user_message(r#"{"messages":[]}"#), "");
-        assert_eq!(extract_last_user_message(r#"{"messages":[{"role":"user"}]}"#), "");
+        assert_eq!(
+            extract_last_user_message(r#"{"messages":[{"role":"user"}]}"#),
+            ""
+        );
         assert_eq!(extract_last_user_message("not json"), "");
     }
 
@@ -767,10 +770,7 @@ mod real_server_integration {
         .expect("a mock chunk always serializes")
     }
 
-    async fn serve_mock_sse_provider(
-        listener: TcpListener,
-        mut stop: oneshot::Receiver<()>,
-    ) {
+    async fn serve_mock_sse_provider(listener: TcpListener, mut stop: oneshot::Receiver<()>) {
         loop {
             tokio::select! {
                 _ = &mut stop => break,

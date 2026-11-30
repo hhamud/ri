@@ -62,34 +62,35 @@ pub(crate) async fn handle_get_balance(ctx: &DispatchCtx<'_>) {
                 .then(|| (provider.name.clone(), key.clone()))
         })
         .collect();
-    let per_provider = futures::future::join_all(targets.into_iter().map(|(name, key)| async move {
-        let mut found = Vec::new();
-        match http_client
-            .get("https://api.deepseek.com/user/balance")
-            .header("Authorization", format!("Bearer {}", key))
-            .send()
-            .await
-        {
-            Ok(resp) => {
-                if let Ok(json) = resp.json::<DeepSeekBalanceResponse>().await {
-                    if json.is_available {
-                        for info in &json.balance_infos {
-                            found.push(protocol::shared::ProviderBalance {
-                                provider: name.clone(),
-                                balance: info.total_balance.clone(),
-                                currency: info.currency.clone(),
-                            });
+    let per_provider =
+        futures::future::join_all(targets.into_iter().map(|(name, key)| async move {
+            let mut found = Vec::new();
+            match http_client
+                .get("https://api.deepseek.com/user/balance")
+                .header("Authorization", format!("Bearer {}", key))
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    if let Ok(json) = resp.json::<DeepSeekBalanceResponse>().await {
+                        if json.is_available {
+                            for info in &json.balance_infos {
+                                found.push(protocol::shared::ProviderBalance {
+                                    provider: name.clone(),
+                                    balance: info.total_balance.clone(),
+                                    currency: info.currency.clone(),
+                                });
+                            }
                         }
                     }
                 }
+                Err(e) => {
+                    log::warn!("Balance check failed for {}: {}", name, e);
+                }
             }
-            Err(e) => {
-                log::warn!("Balance check failed for {}: {}", name, e);
-            }
-        }
-        found
-    }))
-    .await;
+            found
+        }))
+        .await;
     balances.extend(per_provider.into_iter().flatten());
 
     let _ = ctx.tx.send(ServerMessage::BalanceData {

@@ -710,7 +710,9 @@ fn infer_untagged_fence_language(body: &str) -> Language {
     if trimmed.starts_with("#!/") || trimmed.starts_with("$ ") {
         return Language::Shell;
     }
-    if trimmed.starts_with("<!DOCTYPE") || trimmed.starts_with("<html") || trimmed.starts_with("<svg")
+    if trimmed.starts_with("<!DOCTYPE")
+        || trimmed.starts_with("<html")
+        || trimmed.starts_with("<svg")
     {
         return Language::Html;
     }
@@ -804,9 +806,9 @@ pub(in crate::views::chat) fn highlight_code(
         }
         raw.clear();
         scan_line(line, Language::Rust, &mut state, &mut raw);
-        for (range, color) in
-            fill_line_gaps(line.len(), &raw, palette.punctuation, |k| k.resolve(palette))
-        {
+        for (range, color) in fill_line_gaps(line.len(), &raw, palette.punctuation, |k| {
+            k.resolve(palette)
+        }) {
             out.push((line[range].to_string(), color));
         }
     }

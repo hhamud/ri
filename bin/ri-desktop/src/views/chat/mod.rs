@@ -10,9 +10,9 @@ use chrono::{DateTime, Local};
 #[cfg(test)]
 use gpui::Hsla;
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Entity, FontWeight, InteractiveElement,
-    IntoElement, ListState, ParentElement, Render, Role, ScrollHandle, StatefulInteractiveElement,
-    Styled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    AnyElement, App, ClickEvent, CursorStyle, Entity, FontWeight, InteractiveElement, IntoElement,
+    ListState, ParentElement, Render, Role, ScrollHandle, StatefulInteractiveElement, Styled,
+    Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 
 use crate::components::{
@@ -180,9 +180,9 @@ pub use execution::{
     has_execution_plan, latest_plan,
 };
 
-pub use bubble::message_bubble;
 #[cfg(test)]
 use bubble::line_color_spans;
+pub use bubble::message_bubble;
 use bubble::{READING_PX, drawn_text};
 pub use composer::{composer_chrome, context_bar, queued_arrow};
 pub(crate) use composer::{filtered_models, model_filter_shown, model_row_item_index};
@@ -278,8 +278,9 @@ pub struct RowRenderInput<'a> {
     pub work_head: Option<WorkHeadMeta>,
 }
 
-type RowRenderer =
-    Rc<dyn Fn(usize, &mut App, &mut dyn FnMut(RowRenderInput<'_>) -> AnyElement) -> Option<AnyElement>>;
+type RowRenderer = Rc<
+    dyn Fn(usize, &mut App, &mut dyn FnMut(RowRenderInput<'_>) -> AnyElement) -> Option<AnyElement>,
+>;
 
 /// Single entity-backed row accessor for [`message_list`]: reads the app entity
 /// once per visible row and borrows `&Message` without deep-cloning it.
@@ -365,8 +366,8 @@ pub fn message_list(
                     } else {
                         None
                     };
-                    let paint_thinking =
-                        input.place.number > 0 && show_thinking_body(input.work_open, thinking.is_some());
+                    let paint_thinking = input.place.number > 0
+                        && show_thinking_body(input.work_open, thinking.is_some());
                     let (work_preview, work_error, work_running, work_summary) =
                         match input.work_head {
                             Some(meta) => (meta.preview, meta.errored, meta.running, meta.summary),
@@ -399,8 +400,7 @@ pub fn message_list(
                     )
                     .into_any_element()
                 };
-                (accessors.with_row)(ix, cx, &mut build)
-                    .unwrap_or_else(|| div().into_any_element())
+                (accessors.with_row)(ix, cx, &mut build).unwrap_or_else(|| div().into_any_element())
             })
             // `.flex_1().min_h_0()` is load-bearing: a list with no viewport
             // height renders nothing at all, which is indistinguishable from

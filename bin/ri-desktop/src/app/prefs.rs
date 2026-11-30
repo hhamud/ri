@@ -600,10 +600,8 @@ impl RiApp {
                 }
             }
         };
-        self.transport.send(ClientMessage::SetSessionAccess {
-            session_id,
-            policy,
-        });
+        self.transport
+            .send(ClientMessage::SetSessionAccess { session_id, policy });
         self.dispatch(ChatAction::CloseMenus, cx);
         self.dispatch(
             ChatAction::PushToast {
@@ -621,7 +619,12 @@ impl RiApp {
 
     /// Add the path typed in the Custom Access popover's input to `access_draft.extra_fs_rules`.
     pub(super) fn add_access_draft_rule(&mut self, cx: &mut Context<Self>) {
-        let raw = self.access_rule_path_input.read(cx).text().trim().to_string();
+        let raw = self
+            .access_rule_path_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
         if raw.is_empty() {
             return;
         }
@@ -651,7 +654,9 @@ impl RiApp {
         if !policy.extra_fs_rules.iter().any(|r| r.path == expanded) {
             policy
                 .extra_fs_rules
-                .push(ri_sdk::protocol::CageFsRule::new(expanded, true, true, false));
+                .push(ri_sdk::protocol::CageFsRule::new(
+                    expanded, true, true, false,
+                ));
         }
         self.access_rule_path_input
             .update(cx, |input, cx| input.clear(cx));

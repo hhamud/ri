@@ -21,7 +21,8 @@ pub struct WorkerPool {
 
 impl WorkerPool {
     pub fn invalidate(&self, session_id: &str) {
-        self.inner.invalidate_prefix_sync(&format!("{session_id}\0"));
+        self.inner
+            .invalidate_prefix_sync(&format!("{session_id}\0"));
     }
 
     pub fn mark_session_dirty(&self, session_id: &str) {

@@ -86,9 +86,7 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
                     }
                 })
                 .unwrap_or(state.active_workspace_id);
-            let undo_conflict = state
-                .undo_conflict
-                .filter(|c| c.session_id == session_id);
+            let undo_conflict = state.undo_conflict.filter(|c| c.session_id == session_id);
             AppState {
                 session_states,
                 active_session_id: Some(session_id),

@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use ri_sdk::client::{rpc::Config as RpcConfig, AppChannel};
 use ri_sdk::config::ServerConfig;
+use ri_sdk::protocol::workspace::{WorkspaceActionPayload, WorkspaceData, WorkspaceSession};
 use ri_sdk::protocol::{ClientMessage, ServerMessage};
 use ri_server::server::db::config::ConfigRepository;
 use ri_server::server::db::Database;
-use ri_sdk::protocol::workspace::{WorkspaceActionPayload, WorkspaceData, WorkspaceSession};
 
 const TOKEN: &str = "session-worktree-e2e";
 

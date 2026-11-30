@@ -431,7 +431,8 @@ pub(crate) async fn broadcast_to_session(
     let _ = (active_model, active_profile);
     let has_subscribers = {
         let sub = map.read().await;
-        sub.get(session_id).is_some_and(|senders| !senders.is_empty())
+        sub.get(session_id)
+            .is_some_and(|senders| !senders.is_empty())
     };
     if !has_subscribers {
         return;

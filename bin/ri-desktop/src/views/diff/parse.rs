@@ -314,9 +314,7 @@ pub fn parse_unified_diff(diff: &str) -> ParsedChangeset {
             diffy::patch_set::FileOperation::Rename { to, .. } => {
                 (clean_path(to), DiffStatus::Renamed)
             }
-            diffy::patch_set::FileOperation::Copy { to, .. } => {
-                (clean_path(to), DiffStatus::Added)
-            }
+            diffy::patch_set::FileOperation::Copy { to, .. } => (clean_path(to), DiffStatus::Added),
             diffy::patch_set::FileOperation::Modify { original, modified } => {
                 let path = clean_path(modified);
                 let status = if clean_path(original) == path {

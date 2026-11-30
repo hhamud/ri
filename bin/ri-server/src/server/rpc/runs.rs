@@ -1,6 +1,5 @@
 //! Durable execution identity with supervised, session-scoped cancellation.
 
-use ri_session::SessionManager;
 use super::super::{
     db::session::SessionRepository,
     session_engine::{PromptRequest, SessionEngine},
@@ -8,9 +7,8 @@ use super::super::{
 };
 use super::{internal, timeout};
 use futures::FutureExt;
-use ri_sdk::{
-    protocol::{rpc::*, PromptMode, ServerMessage},
-};
+use ri_sdk::protocol::{rpc::*, PromptMode, ServerMessage};
+use ri_session::SessionManager;
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},

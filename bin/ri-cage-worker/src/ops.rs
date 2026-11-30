@@ -647,14 +647,11 @@ impl WorkerState {
 
         let all_stats = self.search_index.file_stats_snapshot();
         let total_indexed = all_stats.len();
-        let glob_matcher = compile_optional_glob(
-            params.glob.as_deref().filter(|s| !s.is_empty()),
-        )?;
+        let glob_matcher = compile_optional_glob(params.glob.as_deref().filter(|s| !s.is_empty()))?;
         let regex_compiled = match params.regex.as_deref().filter(|s| !s.is_empty()) {
-            Some(pat) => Some(
-                Regex::new(pat)
-                    .with_context(|| format!("invalid regex pattern `{pat}`"))?,
-            ),
+            Some(pat) => {
+                Some(Regex::new(pat).with_context(|| format!("invalid regex pattern `{pat}`"))?)
+            }
             None => None,
         };
         let trimmed_query = params
@@ -664,7 +661,7 @@ impl WorkerState {
             .filter(|q| !q.is_empty() && *q != "*" && *q != "**");
         let query_glob = if regex_compiled.is_none() && glob_matcher.is_none() {
             if let Some(q) = trimmed_query {
-                if q.contains('*') || q.contains('?') || q.contains('[' ) {
+                if q.contains('*') || q.contains('?') || q.contains('[') {
                     compile_optional_glob(Some(q))?
                 } else {
                     None
@@ -772,11 +769,7 @@ impl WorkerState {
                     let abs = self.workspace.join(scope_rel);
                     if abs.is_file() {
                         if let Ok(meta) = fs::metadata(&abs) {
-                            let lines = self
-                                .cache
-                                .get_or_load(&abs)
-                                .ok()
-                                .map(|c| c.line_count());
+                            let lines = self.cache.get_or_load(&abs).ok().map(|c| c.line_count());
                             matched.push(IndexedFileStat {
                                 rel_path: scope_rel.to_string(),
                                 lines,
@@ -1252,10 +1245,7 @@ impl WorkerState {
                         let first_ctx_line =
                             m.line_number.saturating_sub(m.context_before.len() as u64);
                         for (i, ctx) in m.context_before.iter().enumerate() {
-                            out.push_str(&format!(
-                                "{rel}-{}-{ctx}\n",
-                                first_ctx_line + i as u64
-                            ));
+                            out.push_str(&format!("{rel}-{}-{ctx}\n", first_ctx_line + i as u64));
                         }
                     }
 
@@ -1392,9 +1382,7 @@ fn fuzzy_path_score(rel_path: &str, query_lower: &str) -> Option<i32> {
         if prev_match == Some(pos.saturating_sub(1)) {
             score += 25;
         }
-        if pos == 0
-            || matches!(hay[pos - 1], b'/' | b'_' | b'-' | b'.')
-        {
+        if pos == 0 || matches!(hay[pos - 1], b'/' | b'_' | b'-' | b'.') {
             score += 20;
         }
         if pos >= basename_start {
@@ -1537,7 +1525,10 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp_path = parent.join(format!(".{file_name}.ri-tmp-{}-{nonce}", std::process::id()));
+    let tmp_path = parent.join(format!(
+        ".{file_name}.ri-tmp-{}-{nonce}",
+        std::process::id()
+    ));
 
     match fs::write(&tmp_path, bytes) {
         Ok(()) => {
@@ -1624,7 +1615,19 @@ fn looks_like_regex(pattern: &str) -> bool {
     pattern.bytes().any(|b| {
         matches!(
             b,
-            b'\\' | b'^' | b'$' | b'|' | b'[' | b']' | b'(' | b')' | b'*' | b'+' | b'?' | b'{' | b'}'
+            b'\\'
+                | b'^'
+                | b'$'
+                | b'|'
+                | b'['
+                | b']'
+                | b'('
+                | b')'
+                | b'*'
+                | b'+'
+                | b'?'
+                | b'{'
+                | b'}'
         )
     })
 }
@@ -1646,7 +1649,11 @@ mod tests {
             "pub fn compute_sum(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
         )
         .unwrap();
-        fs::write(dir.path().join("README.md"), "# Demo Project\nHello world\n").unwrap();
+        fs::write(
+            dir.path().join("README.md"),
+            "# Demo Project\nHello world\n",
+        )
+        .unwrap();
         let state = WorkerState::new(dir.path().to_path_buf(), false).unwrap();
         (dir, state)
     }
@@ -1744,7 +1751,11 @@ mod tests {
             },
         });
         assert!(e.ok, "{e:?}");
-        assert!(e.presentation.as_ref().and_then(|p| p.diff.as_ref()).is_some());
+        assert!(e
+            .presentation
+            .as_ref()
+            .and_then(|p| p.diff.as_ref())
+            .is_some());
         assert!(e.output.contains("2 replacements"));
     }
 
@@ -1809,7 +1820,10 @@ mod tests {
             },
         });
         assert!(gr.ok, "{gr:?}");
-        assert!(gr.output.contains("src/helper.rs:1:pub fn compute_sum"), "{gr:?}");
+        assert!(
+            gr.output.contains("src/helper.rs:1:pub fn compute_sum"),
+            "{gr:?}"
+        );
 
         // Multi-pattern grep
         let mg = state.handle(WorkerRequest {
@@ -1875,8 +1889,16 @@ mod tests {
         fs::create_dir_all(wt.join("target")).unwrap();
         fs::write(wt.join(".git"), "gitdir: ../../worktrees/session-abcd\n").unwrap();
         fs::write(wt.join(".gitignore"), "target/\n").unwrap();
-        fs::write(wt.join("justfile"), "deploy:\n    echo deploy\nsg:\n    echo sg\n").unwrap();
-        fs::write(wt.join("src/helper.rs"), "pub fn compute_sum(a: i32, b: i32) -> i32 { a + b }\n").unwrap();
+        fs::write(
+            wt.join("justfile"),
+            "deploy:\n    echo deploy\nsg:\n    echo sg\n",
+        )
+        .unwrap();
+        fs::write(
+            wt.join("src/helper.rs"),
+            "pub fn compute_sum(a: i32, b: i32) -> i32 { a + b }\n",
+        )
+        .unwrap();
         fs::write(wt.join("target/junk.rs"), "pub fn ignored_junk() {}\n").unwrap();
 
         let state = WorkerState::new(wt.clone(), false).unwrap();
@@ -2004,7 +2026,10 @@ mod tests {
                 max_results: Some(10),
             },
         });
-        assert!(f_new.ok && f_new.output.contains("src/fresh.rs"), "{f_new:?}");
+        assert!(
+            f_new.ok && f_new.output.contains("src/fresh.rs"),
+            "{f_new:?}"
+        );
 
         let g_new = state.handle(WorkerRequest {
             id: 8,
@@ -2037,7 +2062,11 @@ mod tests {
         fs::create_dir_all(root.join("crate_b/src")).unwrap();
         fs::create_dir_all(root.join("docs")).unwrap();
         fs::write(root.join("README.md"), "# Title\nline 2\nline 3\n").unwrap();
-        fs::write(root.join("crate_a/src/lib.rs"), "fn a1() {}\nfn a2() {}\nfn a3() {}\nfn a4() {}\n").unwrap();
+        fs::write(
+            root.join("crate_a/src/lib.rs"),
+            "fn a1() {}\nfn a2() {}\nfn a3() {}\nfn a4() {}\n",
+        )
+        .unwrap();
         fs::write(root.join("crate_a/src/sub/deep.rs"), "fn deep() {}\n").unwrap();
         fs::write(root.join("crate_b/src/lib.rs"), "fn b1() {}\nfn b2() {}\n").unwrap();
         fs::write(root.join("docs/guide.md"), "doc line 1\ndoc line 2\n").unwrap();
@@ -2081,7 +2110,10 @@ mod tests {
         });
         assert!(d1.ok, "{d1:?}");
         assert!(d1.output.contains("crate_a/src/sub/"), "{d1:?}");
-        assert!(d1.output.contains("crate_a/src/lib.rs  (4 lines,"), "{d1:?}");
+        assert!(
+            d1.output.contains("crate_a/src/lib.rs  (4 lines,"),
+            "{d1:?}"
+        );
         assert!(!d1.output.contains("deep.rs"), "{d1:?}");
 
         // 3. Batch `paths` lists multiple directories/files in one RPC (replaces `for d in ...; ls` & `wc -l`)
@@ -2092,7 +2124,11 @@ mod tests {
                 glob: None,
                 regex: None,
                 path: None,
-                paths: Some(vec!["crate_b/src".into(), "docs".into(), "README.md".into()]),
+                paths: Some(vec![
+                    "crate_b/src".into(),
+                    "docs".into(),
+                    "README.md".into(),
+                ]),
                 depth: Some(1),
                 mode: None,
                 include_stats: true,

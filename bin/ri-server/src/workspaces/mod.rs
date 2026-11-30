@@ -168,11 +168,7 @@ mod tests {
         let db = Database::open(&dir.path().join("test.db")).await.unwrap();
         let base = dir.path().join("workspaces");
         std::fs::create_dir_all(&base).unwrap();
-        let store = WorkspaceStore::with_read_pool(
-            db.pool().clone(),
-            db.read_pool().clone(),
-            base,
-        );
+        let store = WorkspaceStore::with_read_pool(db.pool().clone(), db.read_pool().clone(), base);
         store.ensure_seeded().await.unwrap();
         (store, dir)
     }

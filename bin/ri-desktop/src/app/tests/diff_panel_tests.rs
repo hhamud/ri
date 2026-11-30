@@ -11,7 +11,7 @@
 //! whole-app interaction tests.
 
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollSource, ScrollEvent, TestAppContext, TouchPhase,
+    Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
 };
 use ri_sdk::tool::ToolPresentation;

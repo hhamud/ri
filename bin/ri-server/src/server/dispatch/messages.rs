@@ -1,6 +1,5 @@
 //! Message dispatch handlers — edit, remove, and fetch entry content.
 
-use ri_session::SessionManager;
 use super::super::db::provider::ProvidersRepository;
 use super::super::types::{ActiveModelState, ActiveProfileState};
 use super::super::{broadcast_to_session, send_processing_status};
@@ -11,6 +10,7 @@ use ri_sdk::{
     protocol::{ErrorCode, ServerMessage},
     session::ChatMessageWrapper,
 };
+use ri_session::SessionManager;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 

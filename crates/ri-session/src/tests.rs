@@ -11,10 +11,7 @@ fn test_chat_message_wrapper() {
     assert_eq!(user_msg.content, Some("Hello".to_string()));
 
     let assistant_msg = ChatMessageWrapper::assistant("Hi there");
-    assert_eq!(
-        assistant_msg.role,
-        ri_sdk::message::MessageRole::Assistant
-    );
+    assert_eq!(assistant_msg.role, ri_sdk::message::MessageRole::Assistant);
     assert_eq!(assistant_msg.content, Some("Hi there".to_string()));
 
     let tool_msg = ChatMessageWrapper::tool("call_123", "Result");

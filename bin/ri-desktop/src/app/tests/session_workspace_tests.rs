@@ -667,4 +667,3 @@ fn p8_background_history_broadcast_does_not_yank_empty_workspace(cx: &mut TestAp
         "a finishing background session must not yank the user back out of another workspace"
     );
 }
-

@@ -300,11 +300,9 @@ pub(super) fn access_popover(
                         .text_color(apply_fg)
                         .opacity(if can_apply { 1. } else { 0.42 })
                         .when(can_apply, |el| {
-                            el.cursor_pointer()
-                                .hover(|s| s.opacity(0.9))
-                                .on_click(move |e, w, cx| {
-                                    on_apply(policy_to_apply.clone(), e, w, cx)
-                                })
+                            el.cursor_pointer().hover(|s| s.opacity(0.9)).on_click(
+                                move |e, w, cx| on_apply(policy_to_apply.clone(), e, w, cx),
+                            )
                         })
                         .child(apply_label)
                 }),
@@ -608,46 +606,47 @@ fn full_host_subpanel(
             );
     }
 
-    let scope_btn = |id: &'static str, label: &'static str, selected: bool, next_scope: HostAccessScope| {
-        let mut next = draft.clone();
-        next.scope = next_scope;
-        let cb = on_draft.clone();
-        div()
-            .id(id)
-            .flex_1()
-            .py(px(5.))
-            .rounded(px(5.))
-            .border_1()
-            .border_color(if selected {
-                theme.destructive.opacity(0.75)
-            } else {
-                theme.border
-            })
-            .bg(if selected {
-                theme.destructive.opacity(0.18)
-            } else {
-                theme.card.opacity(0.5)
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .font_family(FONT_SANS)
-            .font_weight(if selected {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::NORMAL
-            })
-            .text_size(px(11.))
-            .text_color(if selected {
-                theme.destructive
-            } else {
-                theme.muted_foreground
-            })
-            .cursor_pointer()
-            .hover(|s| s.bg(theme.destructive.opacity(0.14)))
-            .on_click(move |e, w, cx| cb(next.clone(), e, w, cx))
-            .child(label)
-    };
+    let scope_btn =
+        |id: &'static str, label: &'static str, selected: bool, next_scope: HostAccessScope| {
+            let mut next = draft.clone();
+            next.scope = next_scope;
+            let cb = on_draft.clone();
+            div()
+                .id(id)
+                .flex_1()
+                .py(px(5.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if selected {
+                    theme.destructive.opacity(0.75)
+                } else {
+                    theme.border
+                })
+                .bg(if selected {
+                    theme.destructive.opacity(0.18)
+                } else {
+                    theme.card.opacity(0.5)
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(FONT_SANS)
+                .font_weight(if selected {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_size(px(11.))
+                .text_color(if selected {
+                    theme.destructive
+                } else {
+                    theme.muted_foreground
+                })
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.destructive.opacity(0.14)))
+                .on_click(move |e, w, cx| cb(next.clone(), e, w, cx))
+                .child(label)
+        };
 
     let now_unix = chrono::Utc::now().timestamp();
     let mut toggled_guard = draft.clone();
