@@ -943,3 +943,88 @@ async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() 
     assert!(rx.try_recv().is_err());
     assert_eq!(messages.len(), 4);
 }
+
+/// When a provider counts far more tokens than the local estimator on a model
+/// with a large `reserved_output` (e.g. 64k max_tokens on a 1M window),
+/// scaling the recovered ceiling must keep `reserved_output` accounted for so
+/// `enforce_budget_cached` does not refuse an already-compacted transcript.
+#[tokio::test]
+async fn severe_estimator_undercount_with_large_reserved_output_recovers() {
+    let estimator = WordCountEstimator;
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "analyze this"),
+        call("c1", "bash", r#"{"command":"dump"}"#),
+        tool_result("c1", &"token ".repeat(80_000)),
+    ];
+    let mut state = CompactionState::default();
+    let mut config = ContextConfig::default();
+    let mut cache = TokenEstimateCache::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+
+    let learned = recover_from_overflow(
+        &mut messages,
+        &mut state,
+        &[],
+        &mut config,
+        65_536,
+        ri_sdk::api::ContextLengthRejection {
+            window: Some(1_048_576),
+            requested: Some(3_701_848),
+        },
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+        &mut cache,
+    )
+    .await
+    .expect("severe undercount with a 64k output reserve must still recover");
+
+    assert_eq!(learned, Some(1_048_576));
+    assert!(
+        config.context_window > 65_536 && config.context_window <= 1_048_576,
+        "recovered ceiling must leave room above reserved_output: {}",
+        config.context_window
+    );
+    assert!(
+        estimate_request(&estimator, &messages, &[], 65_536) <= config.context_window,
+        "recovered request must fit the scaled ceiling"
+    );
+}
+
+/// Multi-megabyte payloads with the real cl100k_base tokenizer must elide
+/// cleanly under the ceiling (and keep tool arguments valid JSON) via the
+/// bounded head+tail probe without scanning megabytes of middle text.
+#[test]
+fn multi_megabyte_payloads_elide_cleanly_with_tiktoken() {
+    let estimator = ri_sdk::context::TiktokenEstimator::new().expect("tiktoken");
+    let line = "2026-11-29T12:00:00Z WARN worker=42 path=/api/items status=500 err=timeout\n";
+    let mut big_log = String::with_capacity(2 * 1024 * 1024);
+    big_log.push_str("HEAD-ERR: failed\n");
+    while big_log.len() < 2 * 1024 * 1024 {
+        big_log.push_str(line);
+    }
+    big_log.push_str("\nTAIL-ERR: done\n");
+
+    let elided = elide_to_tokens(&estimator, &big_log, 16_000);
+    assert!(estimator.count_tokens(&elided) <= 16_000);
+    assert!(elided.starts_with("HEAD-ERR:"));
+    assert!(elided.ends_with("TAIL-ERR: done\n"));
+
+    let mut big_json = String::with_capacity(2 * 1024 * 1024);
+    big_json.push_str(r#"{"items":["#);
+    for i in 0..70_000 {
+        if i > 0 {
+            big_json.push(',');
+        }
+        big_json.push_str(&format!(r#"{{"id":{i},"v":"x\"\\y"}}"#));
+    }
+    big_json.push_str("]}");
+
+    let elided_args = ri_engine::text::elide_tool_arguments(&estimator, &big_json, 8_000);
+    assert!(estimator.count_tokens(&elided_args) <= 8_000);
+    assert!(
+        serde_json::from_str::<serde::de::IgnoredAny>(&elided_args).is_ok(),
+        "elided 2MB JSON arguments must stay valid JSON"
+    );
+}

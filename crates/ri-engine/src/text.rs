@@ -70,10 +70,65 @@ fn is_bare_elision_marker(text: &str) -> bool {
         && text.len() <= 256
 }
 
+enum ElisionProbe {
+    Fits,
+    Exceeds {
+        high_bytes: usize,
+        guess_bytes: usize,
+    },
+}
+
+/// Decide whether `text` exceeds `ceiling_tokens` and bracket the search range.
+///
+/// Running BPE across a 15 MB tool output takes seconds. When `text` is far
+/// larger than `ceiling_tokens` can plausibly hold, sample a bounded head+tail
+/// window first: if that sample alone already exceeds `ceiling_tokens`, we know
+/// `text` cannot fit and `keep_bytes <= sample_bytes`, so the middle megabytes
+/// are never tokenized at all. If the sample fits (e.g. a word-count estimator
+/// on spaceless input), fall back to measuring the full text.
+fn probe_text_elision(
+    estimator: &dyn TokenEstimator,
+    text: &str,
+    ceiling_tokens: usize,
+) -> ElisionProbe {
+    let sample_bytes = ceiling_tokens.saturating_mul(16).clamp(16_384, 512_000);
+    if text.len() > sample_bytes.saturating_mul(2) {
+        let head_end = floor_char_boundary(text, sample_bytes.saturating_mul(2) / 3);
+        let tail_start = ceil_char_boundary(
+            text,
+            text.len()
+                .saturating_sub(sample_bytes.saturating_sub(sample_bytes.saturating_mul(2) / 3)),
+        );
+        if tail_start > head_end {
+            let sample_tokens = estimator.count_tokens(&text[..head_end])
+                + estimator.count_tokens(&text[tail_start..]);
+            if sample_tokens > ceiling_tokens.saturating_add(8) {
+                let guess = ((sample_bytes as u128).saturating_mul(ceiling_tokens as u128)
+                    / (sample_tokens.max(1) as u128)) as usize;
+                return ElisionProbe::Exceeds {
+                    high_bytes: sample_bytes,
+                    guess_bytes: guess.min(sample_bytes),
+                };
+            }
+        }
+    }
+    let current = estimator.count_tokens(text);
+    if current <= ceiling_tokens {
+        ElisionProbe::Fits
+    } else {
+        let guess = ((text.len() as u128).saturating_mul(ceiling_tokens as u128)
+            / (current.max(1) as u128)) as usize;
+        ElisionProbe::Exceeds {
+            high_bytes: text.len(),
+            guess_bytes: guess.min(text.len()),
+        }
+    }
+}
+
 fn search_elision<F>(
     estimator: &dyn TokenEstimator,
-    text_len: usize,
-    current_tokens: usize,
+    high_bytes: usize,
+    guess_bytes: usize,
     ceiling_tokens: usize,
     mut candidate_for_keep: F,
 ) -> String
@@ -81,30 +136,26 @@ where
     F: FnMut(usize) -> String,
 {
     let mut best = candidate_for_keep(0);
-    if ceiling_tokens == 0 || text_len == 0 {
+    if ceiling_tokens == 0 || high_bytes == 0 {
         return best;
     }
-    // Start from the observed bytes/token ratio instead of probing text_len / 2,
-    // which otherwise tokenizes half of a multi-megabyte string synchronously.
-    let guess = ((text_len as u128).saturating_mul(ceiling_tokens as u128)
-        / (current_tokens.max(1) as u128)) as usize;
-    let guess = guess.min(text_len);
+    let guess = guess_bytes.min(high_bytes);
 
     let mut low = 0usize;
-    let mut high = text_len;
+    let mut high = high_bytes;
 
     if guess > 0 {
         let candidate = candidate_for_keep(guess);
         if estimator.count_tokens(&candidate) <= ceiling_tokens {
             best = candidate;
             low = guess + 1;
-            let mut probe = guess.saturating_mul(2).min(text_len);
-            while probe > low && probe < text_len {
+            let mut probe = guess.saturating_mul(2).min(high_bytes);
+            while probe > low && probe < high_bytes {
                 let candidate = candidate_for_keep(probe);
                 if estimator.count_tokens(&candidate) <= ceiling_tokens {
                     best = candidate;
                     low = probe + 1;
-                    probe = probe.saturating_mul(2).min(text_len);
+                    probe = probe.saturating_mul(2).min(high_bytes);
                 } else {
                     high = probe - 1;
                     break;
@@ -147,11 +198,32 @@ pub fn elide_to_tokens(
     text: &str,
     ceiling_tokens: usize,
 ) -> String {
-    let current = estimator.count_tokens(text);
-    if current <= ceiling_tokens || is_bare_elision_marker(text) {
+    if is_bare_elision_marker(text) {
         return text.to_string();
     }
-    search_elision(estimator, text.len(), current, ceiling_tokens, |keep| {
+    match probe_text_elision(estimator, text, ceiling_tokens) {
+        ElisionProbe::Fits => text.to_string(),
+        ElisionProbe::Exceeds {
+            high_bytes,
+            guess_bytes,
+        } => search_elision(estimator, high_bytes, guess_bytes, ceiling_tokens, |keep| {
+            elide_middle(text, keep)
+        }),
+    }
+}
+
+fn elide_to_tokens_known(
+    estimator: &dyn TokenEstimator,
+    text: &str,
+    known_tokens: usize,
+    ceiling_tokens: usize,
+) -> String {
+    if known_tokens <= ceiling_tokens || is_bare_elision_marker(text) {
+        return text.to_string();
+    }
+    let guess = ((text.len() as u128).saturating_mul(ceiling_tokens as u128)
+        / (known_tokens.max(1) as u128)) as usize;
+    search_elision(estimator, text.len(), guess, ceiling_tokens, |keep| {
         elide_middle(text, keep)
     })
 }
@@ -175,24 +247,51 @@ pub fn elide_tool_arguments(
     arguments: &str,
     ceiling_tokens: usize,
 ) -> String {
-    let current = estimator.count_tokens(arguments);
-    if current <= ceiling_tokens {
+    let (high_bytes, guess_bytes) = match probe_text_elision(estimator, arguments, ceiling_tokens) {
+        ElisionProbe::Fits => return arguments.to_string(),
+        ElisionProbe::Exceeds {
+            high_bytes,
+            guess_bytes,
+        } => (high_bytes, guess_bytes),
+    };
+    elide_tool_arguments_with_bounds(
+        estimator,
+        arguments,
+        high_bytes,
+        guess_bytes,
+        ceiling_tokens,
+    )
+}
+
+fn elide_tool_arguments_known(
+    estimator: &dyn TokenEstimator,
+    arguments: &str,
+    known_tokens: usize,
+    ceiling_tokens: usize,
+) -> String {
+    if known_tokens <= ceiling_tokens {
         return arguments.to_string();
     }
-    let result = search_elision(
-        estimator,
-        arguments.len(),
-        current,
-        ceiling_tokens,
-        |keep| {
-            serde_json::to_string(&ElidedToolArguments {
-                elided: true,
-                original_bytes: arguments.len(),
-                preview: elide_middle(arguments, keep),
-            })
-            .unwrap_or_else(|_| r#"{"elided":true}"#.to_string())
-        },
-    );
+    let guess = ((arguments.len() as u128).saturating_mul(ceiling_tokens as u128)
+        / (known_tokens.max(1) as u128)) as usize;
+    elide_tool_arguments_with_bounds(estimator, arguments, arguments.len(), guess, ceiling_tokens)
+}
+
+fn elide_tool_arguments_with_bounds(
+    estimator: &dyn TokenEstimator,
+    arguments: &str,
+    high_bytes: usize,
+    guess_bytes: usize,
+    ceiling_tokens: usize,
+) -> String {
+    let result = search_elision(estimator, high_bytes, guess_bytes, ceiling_tokens, |keep| {
+        serde_json::to_string(&ElidedToolArguments {
+            elided: true,
+            original_bytes: arguments.len(),
+            preview: elide_middle(arguments, keep),
+        })
+        .unwrap_or_else(|_| r#"{"elided":true}"#.to_string())
+    });
     if estimator.count_tokens(&result) <= ceiling_tokens {
         result
     } else {
@@ -250,6 +349,35 @@ pub fn reobtainable_tokens(
     total
 }
 
+/// Count the fixed (non-elidable) tokens and the number of re-obtainable parts
+/// in `message` without tokenizing any re-obtainable payload.
+fn fixed_tokens_and_part_count(
+    estimator: &dyn TokenEstimator,
+    message: &crate::api_types::ChatMessage,
+) -> (usize, usize) {
+    let mut fixed =
+        estimator.count_tokens(&message.role.to_string()) + ri_sdk::context::MESSAGE_OVERHEAD;
+    let mut parts = 0usize;
+    if message.role == MessageRole::Tool {
+        for block in message.content.blocks() {
+            match block {
+                ContentBlock::Text { .. } => parts += 1,
+                ContentBlock::ImageUrl { .. } => fixed += ri_sdk::context::IMAGE_TOKENS,
+            }
+        }
+    } else {
+        fixed += total_text_tokens(estimator, &message.content);
+    }
+    for call in message.tool_calls.iter().flatten() {
+        fixed += estimator.count_tokens(&call.function.name) + 10;
+        parts += 1;
+    }
+    if message.reasoning_content.is_some() {
+        parts += 1;
+    }
+    (fixed, parts)
+}
+
 /// Elide the re-obtainable parts of `message` so their combined cost fits
 /// inside `reobtainable_budget`.
 ///
@@ -263,7 +391,52 @@ pub fn elide_message_reobtainable(
     if message.role == MessageRole::System || message.role == MessageRole::Developer {
         return false;
     }
-    let mut part_costs = Vec::new();
+    let (_, part_count) = fixed_tokens_and_part_count(estimator, message);
+    if part_count == 0 {
+        return false;
+    }
+    // Single re-obtainable part (the common tool-result or single tool-call
+    // case): skip scanning the full payload and let `elide_to_tokens` /
+    // `elide_tool_arguments` use the bounded head+tail probe directly.
+    if part_count == 1 {
+        if message.role == MessageRole::Tool {
+            let mut blocks = Vec::with_capacity(message.content.blocks().len());
+            let mut changed = false;
+            for block in message.content.blocks() {
+                match block {
+                    ContentBlock::Text { text } => {
+                        let bounded = elide_to_tokens(estimator, text, reobtainable_budget);
+                        changed |= bounded != *text;
+                        blocks.push(ContentBlock::Text { text: bounded });
+                    }
+                    other => blocks.push(other.clone()),
+                }
+            }
+            if changed {
+                message.content = ContentField::from_blocks(blocks);
+            }
+            return changed;
+        }
+        if let Some(call) = message.tool_calls.iter_mut().flatten().next() {
+            let bounded =
+                elide_tool_arguments(estimator, &call.function.arguments, reobtainable_budget);
+            if bounded != call.function.arguments {
+                call.function.arguments = bounded;
+                return true;
+            }
+            return false;
+        }
+        if let Some(reasoning) = message.reasoning_content.as_deref() {
+            let bounded = elide_to_tokens(estimator, reasoning, reobtainable_budget);
+            if bounded != reasoning {
+                message.reasoning_content = Some(bounded);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    let mut part_costs = Vec::with_capacity(part_count);
     if message.role == MessageRole::Tool {
         for block in message.content.blocks() {
             if let ContentBlock::Text { text } = block {
@@ -278,10 +451,11 @@ pub fn elide_message_reobtainable(
         part_costs.push(estimator.count_tokens(reasoning));
     }
     let total_reobtainable: usize = part_costs.iter().sum();
-    if part_costs.is_empty() || total_reobtainable <= reobtainable_budget {
+    if total_reobtainable <= reobtainable_budget {
         return false;
     }
     let cap = water_fill_cap(&part_costs, reobtainable_budget);
+    let mut costs = part_costs.into_iter();
     let mut changed = false;
     if message.role == MessageRole::Tool {
         let mut blocks = Vec::with_capacity(message.content.blocks().len());
@@ -289,7 +463,8 @@ pub fn elide_message_reobtainable(
         for block in message.content.blocks() {
             match block {
                 ContentBlock::Text { text } => {
-                    let bounded = elide_to_tokens(estimator, text, cap);
+                    let known = costs.next().unwrap_or(0);
+                    let bounded = elide_to_tokens_known(estimator, text, known, cap);
                     content_changed |= bounded != *text;
                     blocks.push(ContentBlock::Text { text: bounded });
                 }
@@ -302,14 +477,16 @@ pub fn elide_message_reobtainable(
         }
     }
     for call in message.tool_calls.iter_mut().flatten() {
-        let bounded = elide_tool_arguments(estimator, &call.function.arguments, cap);
+        let known = costs.next().unwrap_or(0);
+        let bounded = elide_tool_arguments_known(estimator, &call.function.arguments, known, cap);
         if bounded != call.function.arguments {
             call.function.arguments = bounded;
             changed = true;
         }
     }
     if let Some(reasoning) = message.reasoning_content.as_deref() {
-        let bounded = elide_to_tokens(estimator, reasoning, cap);
+        let known = costs.next().unwrap_or(0);
+        let bounded = elide_to_tokens_known(estimator, reasoning, known, cap);
         if bounded != reasoning {
             message.reasoning_content = Some(bounded);
             changed = true;
@@ -341,15 +518,10 @@ pub fn elide_message(
     if message.role == MessageRole::System || message.role == MessageRole::Developer {
         return false;
     }
-    let total = estimate_message_tokens(estimator, message);
-    if total <= ceiling_tokens {
+    let (fixed, part_count) = fixed_tokens_and_part_count(estimator, message);
+    if part_count == 0 {
         return false;
     }
-    let reobtainable = reobtainable_tokens(estimator, message);
-    if reobtainable == 0 {
-        return false;
-    }
-    let fixed = total.saturating_sub(reobtainable);
     let budget = ceiling_tokens.saturating_sub(fixed);
     elide_message_reobtainable(estimator, message, budget)
 }

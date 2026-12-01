@@ -170,9 +170,6 @@ pub fn elide_oversized_messages(
 ) -> bool {
     let mut changed = false;
     for message in messages.iter_mut() {
-        if crate::text::estimate_message_tokens(estimator, message) <= ceiling_tokens {
-            continue;
-        }
         if crate::text::elide_message(estimator, message, ceiling_tokens) {
             log::warn!(
                 "elided an oversized {} message to fit a {ceiling_tokens}-token message ceiling",
@@ -352,6 +349,7 @@ pub async fn recover_from_overflow(
     cache: &mut crate::text::TokenEstimateCache,
 ) -> Result<Option<usize>> {
     let measured = cache.estimate_request(estimator, messages, tools, reserved_output);
+    let input_measured = measured.saturating_sub(reserved_output);
     let learned = rejection.window.filter(|window| *window > 0);
     if let Some(window) = learned {
         let ceiling = match rejection
@@ -359,7 +357,20 @@ pub async fn recover_from_overflow(
             .filter(|requested| *requested > measured && measured > 0)
         {
             Some(requested) => {
-                (window.saturating_mul(measured) / requested).max(MIN_RECOVERED_CEILING)
+                // Scale the *input* room (`window - reserved_output`) into this
+                // estimator's units and add `reserved_output` back so that
+                // `enforce_budget_cached` (`reserved_output + input <= ceiling`)
+                // compares like with like instead of dropping `ceiling` below
+                // `reserved_output` and refusing even an empty transcript.
+                let provider_input = window.saturating_sub(reserved_output);
+                let scaled_input = if input_measured > 0 {
+                    (((provider_input as u128).saturating_mul(input_measured as u128)
+                        / (requested as u128)) as usize)
+                        .max(MIN_RECOVERED_CEILING)
+                } else {
+                    MIN_RECOVERED_CEILING
+                };
+                reserved_output.saturating_add(scaled_input).min(window)
             }
             None => window,
         };
