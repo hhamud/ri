@@ -1,6 +1,5 @@
 //! Message dispatch handlers — edit, remove, and fetch entry content.
 
-use ri_session::SessionManager;
 use super::super::db::provider::ProvidersRepository;
 use super::super::types::{ActiveModelState, ActiveProfileState};
 use super::super::{broadcast_to_session, send_processing_status};
@@ -11,6 +10,7 @@ use ri_sdk::{
     protocol::{ErrorCode, ServerMessage},
     session::ChatMessageWrapper,
 };
+use ri_session::SessionManager;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 
@@ -391,14 +391,17 @@ pub(crate) async fn handle_edit_message(
                                     folded_messages,
                                     kept_messages,
                                     tokens_before,
+                                    tokens_after,
                                     reason,
                                 } => {
                                     persist_compaction(
                                         &event_session,
+                                        &event_tx_frontend,
                                         summary,
                                         folded_messages,
                                         kept_messages,
                                         tokens_before,
+                                        tokens_after,
                                         reason,
                                     )
                                     .await;
@@ -406,10 +409,15 @@ pub(crate) async fn handle_edit_message(
                                 EngineEvent::ContextOverflow {
                                     estimated_tokens,
                                     context_window,
+                                    heaviest,
                                 } => {
                                     let _ = event_tx_frontend.send(ServerMessage::error(
                                         ErrorCode::InvalidRequest,
-                                        context_overflow_message(estimated_tokens, context_window),
+                                        context_overflow_message(
+                                            estimated_tokens,
+                                            context_window,
+                                            &heaviest,
+                                        ),
                                     ));
                                 }
                                 EngineEvent::ContextWindowLearned {

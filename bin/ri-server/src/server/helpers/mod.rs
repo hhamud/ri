@@ -1,10 +1,10 @@
 //! Server helper functions — session history, providers, profiles.
 
-use ri_session::SessionManager;
 use ri_sdk::{
     api::ClientBuilder as ApiClientBuilder,
     protocol::{HistoryEntry, ServerMessage, ToolCallInfo},
 };
+use ri_session::SessionManager;
 use std::{path::Path, sync::Arc};
 use tokio::sync::mpsc;
 

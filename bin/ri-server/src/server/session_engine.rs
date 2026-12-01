@@ -9,7 +9,6 @@
 //! Additional tabs that try to send while the engine is busy receive a
 //! WriteConflict error.
 
-use ri_session::SessionManager;
 use crate::server::db::{
     message::MessageRepository, provider::ProvidersRepository, session::SessionRepository,
 };
@@ -20,6 +19,7 @@ use ri_sdk::{
     registry::ToolRegistry,
     session::ChatMessageWrapper,
 };
+use ri_session::SessionManager;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -750,22 +750,23 @@ impl SessionEngine {
             .cage_coordinator
             .effective_session_access(self.session.get_session_id())
             .await;
-        let working_dir = match crate::server::dispatch::session::direct_tool_working_dir_for_access(
-            self.db.as_ref(),
-            Some(&self.session),
-            &access_policy,
-        )
-        .await
-        {
-            Ok(dir) => dir,
-            Err(error) => {
-                let _ = request.tx.send(ServerMessage::error(
-                    ErrorCode::InvalidRequest,
-                    error.to_string(),
-                ));
-                return;
-            }
-        };
+        let working_dir =
+            match crate::server::dispatch::session::direct_tool_working_dir_for_access(
+                self.db.as_ref(),
+                Some(&self.session),
+                &access_policy,
+            )
+            .await
+            {
+                Ok(dir) => dir,
+                Err(error) => {
+                    let _ = request.tx.send(ServerMessage::error(
+                        ErrorCode::InvalidRequest,
+                        error.to_string(),
+                    ));
+                    return;
+                }
+            };
         // Persist user message to session, attaching image content
         // blocks so uploaded images survive history replay.
         let user_content = request.content.clone();
@@ -942,8 +943,13 @@ impl SessionEngine {
         // A provider that names its context window in a rejection stores it on
         // the model's catalog row, so later turns fold under the real limit.
         let event_db = self.db.clone();
+        let overflow_reported = Arc::new(AtomicBool::new(false));
+        let overflow_reported_event = overflow_reported.clone();
         let event_handle = tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
+                if matches!(event, EngineEvent::ContextOverflow { .. }) {
+                    overflow_reported_event.store(true, Ordering::Relaxed);
+                }
                 SessionEngine::dispatch_event(
                     event,
                     &event_tx_frontend,
@@ -1000,9 +1006,13 @@ impl SessionEngine {
             let err_msg = format!("{}", e);
             if !err_msg.contains("cancelled") {
                 log::error!("Error processing prompt: {}", err_msg);
-                let _ = request
-                    .tx
-                    .send(ServerMessage::error(ErrorCode::InternalError, err_msg));
+                // `EngineEvent::ContextOverflow` already sent an `InvalidRequest`
+                // with the full breakdown, so avoid a duplicate `InternalError`.
+                if !overflow_reported.load(Ordering::Relaxed) {
+                    let _ = request
+                        .tx
+                        .send(ServerMessage::error(ErrorCode::InternalError, err_msg));
+                }
             }
         }
 
@@ -1026,15 +1036,16 @@ impl SessionEngine {
             if let Err(e) = self.db.set_session_access_policy(&sid, &reverted).await {
                 log::warn!("failed to persist reverted access policy for {sid}: {e}");
             }
-            let effective_cwd = crate::server::dispatch::session::direct_tool_working_dir_for_access(
-                self.db.as_ref(),
-                Some(&self.session),
-                &reverted,
-            )
-            .await
-            .ok()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+            let effective_cwd =
+                crate::server::dispatch::session::direct_tool_working_dir_for_access(
+                    self.db.as_ref(),
+                    Some(&self.session),
+                    &reverted,
+                )
+                .await
+                .ok()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
             self.broadcast(ServerMessage::SessionAccessUpdated {
                 session_id: sid.clone(),
                 policy: reverted,
@@ -1283,14 +1294,17 @@ impl SessionEngine {
                 folded_messages,
                 kept_messages,
                 tokens_before,
+                tokens_after,
                 reason,
             } => {
                 persist_compaction(
                     session,
+                    tx,
                     summary,
                     folded_messages,
                     kept_messages,
                     tokens_before,
+                    tokens_after,
                     reason,
                 )
                 .await;
@@ -1298,10 +1312,11 @@ impl SessionEngine {
             EngineEvent::ContextOverflow {
                 estimated_tokens,
                 context_window,
+                heaviest,
             } => {
                 let _ = tx.send(ServerMessage::error(
                     ErrorCode::InvalidRequest,
-                    context_overflow_message(estimated_tokens, context_window),
+                    context_overflow_message(estimated_tokens, context_window, &heaviest),
                 ));
             }
             EngineEvent::ContextWindowLearned {
@@ -1310,7 +1325,10 @@ impl SessionEngine {
                 window,
             } => match provider.filter(|name| !name.trim().is_empty()) {
                 Some(provider) => {
-                    match db.record_model_context_window(&provider, &model, window).await {
+                    match db
+                        .record_model_context_window(&provider, &model, window)
+                        .await
+                    {
                         Ok(()) => log::info!(
                             "stored the {window}-token window {provider}/{model} enforces"
                         ),
@@ -1358,7 +1376,8 @@ impl SessionEngine {
         let _ = (active_model, active_profile);
         let has_subscribers = {
             let sub = subscriber_map.read().await;
-            sub.get(session_id).is_some_and(|senders| !senders.is_empty())
+            sub.get(session_id)
+                .is_some_and(|senders| !senders.is_empty())
         };
         if !has_subscribers {
             return;
@@ -1404,12 +1423,15 @@ impl SessionEngine {
 /// the prompt from the summary plus everything written after that entry. A
 /// failed write only degrades the *next* turn (it replays more history), so it
 /// is logged instead of aborting the running prompt.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn persist_compaction(
     session: &SessionManager,
+    tx: &mpsc::UnboundedSender<ServerMessage>,
     summary: String,
     folded_messages: usize,
     kept_messages: usize,
     tokens_before: u32,
+    tokens_after: u32,
     reason: String,
 ) {
     let branch = session.get_branch().await;
@@ -1426,10 +1448,23 @@ pub(crate) async fn persist_compaction(
         .append_compaction(summary, boundary, tokens_before)
         .await
     {
-        Ok(entry_id) => log::info!(
-            "compacted {} message(s) ({reason}) into entry {entry_id}; {tokens_before} tokens before",
-            folded_messages
-        ),
+        Ok(entry_id) => {
+            log::info!(
+                "compacted {} message(s) ({reason}) into entry {entry_id}; \
+                 {tokens_before} tokens before, {tokens_after} after",
+                folded_messages
+            );
+            // Tell the reader. Without this the transcript simply loses rows
+            // between two turns, with nothing on screen saying why.
+            let _ = tx.send(ServerMessage::ContextCompacted {
+                session_id: session.get_session_id().to_string(),
+                folded_messages,
+                kept_messages,
+                tokens_before,
+                tokens_after,
+                reason,
+            });
+        }
         Err(error) => log::warn!("failed to persist compaction: {error}"),
     }
 }
@@ -1444,12 +1479,22 @@ fn compaction_boundary(message_entries: &[String], kept: usize) -> Option<String
 }
 
 /// User-facing explanation for a request that cannot fit the model window.
-pub(crate) fn context_overflow_message(estimated_tokens: usize, context_window: usize) -> String {
+pub(crate) fn context_overflow_message(
+    estimated_tokens: usize,
+    context_window: usize,
+    heaviest: &str,
+) -> String {
+    let detail = if heaviest.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (heaviest messages: {heaviest})")
+    };
     format!(
         "This request needs about {estimated_tokens} tokens but the model window is \
-         {context_window}. Compaction already folded every finished step; what is left is \
-         a single oversized message. Start a new session (or branch) and point it at this \
-         one, or switch to a model with a larger context window."
+         {context_window}. Every finished step was folded, oversized tool output was \
+         elided and the summary was held under its ceiling, so what is left is content \
+         ri cannot shorten without changing the task{detail}. Switch to a larger-context \
+         model, or split the request into smaller turns."
     )
 }
 
@@ -1630,10 +1675,18 @@ mod tests {
 
     #[test]
     fn the_overflow_message_states_the_numbers_and_the_way_out() {
-        let message = context_overflow_message(120_000, 64_000);
+        let message = context_overflow_message(120_000, 64_000, "#1 user 118000 tokens");
         assert!(message.contains("120000"), "{message}");
         assert!(message.contains("64000"), "{message}");
-        assert!(message.contains("larger context window"), "{message}");
+        assert!(
+            message.contains("heaviest messages: #1 user 118000 tokens"),
+            "{message}"
+        );
+        assert!(message.contains("larger-context model"), "{message}");
+        assert!(
+            !message.contains("Start a new session"),
+            "branching or starting over replays the same entry: {message}"
+        );
         assert!(!message.contains("  "), "wrap artefacts leaked: {message}");
     }
 

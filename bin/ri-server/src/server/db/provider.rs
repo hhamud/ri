@@ -390,36 +390,33 @@ impl ProvidersRepository for Database {
             .into_iter()
             .map(|row| {
                 let category = parse_category(&row.category);
-                let (credential_kind, oauth_status) = match (
-                    row.expires_at,
-                    row.reauth_required,
-                    row.refresh_token,
-                ) {
-                    (Some(expires_at), Some(reauth_required), Some(refresh_token)) => (
-                        ProviderCredentialKind::OAuth,
-                        Some(if reauth_required != 0 {
-                            OAuthStatus::ReauthRequired
-                        } else if !refresh_token.trim().is_empty() {
-                            // The refresh token is the login. Access-token expiry
-                            // is renewed by resolve_provider_credential.
-                            OAuthStatus::Valid
-                        } else if expires_at <= now {
-                            OAuthStatus::Expired
-                        } else if expires_at <= now + OAUTH_REFRESH_SKEW_SECS {
-                            OAuthStatus::Expiring
-                        } else {
-                            OAuthStatus::Valid
-                        }),
-                    ),
-                    _ if row
-                        .api_key
-                        .as_deref()
-                        .is_some_and(|key| !key.trim().is_empty()) =>
-                    {
-                        (ProviderCredentialKind::ApiKey, None)
-                    }
-                    _ => (ProviderCredentialKind::None, None),
-                };
+                let (credential_kind, oauth_status) =
+                    match (row.expires_at, row.reauth_required, row.refresh_token) {
+                        (Some(expires_at), Some(reauth_required), Some(refresh_token)) => (
+                            ProviderCredentialKind::OAuth,
+                            Some(if reauth_required != 0 {
+                                OAuthStatus::ReauthRequired
+                            } else if !refresh_token.trim().is_empty() {
+                                // The refresh token is the login. Access-token expiry
+                                // is renewed by resolve_provider_credential.
+                                OAuthStatus::Valid
+                            } else if expires_at <= now {
+                                OAuthStatus::Expired
+                            } else if expires_at <= now + OAUTH_REFRESH_SKEW_SECS {
+                                OAuthStatus::Expiring
+                            } else {
+                                OAuthStatus::Valid
+                            }),
+                        ),
+                        _ if row
+                            .api_key
+                            .as_deref()
+                            .is_some_and(|key| !key.trim().is_empty()) =>
+                        {
+                            (ProviderCredentialKind::ApiKey, None)
+                        }
+                        _ => (ProviderCredentialKind::None, None),
+                    };
 
                 ProviderSummary {
                     name: row.name,

@@ -778,8 +778,7 @@ impl CacheAlignedSearchIndex {
         // Snapshot current stamps so we can stat-check & load outside the write lock.
         let existing_stamps: FxHashMap<String, StatStamp> = {
             let guard = self.inner.read();
-            let mut map =
-                FxHashMap::with_capacity_and_hasher(guard.live_count, Default::default());
+            let mut map = FxHashMap::with_capacity_and_hasher(guard.live_count, Default::default());
             for f in guard.files.iter().flatten() {
                 map.insert(f.rel_path.clone(), f.cached.stamp);
             }
@@ -904,11 +903,7 @@ impl CacheAlignedSearchIndex {
     }
 
     /// Execute a content search directly against the cache-aligned in-RAM index.
-    pub fn search(
-        &self,
-        q: &SearchQuery<'_>,
-        cache: &FileContentCache,
-    ) -> Result<SearchOutcome> {
+    pub fn search(&self, q: &SearchQuery<'_>, cache: &FileContentCache) -> Result<SearchOutcome> {
         if matches!(q.mode, GrepSearchMode::Fuzzy) && !self.dotgit_ancestor {
             return Ok(SearchOutcome::FallbackToFff);
         }
@@ -1004,10 +999,7 @@ impl CacheAlignedSearchIndex {
                     .build([raw])
                     .context("failed to build case-insensitive SIMD matcher")?;
                 let trigrams = extract_query_trigrams(raw.as_bytes());
-                (
-                    CompiledMatcher::Aho(ac),
-                    CandidatePlan::Intersect(trigrams),
-                )
+                (CompiledMatcher::Aho(ac), CandidatePlan::Intersect(trigrams))
             }
         };
 
@@ -1058,9 +1050,7 @@ impl CacheAlignedSearchIndex {
         if candidates.is_empty() {
             if let Some(scope_rel) = q.scope {
                 let already_indexed = self.inner.read().path_to_id.contains_key(scope_rel);
-                if !already_indexed
-                    && q.glob_matcher.is_none_or(|gm| gm.is_match(scope_rel))
-                {
+                if !already_indexed && q.glob_matcher.is_none_or(|gm| gm.is_match(scope_rel)) {
                     let abs = self.workspace.join(scope_rel);
                     if abs.is_file() {
                         if let Ok(cached) = cache.get_or_load(&abs) {
@@ -1431,7 +1421,19 @@ fn looks_like_regex(pattern: &str) -> bool {
     pattern.bytes().any(|b| {
         matches!(
             b,
-            b'\\' | b'^' | b'$' | b'|' | b'[' | b']' | b'(' | b')' | b'*' | b'+' | b'?' | b'{' | b'}'
+            b'\\'
+                | b'^'
+                | b'$'
+                | b'|'
+                | b'['
+                | b']'
+                | b'('
+                | b')'
+                | b'*'
+                | b'+'
+                | b'?'
+                | b'{'
+                | b'}'
         )
     })
 }
@@ -1607,7 +1609,10 @@ mod tests {
         );
         idx.upsert_file(
             "src/beta.rs",
-            make_cached("fn helper() {\n    let _ = CageCoordinator { id: 1 };\n}\n", 2),
+            make_cached(
+                "fn helper() {\n    let _ = CageCoordinator { id: 1 };\n}\n",
+                2,
+            ),
         );
 
         // Literal search returns untruncated >2 KiB line
@@ -1633,7 +1638,10 @@ mod tests {
         let SearchOutcome::Handled(out) = res else {
             panic!("expected Handled");
         };
-        assert!(out.contains(&"x".repeat(2048)), "line should not be truncated");
+        assert!(
+            out.contains(&"x".repeat(2048)),
+            "line should not be truncated"
+        );
 
         // definitions_only filters out usages in beta.rs and keeps struct def in alpha.rs
         let defs = idx
@@ -1800,6 +1808,9 @@ mod tests {
         let SearchOutcome::Handled(ig_out) = ig_res else {
             panic!("expected Handled");
         };
-        assert!(ig_out.contains("ignored.txt:1:sg_ignored_secret"), "ig_out={ig_out}");
+        assert!(
+            ig_out.contains("ignored.txt:1:sg_ignored_secret"),
+            "ig_out={ig_out}"
+        );
     }
 }

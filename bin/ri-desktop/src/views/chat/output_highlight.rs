@@ -6,9 +6,7 @@
 //! `target_file`, `filename`), then delegates lexing and UI-thread `Rc` LRU
 //! caching to [`crate::syntax`].
 
-use crate::syntax::{
-    CachedHighlight, Language, cached_highlight, resolve_hsla, resolve_styles,
-};
+use crate::syntax::{CachedHighlight, Language, cached_highlight, resolve_hsla, resolve_styles};
 
 use super::*;
 
@@ -40,7 +38,12 @@ pub(in crate::views::chat) fn extract_tool_file_path<'a>(
         return Some(path);
     }
     let args = tool_args?;
-    for key in ["\"file_path\"", "\"path\"", "\"target_file\"", "\"filename\""] {
+    for key in [
+        "\"file_path\"",
+        "\"path\"",
+        "\"target_file\"",
+        "\"filename\"",
+    ] {
         if let Some(pos) = args.find(key) {
             let rest = &args[pos + key.len()..];
             let rest = rest.trim_start();
@@ -249,7 +252,10 @@ mod tests {
     #[test]
     fn extracts_file_path_from_tool_args_when_presentation_is_absent() {
         assert_eq!(
-            extract_tool_file_path(None, Some(r#"{"path": "src/views/chat/rich.rs", "offset": 1}"#)),
+            extract_tool_file_path(
+                None,
+                Some(r#"{"path": "src/views/chat/rich.rs", "offset": 1}"#)
+            ),
             Some("src/views/chat/rich.rs")
         );
         assert_eq!(

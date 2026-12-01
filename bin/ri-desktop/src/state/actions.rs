@@ -503,6 +503,17 @@ pub enum ChatAction {
     Interrupted {
         session_id: String,
     },
+    /// The engine folded finished work into a summary by itself. A quiet divider
+    /// in the transcript states what the fold released, so the reader does not
+    /// mistake a compaction for a turn that lost messages.
+    ContextCompacted {
+        session_id: String,
+        folded_messages: usize,
+        kept_messages: usize,
+        tokens_before: u32,
+        tokens_after: u32,
+        reason: String,
+    },
     Error {
         session_id: String,
         message: String,
@@ -660,6 +671,7 @@ impl ChatAction {
             | ChatAction::EntryPersisted { session_id, .. }
             | ChatAction::InteractionComplete { session_id, .. }
             | ChatAction::Interrupted { session_id, .. }
+            | ChatAction::ContextCompacted { session_id, .. }
             | ChatAction::Error { session_id, .. }
             | ChatAction::SendMessage { session_id, .. }
             | ChatAction::SterQueued { session_id, .. }

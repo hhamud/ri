@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use ri_cage::macos::Runner;
-use ri_cage::protocol::Response;
 use ri_cage::policy::schema::{FsMode, FsRule, NetMode, SessionPolicyDoc};
+use ri_cage::protocol::Response;
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,

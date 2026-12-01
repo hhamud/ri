@@ -215,24 +215,41 @@ impl ExecutionContinuation {
     }
 }
 
+/// Append one tool-result message per call to the transcript the model sees.
+///
+/// Each result is bounded to `ceiling_tokens` ([`ContextConfig::message_ceiling`])
+/// on the way in. A tool result larger than a share of the window is not
+/// context, it is a payload: it cannot be compacted later (summarising it means
+/// sending it), so a single runaway command could dead-end the whole turn. What
+/// is bounded is only what the *model* reads — the full output still reaches the
+/// UI and the session record through `EngineEvent::ToolResult`, and the marker
+/// tells the model to re-read the file or re-run the command for the rest.
 pub fn push_tool_result_messages(
     messages: &mut Vec<crate::api_types::ChatMessage>,
     calls: &[PendingToolCall],
     outcomes: &[crate::execution::ToolExecOutcome],
     supports_vision: bool,
+    estimator: &dyn ri_sdk::context::TokenEstimator,
+    ceiling_tokens: usize,
 ) {
     for (call, outcome) in calls.iter().zip(outcomes) {
         messages.push(crate::api_types::ChatMessage {
             role: MessageRole::Tool,
-            content: ContentField::text(outcome.output.clone()),
+            content: ContentField::text(crate::text::elide_to_tokens(
+                estimator,
+                &outcome.output,
+                ceiling_tokens,
+            )),
             tool_calls: None,
             tool_call_id: Some(call.call_id.clone()),
             reasoning_content: None,
         });
         if supports_vision && !outcome.image_attachments.is_empty() {
             let mut blocks: Vec<ContentBlock> = vec![ContentBlock::text(format!(
-                "Images produced by tool `{}` (call {}):",
-                call.tool_name, call.call_id
+                "{}{}` (call {}):",
+                crate::text::TOOL_IMAGES_PREFIX,
+                call.tool_name,
+                call.call_id
             ))];
             for img in &outcome.image_attachments {
                 match std::fs::read(&img.path) {

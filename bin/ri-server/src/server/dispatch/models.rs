@@ -1,7 +1,6 @@
 //! Model and profile dispatch handlers — model selection, thinking level,
 //! token/temperature settings, agent/profile switching, and model listing.
 
-use ri_session::SessionManager;
 use super::super::db::provider::ProvidersRepository;
 use super::super::helpers::*;
 use super::super::types::{ActiveModelState, ActiveProfileState};
@@ -10,6 +9,7 @@ use ri_sdk::{
     config::ProviderCategory,
     protocol::{ErrorCode, ServerMessage},
 };
+use ri_session::SessionManager;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------

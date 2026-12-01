@@ -675,4 +675,3 @@ pub fn sum_squares(values: &[i64]) -> i64 {\n\
         warm_elapsed.as_secs_f64() * 1e6 / warm_iters as f64,
     );
 }
-

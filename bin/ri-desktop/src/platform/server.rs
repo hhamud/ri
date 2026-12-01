@@ -164,8 +164,7 @@ impl LocalServer {
                         .with_context(|| format!("bind local server {address}"))?;
                     let mut config = ri_server::server::load_config(&db_path).await?;
                     config.bind_addr = listener.local_addr()?.to_string();
-                    let server =
-                        ri_server::Server::new_with_database(config, &db_path).await?;
+                    let server = ri_server::Server::new_with_database(config, &db_path).await?;
                     let (shutdown, stopped) = oneshot::channel();
                     let task = tokio::spawn(async move {
                         let result = server

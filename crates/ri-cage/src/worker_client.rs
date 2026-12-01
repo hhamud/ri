@@ -336,15 +336,11 @@ impl WorkerPool {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<SpawnedWorkerIo>>,
     {
-        let mut worker = self
-            .get_or_spawn(&key, &workspace, &mut spawn_fn)
-            .await?;
+        let mut worker = self.get_or_spawn(&key, &workspace, &mut spawn_fn).await?;
 
         if !worker.is_alive() {
             self.cache.invalidate(&key).await;
-            worker = self
-                .get_or_spawn(&key, &workspace, &mut spawn_fn)
-                .await?;
+            worker = self.get_or_spawn(&key, &workspace, &mut spawn_fn).await?;
         }
 
         let result = worker.call(op, timeout, cancel).await;

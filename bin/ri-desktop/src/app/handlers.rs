@@ -30,9 +30,7 @@ impl RiApp {
             on_new_host: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity
-                        .update(cx, |app, cx| app.new_host_session(cx))
-                        .ok();
+                    entity.update(cx, |app, cx| app.new_host_session(cx)).ok();
                 }
             }),
             on_close: Rc::new({

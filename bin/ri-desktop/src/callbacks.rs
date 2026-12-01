@@ -52,8 +52,7 @@ pub type SettingsSectionHandler = Rc<dyn Fn(SettingsSection, &ClickEvent, &mut W
 /// Carries row index and rule for an edit.
 pub type CageRuleHandler = Rc<dyn Fn(usize, CageFsRule, &ClickEvent, &mut Window, &mut App)>;
 /// Carries a draft or submitted per-session access policy.
-pub type SessionAccessHandler =
-    Rc<dyn Fn(SessionAccessPolicy, &ClickEvent, &mut Window, &mut App)>;
+pub type SessionAccessHandler = Rc<dyn Fn(SessionAccessPolicy, &ClickEvent, &mut Window, &mut App)>;
 /// Carries a queued item's id and its edited text.
 pub type EditHandler = Rc<dyn Fn(String, usize, String, &ClickEvent, &mut Window, &mut App)>;
 /// Carries dropped external paths.

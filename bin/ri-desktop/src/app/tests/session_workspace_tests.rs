@@ -43,7 +43,7 @@ struct Desktop {
     inject: async_channel::Sender<TransportEvent>,
 }
 
-fn boot<'a>(cx: &'a mut TestAppContext) -> (Desktop, &'a mut VisualTestContext) {
+fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     cx.update(bind_app_keys);
     let (transport, inject) = TransportHandle::scripted();
     let transport_for_app = transport.clone();
@@ -667,4 +667,3 @@ fn p8_background_history_broadcast_does_not_yank_empty_workspace(cx: &mut TestAp
         "a finishing background session must not yank the user back out of another workspace"
     );
 }
-

@@ -418,16 +418,12 @@ impl Database {
             .await?;
 
         // Performance indexes for workspace/session/provider lookups and legacy role check.
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id)",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_provider_models_id ON provider_models(id)",
-        )
-        .execute(&self.pool)
-        .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id)")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("CREATE INDEX IF NOT EXISTS idx_provider_models_id ON provider_models(id)")
+            .execute(&self.pool)
+            .await?;
         sqlx::query(
             "CREATE INDEX IF NOT EXISTS idx_subagent_runs_parent ON subagent_runs(parent_session_id)",
         )

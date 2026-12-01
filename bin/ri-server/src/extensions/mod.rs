@@ -40,11 +40,21 @@ pub fn default_extensions_with_cage(
     coordinator: std::sync::Arc<crate::cage::CageCoordinator>,
 ) -> Vec<BoxedExtension> {
     let extensions: Vec<BoxedExtension> = vec![
-        Box::new(fs_tools::ReadExtension::with_coordinator(coordinator.clone())),
-        Box::new(fs_tools::EditExtension::with_coordinator(coordinator.clone())),
-        Box::new(fs_tools::WriteExtension::with_coordinator(coordinator.clone())),
-        Box::new(fs_tools::FindExtension::with_coordinator(coordinator.clone())),
-        Box::new(fs_tools::GrepExtension::with_coordinator(coordinator.clone())),
+        Box::new(fs_tools::ReadExtension::with_coordinator(
+            coordinator.clone(),
+        )),
+        Box::new(fs_tools::EditExtension::with_coordinator(
+            coordinator.clone(),
+        )),
+        Box::new(fs_tools::WriteExtension::with_coordinator(
+            coordinator.clone(),
+        )),
+        Box::new(fs_tools::FindExtension::with_coordinator(
+            coordinator.clone(),
+        )),
+        Box::new(fs_tools::GrepExtension::with_coordinator(
+            coordinator.clone(),
+        )),
         Box::new(bash::BashExtension::with_coordinator(coordinator)),
         Box::new(execution_plan::ExecutionPlanExtension),
     ];

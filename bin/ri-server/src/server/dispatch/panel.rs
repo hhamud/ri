@@ -1,11 +1,8 @@
 //! Panel dispatch handlers — web panel state, actions, snapshots.
 
-use ri_session::SessionManager;
 use super::session::DispatchCtx;
-use ri_sdk::{
-    protocol::client::PanelImage,
-    session::PanelState,
-};
+use ri_sdk::{protocol::client::PanelImage, session::PanelState};
+use ri_session::SessionManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 

@@ -105,7 +105,7 @@ fn a_clean_page_has_no_dot_and_no_footer(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
 
-    assert!(mounted(cx, "settings-footer") == false);
+    assert!(!mounted(cx, "settings-footer"));
     assert!(!mounted(cx, "settings-dirty-General"));
     assert!(!mounted(cx, "settings-dirty-Development"));
     assert!(!mounted(cx, "settings-saved"));

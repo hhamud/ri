@@ -151,6 +151,28 @@ pub enum ServerMessage {
     #[serde(rename = "notice")]
     Notice { message: String },
 
+    /// The engine folded finished work into a summary by itself.
+    ///
+    /// Not an error and not a message: the transcript below this point is the
+    /// summary plus whatever stayed verbatim, so a reader who is not told
+    /// otherwise sees messages disappear with no explanation. The token pair is
+    /// what makes the notice worth reading — "folded 40 messages" is noise,
+    /// "148.2k → 6.1k" is the context the fold released.
+    #[serde(rename = "context_compacted")]
+    ContextCompacted {
+        session_id: String,
+        /// Messages the summary replaced.
+        folded_messages: usize,
+        /// Messages after the fold point that stayed verbatim.
+        kept_messages: usize,
+        /// What the request cost before the fold.
+        tokens_before: u32,
+        /// What it costs after — the part that answers "was that worth it?".
+        tokens_after: u32,
+        /// Why it folded: a completed checklist step, or window pressure.
+        reason: String,
+    },
+
     #[serde(rename = "history")]
     History {
         role: crate::message::MessageRole,

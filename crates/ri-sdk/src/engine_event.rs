@@ -85,9 +85,10 @@ pub enum EngineEvent {
         value: Option<String>,
         js: Option<String>,
     },
-    /// A finished checklist step was folded into a summary. The session
-    /// engine persists it as a `CompactionEntry`, so later turns rebuild the
-    /// prompt from the summary instead of the folded transcript.
+    /// A finished checklist step — or window pressure — folded part of the
+    /// transcript into a summary. The session engine persists it as a
+    /// `CompactionEntry`, so later turns rebuild the prompt from the summary
+    /// instead of the folded transcript.
     ContextCompacted {
         summary: String,
         folded_messages: usize,
@@ -95,6 +96,9 @@ pub enum EngineEvent {
         /// uses it to anchor the boundary on the right session entry.
         kept_messages: usize,
         tokens_before: u32,
+        /// What the request costs after the fold. The client shows what the
+        /// fold bought, which is only credible as a before/after pair.
+        tokens_after: u32,
         /// Why the fold happened: a completed step, or window pressure.
         reason: String,
     },
@@ -102,6 +106,9 @@ pub enum EngineEvent {
     ContextOverflow {
         estimated_tokens: usize,
         context_window: usize,
+        /// The heaviest messages still in the request, so the error names what
+        /// actually did not fit instead of blaming the session wholesale.
+        heaviest: String,
     },
     /// A provider refused a request as too long and named the window it
     /// enforces. The server stores it on the model's catalog row, so the next

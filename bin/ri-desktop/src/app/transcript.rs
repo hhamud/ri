@@ -232,23 +232,23 @@ impl RiApp {
             return;
         }
 
-        let (run_index, turn_index, turn_work, execution_plan) =
-            match self.state.current_session() {
-                Some(session) => {
-                    let messages = session.messages.as_slice();
-                    let runs = Rc::new(crate::views::chat::run_index(messages));
-                    let places = Rc::new(crate::views::chat::turn_places(messages));
-                    let work = Rc::new(crate::views::chat::turn_work_index(messages, &places));
-                    let plan = crate::views::chat::latest_plan(session).map(Rc::new);
-                    (runs, places, work, plan)
-                }
-                None => (
-                    Rc::new(crate::views::chat::RunIndex::default()),
-                    Rc::new(Vec::new()),
-                    Rc::new(crate::views::chat::TurnWorkIndex::default()),
-                    None,
-                ),
-            };
+        let (run_index, turn_index, turn_work, execution_plan) = match self.state.current_session()
+        {
+            Some(session) => {
+                let messages = session.messages.as_slice();
+                let runs = Rc::new(crate::views::chat::run_index(messages));
+                let places = Rc::new(crate::views::chat::turn_places(messages));
+                let work = Rc::new(crate::views::chat::turn_work_index(messages, &places));
+                let plan = crate::views::chat::latest_plan(session).map(Rc::new);
+                (runs, places, work, plan)
+            }
+            None => (
+                Rc::new(crate::views::chat::RunIndex::default()),
+                Rc::new(Vec::new()),
+                Rc::new(crate::views::chat::TurnWorkIndex::default()),
+                None,
+            ),
+        };
 
         self.run_index = Rc::clone(&run_index);
         self.turn_index = Rc::clone(&turn_index);
@@ -286,16 +286,15 @@ impl RiApp {
         raw_len: usize,
         parsed: crate::views::diff::ParsedChangeset,
     ) -> Rc<crate::views::diff::ParsedChangeset> {
-        if let Some(pos) = self
+        let cached = self
             .diff_cache
             .iter()
             .position(|(s, m, l, _)| s == &sid && m == &msg_id && *l == raw_len)
-        {
-            if let Some(entry) = self.diff_cache.remove(pos) {
-                let rc = Rc::clone(&entry.3);
-                self.diff_cache.push_back(entry);
-                return rc;
-            }
+            .and_then(|pos| self.diff_cache.remove(pos));
+        if let Some(entry) = cached {
+            let rc = Rc::clone(&entry.3);
+            self.diff_cache.push_back(entry);
+            return rc;
         }
         if self.diff_cache.len() >= DIFF_CACHE_LRU_CAP {
             self.diff_cache.pop_front();

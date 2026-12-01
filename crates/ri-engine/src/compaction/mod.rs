@@ -1,11 +1,15 @@
 //! Context compaction: folding finished work into summaries under budget
 //! pressure.
+//!
 //! Checklist-driven context compaction.
 //!
-//! Every time a checklist item in the agent's `execution_plan` becomes
-//! `complete`, the slice of conversation that produced it is folded into a
-//! durable summary: the finished work is described once, the raw tool trail is
-//! released, and the next request continues from `[system, summary, live tail]`.
+//! When the agent's `execution_plan` reaches a checkpoint *and* the request is
+//! filling the window, the trail that produced the finished steps is folded into
+//! a durable summary: the finished work is described once, the raw tool trail is
+//! released, and the next request continues from
+//! `[system, summary, live round]`. A finished step alone does not fold — see
+//! [`ri_sdk::context::ContextConfig::step_fold_point`] — because folding a
+//! transcript that is nowhere near its window spends a request and buys nothing.
 //!
 //! This replaces the old `DropOld` strategy, which evicted the oldest messages
 //! regardless of what they contained and could still send a request the model
@@ -92,9 +96,9 @@ pub fn newly_completed(previous: Option<&ExecutionPlan>, next: &ExecutionPlan) -
 /// Render the slice being folded as a role-labelled transcript.
 ///
 /// Nothing is truncated here. The summarizer decides what matters, so it sees
-/// the whole record; when a slice is larger than the model window the fold is
-/// split into successive passes (see [`chunk`]) instead of having facts cut
-/// out of it.
+/// the whole record; a slice larger than one request can carry is folded in
+/// successive passes (see [`chunk`]) and elided per message only where a single
+/// message alone is bigger than a pass ([`bounded_transcript`]).
 pub fn transcript(folded: &[ChatMessage]) -> String {
     let mut out = String::new();
     for message in folded {
@@ -132,14 +136,85 @@ pub fn transcript(folded: &[ChatMessage]) -> String {
     out
 }
 
+/// Render a pass for the summariser, bounded by `budget_tokens`.
+///
+/// [`transcript`] deliberately keeps everything, because the summariser decides
+/// what matters. A *single* message can still be larger than a whole pass — a
+/// runaway command result is exactly what this incident was — and a pass that
+/// cannot fit is a request the provider refuses, which recovers nothing at all.
+/// Such a message is elided to its share of the pass (head and tail kept, the
+/// cut stated in band) and everything else is still sent verbatim.
+pub fn bounded_transcript(
+    messages: &[ChatMessage],
+    budget_tokens: usize,
+    estimator: &dyn ri_sdk::context::TokenEstimator,
+) -> String {
+    // A budget of zero is a subtraction that underflowed, never "no ceiling":
+    // it elides everything but the marker instead of handing over everything.
+    let budget_tokens = budget_tokens.max(1);
+    let rendered = transcript(messages);
+    if estimator.count_tokens(&rendered) <= budget_tokens {
+        return rendered;
+    }
+    // Give every message an equal share first, so one runaway result cannot
+    // crowd the others out of the pass.
+    let share = (budget_tokens / messages.len().max(1)).max(1);
+    let bounded: Vec<ChatMessage> = messages
+        .iter()
+        .map(|message| {
+            let mut message = message.clone();
+            crate::text::elide_message(estimator, &mut message, share);
+            message
+        })
+        .collect();
+    let rendered = transcript(&bounded);
+    if estimator.count_tokens(&rendered) <= budget_tokens {
+        return rendered;
+    }
+    // Still over: many mid-sized messages. Fall back to the rendered record
+    // itself, keeping its head (how the slice started) and its tail (its most
+    // recent state).
+    crate::text::elide_to_tokens(estimator, &rendered, budget_tokens)
+}
+
+/// Longest one digest entry may be before it is elided.
+///
+/// The digest is a fallback for a failed summary, so it must be *smaller* than
+/// what it replaces. Quoting each fact in full made it as large as the slice it
+/// folded — a fold that recovered nothing — and it also swallowed the oversized
+/// tool result that caused the overflow in the first place.
+const DIGEST_ENTRY_CHARS: usize = 240;
+
+fn digest_entry(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= DIGEST_ENTRY_CHARS {
+        return text.to_string();
+    }
+    let cut = text
+        .char_indices()
+        .nth(DIGEST_ENTRY_CHARS)
+        .map(|(index, _)| index)
+        .unwrap_or(text.len());
+    format!("{}…", &text[..cut])
+}
+
 /// Deterministic summary used when the model cannot produce one.
 ///
-/// Keeps the facts a continuing agent needs: the checklist, the commands and
-/// tool calls it ran, which of them failed, and its own last note.
-pub fn digest(plan: Option<&ExecutionPlan>, folded: &[ChatMessage]) -> String {
+/// Keeps the facts a continuing agent needs — the checklist, the previous
+/// summary, the commands and tool calls it ran, which of them failed, and its
+/// own last note — and keeps them *short*: every entry is an excerpt, so the
+/// digest is always smaller than the slice it replaces.
+///
+/// `previous` is carried forward so a failed summary merges with the one it
+/// continues instead of silently discarding every earlier step.
+pub fn digest(
+    plan: Option<&ExecutionPlan>,
+    previous: Option<&str>,
+    folded: &[ChatMessage],
+) -> String {
     let mut out = String::from("_Compacted without a model summary; deterministic digest._\n\n");
     if let Some(plan) = plan {
-        out.push_str(&format!("Goal: {}\n", plan.goal.trim()));
+        out.push_str(&format!("Goal: {}\n", digest_entry(&plan.goal)));
         out.push_str("Checklist:\n");
         for step in &plan.steps {
             let mark = if step.status == StepStatus::Complete {
@@ -150,10 +225,21 @@ pub fn digest(plan: Option<&ExecutionPlan>, folded: &[ChatMessage]) -> String {
             out.push_str(&format!("- [{mark}] {}\n", step.title.trim()));
         }
     }
+    if let Some(previous) = previous.filter(|text| !text.trim().is_empty()) {
+        out.push_str("\nSummary so far (older steps, still in force):\n");
+        out.push_str(previous.trim());
+        out.push('\n');
+    }
     let calls: Vec<String> = folded
         .iter()
         .flat_map(|m| m.tool_calls.iter().flatten())
-        .map(|call| format!("{}({})", call.function.name, call.function.arguments.trim()))
+        .map(|call| {
+            format!(
+                "{}({})",
+                call.function.name,
+                digest_entry(&call.function.arguments)
+            )
+        })
         .collect();
     if !calls.is_empty() {
         out.push_str("\nTool calls, in order:\n");
@@ -164,17 +250,17 @@ pub fn digest(plan: Option<&ExecutionPlan>, folded: &[ChatMessage]) -> String {
     let failures: Vec<String> = folded
         .iter()
         .filter(|m| m.role == ri_sdk::message::MessageRole::Tool)
-        .filter_map(|m| m.tool_call_id.as_deref().map(|id| (id, m)))
-        .filter(|(_, m)| {
+        .filter(|m| m.tool_call_id.is_some())
+        .filter(|m| {
             let text = message_text(m).to_ascii_lowercase();
             text.starts_with("error") || text.contains("failed")
         })
-        .map(|(_, m)| message_text(m))
+        .map(|m| digest_entry(&message_text(m)))
         .collect();
     if !failures.is_empty() {
         out.push_str("\nFailures reported:\n");
         for failure in &failures {
-            out.push_str(&format!("- {}\n", failure.trim()));
+            out.push_str(&format!("- {failure}\n"));
         }
     }
     if let Some(note) = folded
@@ -185,7 +271,7 @@ pub fn digest(plan: Option<&ExecutionPlan>, folded: &[ChatMessage]) -> String {
         .filter(|text| !text.trim().is_empty())
     {
         out.push_str("\nLast assistant note:\n");
-        out.push_str(&note);
+        out.push_str(&digest_entry(&note));
         out.push('\n');
     }
     out
@@ -198,16 +284,16 @@ pub fn digest(plan: Option<&ExecutionPlan>, folded: &[ChatMessage]) -> String {
 /// cutting content out of it, so this always returns at least one message and
 /// the fold always makes progress.
 ///
-/// `budget_tokens == 0` means the window is unknown: hand over the whole slice
-/// and let the provider decide.
+/// A single message bigger than the budget is returned alone: it is the only
+/// thing left, and dropping it would lose the very output being folded. The
+/// caller bounds *that* pass by eliding inside the message
+/// ([`bounded_transcript`]); `budget_tokens == 0` never means "no ceiling" —
+/// see [`ri_sdk::context::MIN_FOLD_PASS_TOKENS`].
 pub fn chunk<'a>(
     messages: &'a [ChatMessage],
     budget_tokens: usize,
     estimator: &dyn ri_sdk::context::TokenEstimator,
 ) -> &'a [ChatMessage] {
-    if budget_tokens == 0 {
-        return messages;
-    }
     let mut used = 0usize;
     for (index, message) in messages.iter().enumerate() {
         let cost = estimator.count_tokens(&transcript(std::slice::from_ref(message)));
@@ -356,15 +442,15 @@ async fn summarize_with_model(
     Ok(summary)
 }
 
-const SYSTEM_INSTRUCTION: &str = "You compact the transcript of one finished agent checklist step into a \
-summary the same agent will keep working from. Preserve: instructions and constraints that are still in \
-force, decisions and their reasons, files and paths touched with what changed, commands run with their \
-outcomes, errors and how they were resolved, and anything left open. Drop narration, abandoned dead ends \
-and repeated output. Write Markdown with the sections Goal, Decisions, Changes, Verification, Open \
-items. Length is your call: write as much as the step's substance needs and no more, and never so little \
-that a fact the next step depends on is gone. Nothing was truncated for you, so the transcript is the \
-whole record. When the transcript is a continuation of an earlier summary, merge the two instead of \
-restating the older work twice. Never invent facts. Output only the summary.";
+pub(super) const SYSTEM_INSTRUCTION: &str = "You compact one finished agent checklist step into the index the same agent \
+will keep working from, not a retelling of it. Keep: instructions and constraints still in force, decisions and \
+their reasons, files and paths touched with what changed, commands run with their outcomes, errors and how they \
+were resolved, and anything left open. Drop narration, abandoned dead ends and repeated output. Write Markdown \
+with the sections Goal, Decisions, Changes, Verification, Open items. It rides in every later request, so keep it \
+short: every fact the next step depends on must survive, and nothing else needs to. Oversized tool outputs may \
+carry an in-band elision marker noting that the full text remains in the session record; treat those markers as \
+elided excerpts rather than complete output. When it continues an earlier summary, merge the two instead of \
+restating the older work. Never invent facts. Output only the summary.";
 
 #[derive(Debug, Deserialize)]
 struct ChatCompletionResponse {
@@ -416,6 +502,7 @@ fn error_excerpt(text: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use ri_sdk::content::ContentField;
+    use ri_sdk::context::TokenEstimator;
     use ri_sdk::execution::ExecutionStatus;
     use ri_sdk::execution::ExecutionStep;
     use ri_sdk::message::MessageRole;
@@ -507,21 +594,52 @@ mod tests {
             assistant(MessageRole::User, "run the tests"),
             assistant(MessageRole::Tool, &long),
         ];
-        let rendered = transcript(&messages);
+        let rendered = bounded_transcript(&messages, 100_000, &ri_sdk::context::WordCountEstimator);
         assert!(rendered.contains("USER: run the tests"));
         assert!(
             rendered.contains(&long),
-            "nothing is cut: the model decides what matters"
+            "nothing is cut while the slice fits the pass"
         );
     }
 
     #[test]
-    fn chunk_keeps_a_slice_whole_when_the_window_is_unknown() {
+    fn a_pass_is_bounded_even_when_one_message_is_bigger_than_the_whole_pass() {
+        let giant = format!("error: build failed\n{}", "loud output ".repeat(20_000));
+        let messages = vec![
+            assistant(MessageRole::User, "run the build"),
+            assistant(MessageRole::Tool, &giant),
+        ];
+        let estimator = ri_sdk::context::WordCountEstimator;
+        let rendered = bounded_transcript(&messages, 1_000, &estimator);
+        assert!(
+            estimator.count_tokens(&rendered) <= 1_000,
+            "the pass must fit the budget, not reproduce the runaway result"
+        );
+        assert!(
+            rendered.starts_with("USER: run the build"),
+            "the rest of the slice is still sent"
+        );
+        assert!(
+            rendered.contains("error: build failed"),
+            "the head survives"
+        );
+        assert!(
+            rendered.contains("bytes elided"),
+            "the cut is stated in band: {rendered}"
+        );
+    }
+
+    #[test]
+    fn chunk_never_returns_an_empty_slice_even_at_a_zero_budget() {
         let messages: Vec<ChatMessage> = (0..8)
             .map(|index| assistant(MessageRole::User, &format!("message {index}")))
             .collect();
         let parts = chunk(&messages, 0, &ri_sdk::context::WordCountEstimator);
-        assert_eq!(parts.len(), messages.len(), "no budget, no splitting");
+        assert_eq!(
+            parts.len(),
+            1,
+            "a zero budget means no room, never \"send everything\""
+        );
     }
 
     #[test]
@@ -570,12 +688,23 @@ mod tests {
         }]);
         let mut failure = assistant(MessageRole::Tool, "error: 2 tests failed");
         failure.tool_call_id = Some("c1".into());
-        let digest = digest(Some(&published), &[call, failure]);
+        let digest = digest(Some(&published), None, &[call, failure]);
         assert!(digest.contains("[x] recon"));
         assert!(digest.contains("[ ] build"));
         assert!(digest.contains("bash({\"command\":\"cargo test\"})"));
         assert!(digest.contains("error: 2 tests failed"));
         assert!(digest.contains("running tests"));
+    }
+
+    #[test]
+    fn digest_carries_the_previous_summary_forward() {
+        let previous = "Summary so far: TASK-ALPHA was refactored";
+        let folded = vec![assistant(MessageRole::User, "next step")];
+        let digest = digest(None, Some(previous), &folded);
+        assert!(
+            digest.contains(previous),
+            "a fallback must merge with the summary it continues, not discard it"
+        );
     }
 
     #[test]
@@ -599,7 +728,7 @@ mod tests {
             failure.tool_call_id = Some(format!("c{index}"));
             folded.push(failure);
         }
-        let digest = digest(None, &folded);
+        let digest = digest(None, None, &folded);
         assert!(
             digest.contains("step-59"),
             "no call is dropped by a count cap"
@@ -607,6 +736,37 @@ mod tests {
         assert!(
             digest.contains("error: step-14 failed"),
             "every failure is listed"
+        );
+    }
+
+    #[test]
+    fn digest_is_smaller_than_the_slice_it_folds() {
+        let giant = assistant(
+            MessageRole::Tool,
+            &format!("error: build failed\n{}", "loud output ".repeat(20_000)),
+        );
+        let mut giant = giant;
+        giant.tool_call_id = Some("c1".into());
+        let mut call = assistant(MessageRole::Assistant, "running the build");
+        call.tool_calls = Some(vec![crate::api_types::ToolCall {
+            id: "c1".into(),
+            call_type: "function".into(),
+            function: crate::api_types::FunctionCall {
+                name: "bash".into(),
+                arguments: format!(r#"{{"command":"{}"}}"#, "make ".repeat(20_000)),
+            },
+        }]);
+        let folded = vec![call, giant];
+        let before = crate::text::message_tokens(&ri_sdk::context::WordCountEstimator, &folded);
+        let digest = digest(None, None, &folded);
+        let after = ri_sdk::context::WordCountEstimator.count_tokens(&digest);
+        assert!(
+            after * 20 < before,
+            "the fallback must recover tokens ({after} of {before}), otherwise folding is a no-op"
+        );
+        assert!(
+            digest.contains("error: build failed"),
+            "the failure survives"
         );
     }
 

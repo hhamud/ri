@@ -159,13 +159,14 @@ impl CachedFile {
         }
         let start_1 = offset.unwrap_or(1).max(1);
         if start_1 > total_lines {
-            return format!(
-                "(offset {start_1} is past end of file; file has {total_lines} lines)"
-            );
+            return format!("(offset {start_1} is past end of file; file has {total_lines} lines)");
         }
         let end_1 = match limit {
             Some(0) => return String::new(),
-            Some(lim) => start_1.saturating_add(lim).saturating_sub(1).min(total_lines),
+            Some(lim) => start_1
+                .saturating_add(lim)
+                .saturating_sub(1)
+                .min(total_lines),
             None => total_lines,
         };
 

@@ -180,11 +180,7 @@ fn append_host_audit_record(
     use std::io::Write;
     let _ = std::fs::create_dir_all(audit_dir);
     let path = audit_dir.join("host-access.jsonl");
-    let preview: String = command
-        .replace('\n', " ")
-        .chars()
-        .take(240)
-        .collect();
+    let preview: String = command.replace('\n', " ").chars().take(240).collect();
     #[derive(serde::Serialize)]
     struct HostAuditEntry<'a> {
         hook: &'static str,
@@ -279,7 +275,11 @@ impl CageCoordinator {
     /// Ensure session scratch directories and gh login token staging are ready,
     /// caching per-session initialization so repeated tool calls skip redundant
     /// filesystem/keychain work.
-    async fn ensure_session_scratch_ready(&self, session_id: &str, config: &CageConfig) -> Result<PathBuf> {
+    async fn ensure_session_scratch_ready(
+        &self,
+        session_id: &str,
+        config: &CageConfig,
+    ) -> Result<PathBuf> {
         let scratch = config.scratch_dir.join(session_id);
         if self.initialized_sessions.read().await.contains(session_id) && scratch.is_dir() {
             return Ok(scratch);
@@ -293,8 +293,9 @@ impl CageCoordinator {
             "config",
             "state",
         ] {
-            std::fs::create_dir_all(scratch.join(dir))
-                .with_context(|| format!("create session scratch dir {}", scratch.join(dir).display()))?;
+            std::fs::create_dir_all(scratch.join(dir)).with_context(|| {
+                format!("create session scratch dir {}", scratch.join(dir).display())
+            })?;
         }
         for dir in super::policy::uv_dir_paths(session_id, config) {
             std::fs::create_dir_all(&dir)
@@ -1482,8 +1483,8 @@ async fn run_unix_unrestricted_cancellable(
 
     let mut child = cmd.spawn().context("spawn unrestricted host command")?;
     let child_pid = child.id();
-    let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
 
     let read_capped = |mut reader: tokio::process::ChildStdout| async move {
         let mut buf = Vec::new();
@@ -1520,7 +1521,8 @@ async fn run_unix_unrestricted_cancellable(
     };
 
     let wait_all = async {
-        let (status, out, err) = tokio::join!(child.wait(), read_capped(stdout), read_err_capped(stderr));
+        let (status, out, err) =
+            tokio::join!(child.wait(), read_capped(stdout), read_err_capped(stderr));
         Ok::<_, anyhow::Error>((status?, out, err))
     };
 
@@ -2170,17 +2172,13 @@ mod session_access_tests {
         // 2. FullHost guarded runs outside workspace, blocks protected_paths, and writes JSONL audit.
         let cancel = tokio_util::sync::CancellationToken::new();
         let host_ok = cage
-            .run_host_unrestricted_cancellable(
-                "s-host",
-                &extra,
-                "cat hello.txt",
-                5,
-                true,
-                &cancel,
-            )
+            .run_host_unrestricted_cancellable("s-host", &extra, "cat hello.txt", 5, true, &cancel)
             .await
             .unwrap();
-        assert!(host_ok.is_success(), "host guarded read failed: {host_ok:?}");
+        assert!(
+            host_ok.is_success(),
+            "host guarded read failed: {host_ok:?}"
+        );
         assert_eq!(host_ok.output.trim(), "from-extra");
 
         let host_blocked = cage

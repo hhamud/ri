@@ -343,7 +343,7 @@ mod tests {
         );
         let joined = md_blocks("| a | b || --- | --- || 1 | 2 |\n");
         assert!(
-            matches!(&joined[0], MdBlock::Table { cols: 2, cells } if &cells[..2] == ["a", "b"]),
+            matches!(&joined[0], MdBlock::Table { cols: 2, cells } if cells[..2] == ["a", "b"]),
             "{joined:?}"
         );
     }
@@ -352,7 +352,7 @@ mod tests {
     fn an_unlabeled_fence_that_is_only_a_table_renders() {
         let blocks = md_blocks("```\n| a | b |\n| --- | --- |\n| 1 | 2 |\n```\n");
         assert!(
-            matches!(&blocks[0], MdBlock::Table { cols: 2, cells } if &cells[..2] == ["a", "b"]),
+            matches!(&blocks[0], MdBlock::Table { cols: 2, cells } if cells[..2] == ["a", "b"]),
             "{blocks:?}"
         );
         let indented = md_blocks("    | a | b |\n    | --- | --- |\n    | 1 | 2 |\n");

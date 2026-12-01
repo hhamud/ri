@@ -108,12 +108,12 @@ mod tests {
     #[test]
     fn ipv4_classification_table() {
         let publics: [u32; 6] = [
-            0x0808_0808,   // 8.8.8.8
-            0x0101_0101,   // 1.1.1.1
+            0x0808_0808, // 8.8.8.8
+            0x0101_0101, // 1.1.1.1
             0x0909_0909, // 9.9.9.9
-            0x4100_0000,   // 65.0.0.0
-            0x5DB8_D822,   // 93.184.216.34 (example.com)
-            0xC000_0200,   // 192.0.2.0 is documentation... excluded below
+            0x4100_0000, // 65.0.0.0
+            0x5DB8_D822, // 93.184.216.34 (example.com)
+            0xC000_0200, // 192.0.2.0 is documentation... excluded below
         ];
         // 192.0.2.0/24 is documentation space; drop it from this list.
         let publics: Vec<u32> = publics.into_iter().filter(|a| *a != 0xC000_0200).collect();

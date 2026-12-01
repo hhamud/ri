@@ -450,10 +450,7 @@ fn p5_list_refresh_filter_delete_and_catalog(cx: &mut TestAppContext) {
     let (panel, sent, cx) = setup(cx);
     for count in 0..=8 {
         let providers = (0..count)
-            .map(|i| {
-                let p = summary(&format!("row-{i}"), ProviderCategory::Llm);
-                p
-            })
+            .map(|i| summary(&format!("row-{i}"), ProviderCategory::Llm))
             .collect();
         cx.update(|_, cx| {
             panel.update(cx, |p, cx| {

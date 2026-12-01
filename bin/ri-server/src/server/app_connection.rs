@@ -6,10 +6,8 @@
 //! "prompt", "interrupt", "attach session" and every dispatched operation have
 //! exactly one implementation. Nothing here knows how the messages are carried.
 
+use ri_sdk::protocol::{ClientMessage, ErrorCode, ServerMessage};
 use ri_session::SessionManager;
-use ri_sdk::{
-    protocol::{ClientMessage, ErrorCode, ServerMessage},
-};
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::mpsc;
 

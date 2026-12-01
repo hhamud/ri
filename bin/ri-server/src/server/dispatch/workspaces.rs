@@ -12,11 +12,11 @@ use crate::server::helpers::{
 };
 use crate::workspaces::context::ContextError;
 use crate::workspaces::WorkspaceStore;
-use ri_sdk::protocol::{ErrorCode, ServerMessage};
-use ri_session::SessionManager;
 use ri_sdk::protocol::workspace::{
     ServerDirectoryEntry, TodoActionPayload, WorkspaceActionPayload,
 };
+use ri_sdk::protocol::{ErrorCode, ServerMessage};
+use ri_session::SessionManager;
 use std::path::PathBuf;
 use std::sync::Arc;
 

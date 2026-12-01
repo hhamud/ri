@@ -529,7 +529,10 @@ mod tests {
         std::fs::write(&secret_path, "TOP_SECRET_OUTSIDE_DATA").unwrap();
 
         // Write workspace fixtures including a large file (>64 KiB) and a long line (>2 KiB).
-        let long_line = format!("pub fn needle_long_line() -> &'static str {{ \"{}\" }}", "x".repeat(2048));
+        let long_line = format!(
+            "pub fn needle_long_line() -> &'static str {{ \"{}\" }}",
+            "x".repeat(2048)
+        );
         std::fs::write(
             workspace.join("src/engine.rs"),
             format!("// header\n{long_line}\npub fn secondary_marker() {{}}\n"),
@@ -581,8 +584,12 @@ mod tests {
             .await
             .unwrap();
         assert!(res.is_success(), "read big.txt failed: {res:?}");
-        assert!(res.output.contains("line-0001: payload-alpha-beta-gamma-delta"));
-        assert!(res.output.contains("line-2500: payload-alpha-beta-gamma-delta"));
+        assert!(res
+            .output
+            .contains("line-0001: payload-alpha-beta-gamma-delta"));
+        assert!(res
+            .output
+            .contains("line-2500: payload-alpha-beta-gamma-delta"));
         assert!(!res.output.contains("truncated"));
 
         // 2. Warm cached parallel reads execute concurrently over the same persistent worker.
@@ -592,21 +599,20 @@ mod tests {
                 ToolArguments::new(r#"{"path":"src/big.txt","offset":1000,"limit":5}"#),
                 &ctx
             ),
-            read_ext.execute(
-                ToolArguments::new(r#"{"path":"src/engine.rs"}"#),
-                &ctx
-            ),
+            read_ext.execute(ToolArguments::new(r#"{"path":"src/engine.rs"}"#), &ctx),
             find_ext.execute(ToolArguments::new(r#"{"query":"engine"}"#), &ctx),
-            grep_ext.execute(
-                ToolArguments::new(r#"{"query":"needle_long_line"}"#),
-                &ctx
-            ),
+            grep_ext.execute(ToolArguments::new(r#"{"query":"needle_long_line"}"#), &ctx),
         );
         let elapsed = t0.elapsed();
         let (r1, r2, r3, r4) = (r1.unwrap(), r2.unwrap(), r3.unwrap(), r4.unwrap());
-        assert!(r1.is_success() && r1.output.contains("line-1000:") && r1.output.contains("line-1004:"));
+        assert!(
+            r1.is_success() && r1.output.contains("line-1000:") && r1.output.contains("line-1004:")
+        );
         assert!(r2.is_success() && r2.output.contains(&long_line));
-        assert!(r3.is_success() && r3.output.contains("src/engine.rs"), "find: {r3:?}");
+        assert!(
+            r3.is_success() && r3.output.contains("src/engine.rs"),
+            "find: {r3:?}"
+        );
         assert!(
             r4.is_success() && r4.output.contains(&long_line),
             "grep must return full untruncated >2KiB line: len={}",
@@ -654,10 +660,7 @@ mod tests {
         );
 
         let stats = find_ext
-            .execute(
-                ToolArguments::new(r#"{"mode":"stats","depth":1}"#),
-                &ctx,
-            )
+            .execute(ToolArguments::new(r#"{"mode":"stats","depth":1}"#), &ctx)
             .await
             .unwrap();
         assert!(
@@ -670,9 +673,7 @@ mod tests {
 
         let multi_list = find_ext
             .execute(
-                ToolArguments::new(
-                    r#"{"paths":["src","."],"depth":1,"include_stats":true}"#,
-                ),
+                ToolArguments::new(r#"{"paths":["src","."],"depth":1,"include_stats":true}"#),
                 &ctx,
             )
             .await
@@ -732,19 +733,17 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
-        assert!(found, "fff-search index should pick up file created by bash");
+        assert!(
+            found,
+            "fff-search index should pick up file created by bash"
+        );
 
         // 6. Tracked turn with caged `bash rm -f src/engine.rs` + `edit` -> one-click Undo
         // restores deleted file from out-of-cage CoW backup and resyncs worker index.
         let orig_engine = std::fs::read_to_string(workspace.join("src/engine.rs")).unwrap();
         undo_tracker.begin_turn("e2e-worker-sess", &workspace, "Accidental delete");
         let rm_res = cage
-            .run_caged(
-                "e2e-worker-sess",
-                &workspace,
-                "rm -f src/engine.rs",
-                10,
-            )
+            .run_caged("e2e-worker-sess", &workspace, "rm -f src/engine.rs", 10)
             .await
             .unwrap();
         assert!(rm_res.is_success(), "rm failed: {rm_res:?}");
@@ -760,7 +759,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(undo_store.join("blobs").exists(), "undo store must survive caged rm -rf: {tamper:?}");
+        assert!(
+            undo_store.join("blobs").exists(),
+            "undo store must survive caged rm -rf: {tamper:?}"
+        );
 
         let (undo_res, ws_to_sync) = undo_tracker
             .undo_turn("e2e-worker-sess", None, false)
@@ -790,4 +792,3 @@ mod tests {
         cage.deprovision("e2e-worker-sess").await;
     }
 }
-

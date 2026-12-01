@@ -116,6 +116,40 @@ fn persisted_entry_routes_by_session_after_stream_ends() {
     ));
 }
 
+/// A fold the engine made on its own reaches the transcript as a system row in
+/// the session the frame named, carrying the numbers the notice gave.
+#[test]
+fn context_compacted_lands_as_a_divider_in_its_own_session() {
+    let wire = ServerMessage::ContextCompacted {
+        session_id: "session-a".into(),
+        folded_messages: 24,
+        kept_messages: 0,
+        tokens_before: 148_200,
+        tokens_after: 6_100,
+        reason: "context-window pressure".into(),
+    };
+    let (state, _, actions) = drive(AppState::default(), StreamingAccumulators::default(), wire);
+    assert!(matches!(
+        &actions[..],
+        [ChatAction::ContextCompacted {
+            session_id,
+            folded_messages: 24,
+            ..
+        }] if session_id == "session-a"
+    ));
+    let row = state
+        .session_states
+        .get("session-a")
+        .and_then(|session| session.messages.first())
+        .expect("the divider is in the transcript");
+    assert_eq!(row.role, crate::state::MessageRole::System);
+    assert_eq!(row.entry_type, Some(ri_sdk::message::EntryKind::Compaction));
+    assert_eq!(
+        row.content,
+        "Auto-compacted 24 messages · 148.2k → 6.1k tokens · context-window pressure"
+    );
+}
+
 #[test]
 fn directory_frames_apply_once_and_ignored_frames_apply_nothing() {
     let session = SessionSummaryData {

@@ -1,15 +1,13 @@
 //! Auth dispatch handlers — session authentication and attachment.
 
-use ri_session::SessionManager;
 use super::super::db::session::SessionRepository;
 use super::super::helpers::*;
 use super::super::session_engine::{self, SessionEngineHandle};
 use super::super::subscribe_to_session;
 use super::super::types::{ActiveModelState, ActiveProfileState};
 use super::session::DispatchCtx;
-use ri_sdk::{
-    protocol::{ErrorCode, ServerMessage},
-};
+use ri_sdk::protocol::{ErrorCode, ServerMessage};
+use ri_session::SessionManager;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, RwLock};

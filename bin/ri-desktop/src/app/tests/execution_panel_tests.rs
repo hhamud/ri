@@ -5,8 +5,8 @@
 //! panel is docked to the window's right edge, so its left edge is the handle.
 
 use gpui::{
-    AppContext, Entity, Modifiers, MouseButton, ScrollDelta, ScrollSource, ScrollEvent, TestAppContext,
-    TouchPhase, VisualTestContext, point, px, size,
+    AppContext, Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, ScrollSource,
+    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
 };
 use ri_sdk::execution::{ExecutionPlan, ExecutionStatus, ExecutionStep, StepStatus};
 use ri_sdk::protocol::ServerMessage;

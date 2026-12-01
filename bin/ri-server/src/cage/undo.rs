@@ -262,7 +262,12 @@ impl UndoTracker {
         self.active_turns.lock().remove(session_id);
     }
 
-    fn resolve_turn_for_session(&self, session_id: &str, workspace: &Path, fallback_label: &str) -> ActiveTurn {
+    fn resolve_turn_for_session(
+        &self,
+        session_id: &str,
+        workspace: &Path,
+        fallback_label: &str,
+    ) -> ActiveTurn {
         let mut active = self.active_turns.lock();
         if let Some(existing) = active.get(session_id) {
             if existing.workspace == workspace {
@@ -283,7 +288,10 @@ impl UndoTracker {
     fn blob_paths(&self, hash: &str) -> (PathBuf, PathBuf) {
         let prefix = hash.get(..2).unwrap_or("00");
         let dir = self.store_dir.join("blobs").join(prefix);
-        (dir.join(format!("{hash}.raw")), dir.join(format!("{hash}.zst")))
+        (
+            dir.join(format!("{hash}.raw")),
+            dir.join(format!("{hash}.zst")),
+        )
     }
 
     fn has_blob(&self, hash: &str) -> bool {
@@ -295,7 +303,12 @@ impl UndoTracker {
     /// zero-copy CoW reflink (`clonefile` / `FICLONE`) and falling back to
     /// `zstd` compression when reflinks are unsupported or cross-volume.
     /// Returns `true` if a CoW reflink was created or the blob already existed.
-    fn store_blob_from_file(&self, src: &Path, hash: &str, allow_zstd_fallback: bool) -> Result<bool> {
+    fn store_blob_from_file(
+        &self,
+        src: &Path,
+        hash: &str,
+        allow_zstd_fallback: bool,
+    ) -> Result<bool> {
         let (raw, zst) = self.blob_paths(hash);
         if raw.is_file() || zst.is_file() {
             return Ok(true);
@@ -434,7 +447,13 @@ impl UndoTracker {
         before: SingleFileBefore,
     ) -> Result<bool> {
         let meta = match fs::symlink_metadata(&before.abs_path) {
-            Ok(m) if !m.file_type().is_symlink() && m.is_file() && m.len() <= MAX_TRACKED_FILE_BYTES => m,
+            Ok(m)
+                if !m.file_type().is_symlink()
+                    && m.is_file()
+                    && m.len() <= MAX_TRACKED_FILE_BYTES =>
+            {
+                m
+            }
             _ => return Ok(false),
         };
         let after_bytes = fs::read(&before.abs_path)?;
@@ -446,18 +465,15 @@ impl UndoTracker {
         // Update incremental cache for this path so subsequent bash scans know it.
         {
             let mut caches = self.workspace_cache.lock();
-            caches
-                .entry(before.workspace.clone())
-                .or_default()
-                .insert(
-                    before.rel_path.clone(),
-                    CachedFileMeta {
-                        mtime_ns,
-                        len: after_bytes.len() as u64,
-                        mode: after_mode,
-                        hash: after_hash.clone(),
-                    },
-                );
+            caches.entry(before.workspace.clone()).or_default().insert(
+                before.rel_path.clone(),
+                CachedFileMeta {
+                    mtime_ns,
+                    len: after_bytes.len() as u64,
+                    mode: after_mode,
+                    hash: after_hash.clone(),
+                },
+            );
         }
 
         if before.existed
@@ -521,7 +537,10 @@ impl UndoTracker {
     /// Capture incremental pre-`bash` snapshot of `workspace`, CoW-reflinking
     /// any new or externally edited files into the out-of-cage store so even
     /// `rm -rf` inside `bash` is 100% recoverable.
-    pub fn snapshot_workspace_before_bash(&self, workspace: &Path) -> Option<BashWorkspaceSnapshot> {
+    pub fn snapshot_workspace_before_bash(
+        &self,
+        workspace: &Path,
+    ) -> Option<BashWorkspaceSnapshot> {
         let workspace = fs::canonicalize(workspace).ok()?;
         let prev_cache = self
             .workspace_cache
@@ -823,13 +842,16 @@ impl UndoTracker {
                     any_active = true;
                 }
                 distinct_files.insert(rel_path.clone());
-                by_step.entry(step_id).or_default().push(UndoFileChangeSummary {
-                    id: crow.get("id"),
-                    rel_path,
-                    kind,
-                    undone,
-                    bytes_delta: after_size - before_size,
-                });
+                by_step
+                    .entry(step_id)
+                    .or_default()
+                    .push(UndoFileChangeSummary {
+                        id: crow.get("id"),
+                        rel_path,
+                        kind,
+                        undone,
+                        bytes_delta: after_size - before_size,
+                    });
             }
 
             let mut steps = Vec::with_capacity(step_rows.len());
@@ -1112,18 +1134,16 @@ impl UndoTracker {
                         if let Some(ah) = &ch.after_hash {
                             let _ = self.store_blob_from_file(&dst, ah, true);
                         }
-                        fs::remove_file(&dst).with_context(|| {
-                            format!("remove created file {}", dst.display())
-                        })?;
+                        fs::remove_file(&dst)
+                            .with_context(|| format!("remove created file {}", dst.display()))?;
                         prune_empty_parents(&dst, &workspace);
                     }
                     None
                 }
                 UndoChangeKind::Deleted => {
-                    let bh = ch
-                        .before_hash
-                        .as_deref()
-                        .ok_or_else(|| anyhow!("missing before_hash for deleted {}", ch.rel_path))?;
+                    let bh = ch.before_hash.as_deref().ok_or_else(|| {
+                        anyhow!("missing before_hash for deleted {}", ch.rel_path)
+                    })?;
                     let bytes = self.read_blob(bh)?;
                     write_file_atomic(&dst, &bytes, ch.before_mode)?;
                     None
@@ -1365,7 +1385,10 @@ impl UndoTracker {
         if let Some(ah) = &ch.after_hash {
             return self.read_blob(ah);
         }
-        bail!("unable to redo {} (forward patch and backup blob unavailable)", ch.rel_path)
+        bail!(
+            "unable to redo {} (forward patch and backup blob unavailable)",
+            ch.rel_path
+        )
     }
 
     /// Garbage-collect oldest unreferenced blobs when the store exceeds
@@ -1687,14 +1710,14 @@ fn prune_empty_parents(file: &Path, workspace: &Path) {
 }
 
 fn compact_label(input: &str, max_chars: usize) -> String {
-    let single_line: String = input
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let single_line: String = input.split_whitespace().collect::<Vec<_>>().join(" ");
     if single_line.chars().count() <= max_chars {
         single_line
     } else {
-        let mut s: String = single_line.chars().take(max_chars.saturating_sub(1)).collect();
+        let mut s: String = single_line
+            .chars()
+            .take(max_chars.saturating_sub(1))
+            .collect();
         s.push('…');
         s
     }
@@ -1720,15 +1743,33 @@ mod tests {
         tracker.begin_turn("s1", root, "Add greeting module");
 
         // Step 1: Create new file
-        let before = tracker.snapshot_single_file_before(root, "src/hi.rs").unwrap();
+        let before = tracker
+            .snapshot_single_file_before(root, "src/hi.rs")
+            .unwrap();
         fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(root.join("src/hi.rs"), "pub fn hi() -> &'static str { \"v1\" }\n").unwrap();
-        assert!(tracker.record_single_file_after("s1", "write", before).await.unwrap());
+        fs::write(
+            root.join("src/hi.rs"),
+            "pub fn hi() -> &'static str { \"v1\" }\n",
+        )
+        .unwrap();
+        assert!(tracker
+            .record_single_file_after("s1", "write", before)
+            .await
+            .unwrap());
 
         // Step 2: Edit that file
-        let before2 = tracker.snapshot_single_file_before(root, "src/hi.rs").unwrap();
-        fs::write(root.join("src/hi.rs"), "pub fn hi() -> &'static str { \"v2\" }\n").unwrap();
-        assert!(tracker.record_single_file_after("s1", "edit", before2).await.unwrap());
+        let before2 = tracker
+            .snapshot_single_file_before(root, "src/hi.rs")
+            .unwrap();
+        fs::write(
+            root.join("src/hi.rs"),
+            "pub fn hi() -> &'static str { \"v2\" }\n",
+        )
+        .unwrap();
+        assert!(tracker
+            .record_single_file_after("s1", "edit", before2)
+            .await
+            .unwrap());
 
         let hist = tracker.list_history("s1").await.unwrap();
         assert_eq!(hist.len(), 1);
@@ -1756,7 +1797,11 @@ mod tests {
         let root = ws.path();
         // No .git directory at all!
         fs::create_dir_all(root.join("app/core")).unwrap();
-        fs::write(root.join("app/core/main.rs"), "fn main() { println!(\"precious\"); }\n").unwrap();
+        fs::write(
+            root.join("app/core/main.rs"),
+            "fn main() { println!(\"precious\"); }\n",
+        )
+        .unwrap();
         fs::write(root.join("README.md"), "# Keep me\n").unwrap();
 
         tracker.begin_turn("s1", root, "Clean build artifacts");
@@ -1795,30 +1840,48 @@ mod tests {
         let turn_id = tracker.begin_turn("s1", root, "Edit two files");
         let ba = tracker.snapshot_single_file_before(root, "a.txt").unwrap();
         fs::write(root.join("a.txt"), "agent-a\n").unwrap();
-        tracker.record_single_file_after("s1", "edit", ba).await.unwrap();
+        tracker
+            .record_single_file_after("s1", "edit", ba)
+            .await
+            .unwrap();
 
         let bb = tracker.snapshot_single_file_before(root, "b.txt").unwrap();
         fs::write(root.join("b.txt"), "agent-b\n").unwrap();
-        tracker.record_single_file_after("s1", "edit", bb).await.unwrap();
+        tracker
+            .record_single_file_after("s1", "edit", bb)
+            .await
+            .unwrap();
 
         // User manually edits a.txt after the agent!
         fs::write(root.join("a.txt"), "user-manual-edit\n").unwrap();
 
         // Non-forced undo_turn must refuse with a conflict on a.txt and leave b.txt untouched.
-        let (res, _) = tracker.undo_turn("s1", Some(&turn_id), false).await.unwrap();
+        let (res, _) = tracker
+            .undo_turn("s1", Some(&turn_id), false)
+            .await
+            .unwrap();
         assert!(!res.ok);
         assert_eq!(res.conflicts.len(), 1);
         assert_eq!(res.conflicts[0].rel_path, "a.txt");
         assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "agent-b\n");
 
         // Surgical undo_file on b.txt succeeds cleanly without touching a.txt!
-        let (res_b, _) = tracker.undo_file("s1", &turn_id, "b.txt", false).await.unwrap();
+        let (res_b, _) = tracker
+            .undo_file("s1", &turn_id, "b.txt", false)
+            .await
+            .unwrap();
         assert!(res_b.ok, "{res_b:?}");
         assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "orig-b\n");
-        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "user-manual-edit\n");
+        assert_eq!(
+            fs::read_to_string(root.join("a.txt")).unwrap(),
+            "user-manual-edit\n"
+        );
 
         // Forced undo_file on a.txt restores orig-a from out-of-cage backup!
-        let (res_a, _) = tracker.undo_file("s1", &turn_id, "a.txt", true).await.unwrap();
+        let (res_a, _) = tracker
+            .undo_file("s1", &turn_id, "a.txt", true)
+            .await
+            .unwrap();
         assert!(res_a.ok, "{res_a:?}");
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "orig-a\n");
     }

@@ -208,9 +208,7 @@ pub fn composer_chrome(
             handlers.on_select_thinking.clone(),
         )))
     });
-    let access_mode = session
-        .map(|s| s.access_policy.mode)
-        .unwrap_or_default();
+    let access_mode = session.map(|s| s.access_policy.mode).unwrap_or_default();
     let access_chip_el = access_chip(theme, state, &handlers);
     let can_send = connected && !draft_empty;
     let metrics = turn_metrics(width_px);

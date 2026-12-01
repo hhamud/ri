@@ -288,9 +288,7 @@ pub fn normalize_session_access_policy(
         }
         let path = canonical_rule_path(&expanded);
         if path == "/" {
-            return Err(
-                "cannot grant '/' in Custom mode; use Full Computer mode instead".into(),
-            );
+            return Err("cannot grant '/' in Custom mode; use Full Computer mode instead".into());
         }
         if path.len() > ri_cage::policy::compile::MAX_PATH_LEN {
             return Err(format!("{path:?} is too long for a policy rule"));

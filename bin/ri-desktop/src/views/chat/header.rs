@@ -240,15 +240,9 @@ pub fn chat_header(
 }
 
 /// Clickable execution-access indicator pill in the top chat header.
-fn header_access_pill(
-    theme: Theme,
-    state: &AppState,
-    on_click: ClickHandler,
-) -> impl IntoElement {
+fn header_access_pill(theme: Theme, state: &AppState, on_click: ClickHandler) -> impl IntoElement {
     use ri_sdk::protocol::SessionAccessMode;
-    let policy = state
-        .current_session()
-        .map(|s| &s.access_policy);
+    let policy = state.current_session().map(|s| &s.access_policy);
     let mode = policy.map(|p| p.mode).unwrap_or_default();
     let rule_count = policy.map(|p| p.extra_fs_rules.len()).unwrap_or(0);
     let (label, dot_color, bg, border, fg) = match mode {

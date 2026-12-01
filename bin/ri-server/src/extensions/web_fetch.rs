@@ -14,10 +14,11 @@
 //!
 //! Two constraints shape the surface:
 //!
-//! * Tool output is bounded (`ri_engine_types::text::bounded_tool_output`, a
-//!   4 KiB head plus a 2 KiB tail), so a whole page never survives the trip to
-//!   the prompt. The tool pages by character offset instead, and reports
-//!   `total_chars` and `next_offset` so the model can keep reading.
+//! * Tool output is bounded before it reaches the prompt
+//!   (`ri_engine::text::elide_to_tokens`, a head plus a tail with the cut
+//!   stated in band), so a whole page never survives the trip to the model. The
+//!   tool pages by character offset instead, and reports `total_chars` and
+//!   `next_offset` so the model can keep reading.
 //! * A page is read once. Later slices come from an in-process cache keyed by
 //!   url, so following `next_offset` costs no network.
 //!

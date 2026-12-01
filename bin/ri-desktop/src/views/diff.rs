@@ -204,9 +204,8 @@ pub fn git_diff_panel(
     let total = files.len();
     let selected = state.diff_file_index.min(total.saturating_sub(1));
     let selected_file = files.get(selected);
-    let selected_undo_turn_id = selected_file.and_then(|file| {
-        find_active_turn_for_file(undo_turns, &file.path).map(str::to_string)
-    });
+    let selected_undo_turn_id = selected_file
+        .and_then(|file| find_active_turn_for_file(undo_turns, &file.path).map(str::to_string));
     // The changeset total belongs in the subtitle: the header is where a reader
     // asks how much changed, and `Git diff` alone answers nothing.
     let subtitle = if total > 0 {
@@ -466,11 +465,11 @@ pub fn git_diff_panel(
                         })
                         .when(pending, |btn| btn.opacity(0.55))
                         .when(!pending, |btn| {
-                            btn.cursor_pointer()
-                                .hover(|s| s.bg(theme.accent))
-                                .on_click(move |e, w, cx| {
+                            btn.cursor_pointer().hover(|s| s.bg(theme.accent)).on_click(
+                                move |e, w, cx| {
                                     on_undo_file(turn_id.clone(), rel_path.clone(), e, w, cx)
-                                })
+                                },
+                            )
                         })
                         .child("Undo"),
                 )
@@ -486,12 +485,14 @@ pub fn git_diff_panel(
     let mut visible_total = 0usize;
     if let Some(file) = selected_file {
         let has_collapsed = !state.collapsed_hunks.is_empty();
-        let file_lang =
-            crate::syntax::Language::from_path(&file.path).unwrap_or(crate::syntax::Language::Plain);
+        let file_lang = crate::syntax::Language::from_path(&file.path)
+            .unwrap_or(crate::syntax::Language::Plain);
         let palette = crate::theme::SyntaxPalette::for_theme(&theme);
         for (index, hunk) in changeset.file_hunks(file).iter().enumerate() {
-            let folded =
-                has_collapsed && state.collapsed_hunks.contains(&(file.path.to_string(), index));
+            let folded = has_collapsed
+                && state
+                    .collapsed_hunks
+                    .contains(&(file.path.to_string(), index));
             rows.push(
                 hunk_header(theme, &file.path, index, hunk, folded, &on_toggle_hunk)
                     .into_any_element(),
@@ -684,10 +685,7 @@ pub fn git_diff_panel(
 
 /// Find the most recent active (non-undone) turn that still has an un-reverted
 /// change for `rel_path`.
-fn find_active_turn_for_file<'a>(
-    turns: &'a [UndoTurnSummary],
-    rel_path: &str,
-) -> Option<&'a str> {
+fn find_active_turn_for_file<'a>(turns: &'a [UndoTurnSummary], rel_path: &str) -> Option<&'a str> {
     turns.iter().find_map(|turn| {
         let matched = turn.steps.iter().any(|step| {
             step.changes
@@ -1264,10 +1262,7 @@ mod tests {
         let changeset = parse_unified_diff(TWO_FILES);
         let hunk = &changeset.file_hunks(&changeset.files[1])[0];
         let lines = changeset.hunk_lines(hunk);
-        assert!(
-            !is_whitespace_only(&lines[0]),
-            "context is not a change"
-        );
+        assert!(!is_whitespace_only(&lines[0]), "context is not a change");
         assert!(is_whitespace_only(&lines[1]), "- with no text");
         assert!(is_whitespace_only(&lines[2]), "+ with only spaces");
 

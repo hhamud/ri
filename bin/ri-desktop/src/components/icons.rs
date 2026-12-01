@@ -205,7 +205,12 @@ mod tests {
                 .expect("icon exists");
             assert_eq!(&*loaded, kind.bytes());
         }
-        assert!(assets.load("icons/lucide/does-not-exist.svg").unwrap().is_none());
+        assert!(
+            assets
+                .load("icons/lucide/does-not-exist.svg")
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// Rasterize every icon through GPUI's own SVG renderer.

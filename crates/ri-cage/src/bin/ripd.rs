@@ -11,9 +11,9 @@ use clap::{Parser, Subcommand};
 #[cfg(all(target_os = "linux", feature = "linux-ebpf"))]
 use anyhow::{Context as _, Result};
 #[cfg(all(target_os = "linux", feature = "linux-ebpf"))]
-use ri_cage::{client, daemon};
-#[cfg(all(target_os = "linux", feature = "linux-ebpf"))]
 use ri_cage::protocol::{Request, Response};
+#[cfg(all(target_os = "linux", feature = "linux-ebpf"))]
+use ri_cage::{client, daemon};
 
 #[derive(Parser)]
 #[command(name = "ripd", about = "ri-cage: eBPF session cage daemon")]
