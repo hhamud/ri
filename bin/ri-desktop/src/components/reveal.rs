@@ -1,10 +1,3 @@
-//! Controls a row keeps out of the way until the reader is on it.
-//!
-//! A row that draws its actions at rest is a row of three always-present hit
-//! targets. A row that draws them only on hover is a row the keyboard cannot
-//! reach. These controls appear on either: the row is hovered, or the control
-//! itself takes focus.
-
 use gpui::{
     InteractiveElement, IntoElement, ParentElement, Role, StatefulInteractiveElement, Styled, div,
     px,
@@ -13,9 +6,6 @@ use gpui::{
 use crate::callbacks::ClickHandler;
 use crate::theme::Theme;
 
-/// A row control revealed by hovering the row it belongs to, or by focusing the
-/// control itself. `group` is the row's own `group(...)` name, so one row type
-/// reveals only its own controls.
 pub fn row_action(
     id: String,
     theme: Theme,

@@ -1,10 +1,3 @@
-//! The session row's actions: pin stays on the row, archive and delete live
-//! behind one labelled menu, and deleting asks first.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ClientMessage, SessionSummaryData};
 
@@ -68,7 +61,6 @@ fn mounted(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.debug_bounds(id).is_some()
 }
 
-/// Recorded delete commands as (session_id, confirmed).
 fn deletes(transport: &TransportHandle) -> Vec<(String, bool)> {
     transport
         .take_recorded()
@@ -83,15 +75,11 @@ fn deletes(transport: &TransportHandle) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// The row's own control opens the menu, and the two actions that used to sit
-/// beside Pin are now inside it — the destructive one below a rule.
 #[gpui::test]
 fn the_row_actions_live_in_one_labelled_menu(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed(cx, &desktop, vec![session("act-1")]);
 
-    // At rest the row carries pin and the menu control; archive and delete are
-    // not targets the reader can hit by accident.
     assert!(mounted(cx, "pin-act-1"));
     assert!(mounted(cx, "more-act-1"));
     assert!(!mounted(cx, "archive-act-1"));
@@ -102,8 +90,6 @@ fn the_row_actions_live_in_one_labelled_menu(cx: &mut TestAppContext) {
     assert!(mounted(cx, "archive-act-1"));
     assert!(mounted(cx, "delete-act-1"));
 
-    // The delete item sits below the archive item, so the destructive action is
-    // never the neighbour of a harmless one.
     let archive = cx.debug_bounds("archive-act-1").expect("archive row");
     let delete = cx.debug_bounds("delete-act-1").expect("delete row");
     assert!(
@@ -111,7 +97,6 @@ fn the_row_actions_live_in_one_labelled_menu(cx: &mut TestAppContext) {
         "the divider separates delete from archive"
     );
 
-    // One menu at a time: the control closes what it opened.
     click(cx, "more-act-1");
     assert!(!mounted(cx, "session-menu-act-1"));
 }
@@ -119,8 +104,6 @@ fn the_row_actions_live_in_one_labelled_menu(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_another_rows_menu_closes_the_first(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
-    // The third row sits below the popover the first row opens, so its own
-    // control is still reachable: one open menu, and the way to the next.
     seed(
         cx,
         &desktop,
@@ -139,7 +122,6 @@ fn opening_another_rows_menu_closes_the_first(cx: &mut TestAppContext) {
     assert!(mounted(cx, "archive-act-3"));
 }
 
-/// Delete asks, names the session, and only then sends the command.
 #[gpui::test]
 fn deleting_a_session_asks_first_and_names_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -153,23 +135,17 @@ fn deleting_a_session_asks_first_and_names_it(cx: &mut TestAppContext) {
         deletes(&desktop.transport).is_empty(),
         "opening the confirmation deletes nothing"
     );
-    // The request names the session, so the confirmation cannot be answered
-    // about the wrong row.
     let request = cx.update(|_, cx| desktop.app.read(cx).state.session_delete.clone());
     let request = request.expect("the confirmation is pending");
     assert_eq!(request.session_id, "act-1");
     assert_eq!(request.name, "Session act-1");
 
-    // Cancel leaves the session alone.
     click(cx, "cancel-delete-session");
     assert!(!mounted(cx, "delete-session-modal"));
     assert!(deletes(&desktop.transport).is_empty());
     assert!(mounted(cx, "act-1"), "the row is still listed");
 
-    // Cancelling puts the reader back where they were: the row and its open
-    // menu, so the harmless action is still one click away.
     assert!(mounted(cx, "session-menu-act-1"));
-    // Confirming is the only path that sends the command.
     click(cx, "delete-act-1");
     click(cx, "confirm-delete-session");
     assert_eq!(
@@ -179,8 +155,6 @@ fn deleting_a_session_asks_first_and_names_it(cx: &mut TestAppContext) {
     assert!(!mounted(cx, "delete-session-modal"));
 }
 
-/// Escape takes the surface it opened: the confirmation, then the menu, and the
-/// drawer only once both are gone.
 #[gpui::test]
 fn escape_closes_the_menu_before_the_drawer(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

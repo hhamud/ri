@@ -1,5 +1,3 @@
-//! Durable execution identity with supervised, session-scoped cancellation.
-
 use super::super::{
     db::session::SessionRepository,
     session_engine::{PromptRequest, SessionEngine},
@@ -49,8 +47,6 @@ pub(super) async fn cancel(server: &Server, id: &RunId) -> Result<RunSnapshot, R
     }
     let controls = server.rpc.controls.lock().await;
     if let Some(control) = controls.get(id) {
-        // Persist the accepted request before signalling it. The worker cannot
-        // publish terminal state until this lock is released.
         set_state(server, id, control, &RunState::Cancelling).await?;
         control.cancel.cancel();
     }
@@ -194,8 +190,6 @@ pub(super) async fn start(
             Ok(Err(error)) => RunState::Failed { error },
             Err(_) => {
                 control.cancel.cancel();
-                // Even an observer panic must not publish a terminal state
-                // before the actor has finished its tool/process cleanup.
                 if matches!(
                     completion_rx.try_recv(),
                     Err(oneshot::error::TryRecvError::Empty)
@@ -209,8 +203,6 @@ pub(super) async fn start(
                 }
             }
         };
-        // Serialize the final state against runs.cancel so Cancelling cannot
-        // overwrite a terminal result after cleanup.
         let mut controls = host.rpc.controls.lock().await;
         if let Err(error) = set_state(&host, &run_id, &control, &state).await {
             log::error!("Failed to persist RPC terminal state: {error}");
@@ -234,7 +226,7 @@ async fn load_session(server: &Server, id: &SessionId) -> Result<Arc<SessionMana
     Ok(sessions.entry(id.0.clone()).or_insert(session).clone())
 }
 
-#[allow(clippy::too_many_arguments)] // One supervised execution owns the actor acknowledgement.
+#[allow(clippy::too_many_arguments)]
 async fn execute(
     server: &Server,
     run: &RunId,
@@ -280,7 +272,6 @@ async fn execute(
             biased;
             result = &mut *finished => {
                 result.map_err(|_| RpcError::internal())?;
-                // The actor acknowledges only after event persistence/cleanup.
                 while let Ok(message) = rx.try_recv() { observation.observe(server, run, control, message).await; }
                 break;
             }
@@ -295,8 +286,6 @@ async fn execute(
                 match message {
                     Some(message) => observation.observe(server, run, control, message).await,
                     None => {
-                        // The acknowledgement, rather than channel EOF, proves
-                        // cleanup. Do not repeatedly poll a closed channel.
                         (&mut *finished).await.map_err(|_| RpcError::internal())?;
                         break;
                     }
@@ -357,7 +346,6 @@ impl Observation {
         control: &Control,
         message: ServerMessage,
     ) {
-        // Existing desktop subscribers still see execution for these sessions.
         if let Some(subscribers) = server
             .subscriber_map
             .read()
@@ -405,8 +393,6 @@ impl Observation {
                 None
             }
             ServerMessage::Error { code, .. } => {
-                // Detailed internal errors may contain provider bodies/paths;
-                // return a stable failure code without exposing credentials.
                 self.outcome = Outcome::Failed(RpcError::new(
                     PROVIDER_FAILED,
                     format!("Interaction failed: {code:?}"),
@@ -427,7 +413,7 @@ impl Observation {
             ServerMessage::ToolResult { call_id, .. } => {
                 Some(RunEventKind::ToolFinished { call_id })
             }
-            _ => None, // UI/history notifications have no corresponding run event.
+            _ => None,
         };
         if let Some(event) = event {
             publish(server, run, control, event);
@@ -442,7 +428,6 @@ fn publish(server: &Server, run: &RunId, control: &Control, event: RunEventKind)
         sequence: control.sequence.fetch_add(1, Ordering::Relaxed) + 1,
         event,
     };
-    // Runs continue without subscribers; final state is always in the DB.
     let _ = server.rpc.events.send(event);
 }
 

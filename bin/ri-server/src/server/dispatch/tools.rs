@@ -1,5 +1,3 @@
-//! Tools dispatch handler — list available tools.
-
 use super::session::DispatchCtx;
 use ri_sdk::protocol::ServerMessage;
 

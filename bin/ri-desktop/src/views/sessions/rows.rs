@@ -236,31 +236,23 @@ pub(super) fn projects_button(
         )
 }
 
-/// Row and card actions for one workspace group. All take the workspace id.
 pub(in crate::views::sessions) struct WorkspaceHandlers {
     pub(in crate::views::sessions) on_select: StrHandler,
     pub(in crate::views::sessions) on_pin: StrHandler,
     pub(in crate::views::sessions) on_archive: StrHandler,
     pub(in crate::views::sessions) on_unarchive: StrHandler,
-    /// Open or close one row's `⋯` menu.
     pub(in crate::views::sessions) on_menu: StrHandler,
-    /// Ask before deleting one session.
     pub(in crate::views::sessions) on_request_delete: StrHandler,
-    /// The session whose row menu is open, if any.
     pub(in crate::views::sessions) open_menu: Option<String>,
-    /// Parent sessions whose nested subagents are collapsed in this block.
     pub(in crate::views::sessions) collapsed_subagents: std::collections::HashSet<String>,
     pub(in crate::views::sessions) on_new_in: StrHandler,
     pub(in crate::views::sessions) on_agents: StrHandler,
     pub(in crate::views::sessions) on_toggle: StrHandler,
     pub(in crate::views::sessions) on_choose: StrHandler,
-    /// Expand/collapse the subagent sessions nested under one parent.
     pub(in crate::views::sessions) on_toggle_subagents: StrHandler,
-    /// A press away from any row's menu: put it away.
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
-// See `session_row`: a workspace block needs the same state its rows do.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn workspace_block(
     theme: Theme,
@@ -472,17 +464,6 @@ pub(super) fn workspace_block(
         })
 }
 
-/// The always-visible New session control at the very top of the drawer's
-/// workspace view — above the workspace card, the day-grouped list, and the
-/// Archived section. It routes through the header `+`'s handler (`on_new`), so
-/// it creates the session in the workspace the view is showing: an in-workspace
-/// command when a workspace is chosen, and a plain `NewSession` when none is
-/// chosen or the general workspace is showing.
-///
-/// It is the drawer's action row (`action_row`), not a treatment of its own,
-/// and its `+` opens on the workspace card's own register — the column of the
-/// card's folder row and its `Workspace` kicker — so it reads as the first row
-/// of the block the card names rather than as a detached pill.
 pub(super) fn new_session_top_row(theme: Theme, on_new: ClickHandler) -> impl IntoElement {
     div().px(px(8.)).pt(px(6.)).pb(px(2.)).child(action_row(
         theme,
@@ -514,16 +495,6 @@ pub(super) fn new_host_session_row(theme: Theme, on_new_host: ClickHandler) -> i
     )
 }
 
-/// The drawer's labelled action row — `New session` at the top of the workspace
-/// view, and `New workspace` / `Add repository` in the projects list. One
-/// builder, so none of them can drift from the others: a full-width 32px chip
-/// with 10px corners, a 13px label in `muted_foreground` that lifts to
-/// `foreground` over the accent fill while the row is hovered, and a leading
-/// glyph.
-///
-/// `inset` is the chip's left padding: the projects-list rows use the drawer's
-/// usual 8px, while the workspace view's row opens on the workspace card's
-/// register so its icon lines up with the card's rows.
 pub(super) fn action_row(
     theme: Theme,
     id: &'static str,
@@ -543,13 +514,9 @@ pub(super) fn action_row(
     )
 }
 
-/// How an action row reads while the pointer is over it. An element holds one
-/// hover style, so the tone is chosen here rather than painted over afterwards.
 #[derive(Clone, Copy)]
 pub(super) enum ActionTone {
-    /// The drawer's usual lift onto the accent fill.
     Accent,
-    /// The destructive wash that marks the full-computer session row.
     Destructive,
 }
 
@@ -600,7 +567,6 @@ pub(super) fn new_workspace_row(theme: Theme, on_new_workspace: ClickHandler) ->
     .mb(px(4.))
 }
 
-/// Add a workspace that lives on another machine, picked over SSH.
 pub(super) fn ssh_row(theme: Theme, on_ssh: ClickHandler) -> impl IntoElement {
     action_row(theme, "ssh-workspace", 8., "+", "Add over SSH", on_ssh).mb(px(4.))
 }

@@ -1,7 +1,3 @@
-//! The jump-to-latest pill: it appears only once the tail is genuinely out of
-//! view, it counts what arrived below the reader, and it returns them to the
-//! tail without ever covering the composer.
-
 use gpui::{
     AppContext, Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, px, size,
 };
@@ -71,7 +67,6 @@ fn message(index: usize) -> Message {
     }
 }
 
-/// A long transcript at its tail, the way a finished history replay leaves it.
 fn seed(desktop: &Desktop, cx: &mut VisualTestContext, count: usize) {
     push(
         desktop,
@@ -132,8 +127,6 @@ fn pill(desktop: &Desktop, cx: &mut VisualTestContext) -> LatestPill {
     cx.read_entity(&desktop.app, |app, _| app.jump_pill)
 }
 
-/// The tail is visible, so there is nothing to return to: no pill, not even in
-/// a session shorter than its viewport.
 #[gpui::test]
 fn no_pill_while_the_tail_is_on_screen(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -151,8 +144,6 @@ fn no_pill_while_the_tail_is_on_screen(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("latest-pill").is_none());
 }
 
-/// Scrolled up with nothing new, the pill offers the way back and sits in the
-/// gap above the composer rather than over it.
 #[gpui::test]
 fn the_pill_appears_above_the_composer_when_scrolled_up(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -177,8 +168,6 @@ fn the_pill_appears_above_the_composer_when_scrolled_up(cx: &mut TestAppContext)
     );
 }
 
-/// The count is what arrived below the reader since they left the tail, not the
-/// session's total.
 #[gpui::test]
 fn the_count_is_what_arrived_below_the_reader(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -193,7 +182,6 @@ fn the_count_is_what_arrived_below_the_reader(cx: &mut TestAppContext) {
         "three messages arrived below the viewport"
     );
 
-    // Returning to the tail clears the count rather than banking it.
     to_tail(&desktop, cx);
     assert_eq!(pill(&desktop, cx), LatestPill::Hidden);
     scroll_up(&desktop, cx, 4);
@@ -204,8 +192,6 @@ fn the_count_is_what_arrived_below_the_reader(cx: &mut TestAppContext) {
     );
 }
 
-/// The click is the `End` binding: the reader lands on the tail and follows new
-/// output again.
 #[gpui::test]
 fn clicking_the_pill_returns_to_the_tail(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -228,7 +214,6 @@ fn clicking_the_pill_returns_to_the_tail(cx: &mut TestAppContext) {
     });
 }
 
-/// Escape dismisses the pill without moving the reader.
 #[gpui::test]
 fn escape_dismisses_the_pill_without_moving(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -238,9 +223,6 @@ fn escape_dismisses_the_pill_without_moving(cx: &mut TestAppContext) {
     let before = cx.read_entity(&desktop.app, |app, _| app.transcript.logical_scroll_top());
     assert!(cx.debug_bounds("latest-pill").is_some());
 
-    // Keystrokes are routed through the focused element; the composer holds
-    // focus while the reader is reading. Escape reaches the window binding from
-    // there, as it does for every other surface.
     let composer = cx.debug_bounds("composer-field").expect("the composer");
     cx.simulate_click(composer.center(), Modifiers::default());
     cx.run_until_parked();
@@ -253,7 +235,6 @@ fn escape_dismisses_the_pill_without_moving(cx: &mut TestAppContext) {
     assert_eq!(after.item_ix, before.item_ix, "the reader stays put");
     assert_eq!(after.offset_in_item, before.offset_in_item);
 
-    // Back at the tail the offer returns the next time they leave it.
     to_tail(&desktop, cx);
     scroll_up(&desktop, cx, 4);
     assert_eq!(pill(&desktop, cx), LatestPill::Resting);

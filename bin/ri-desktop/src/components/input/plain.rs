@@ -1,8 +1,6 @@
 use super::*;
 
-/// Minimum plain-composer height. Matches the single-line pill field.
 pub(crate) const PLAIN_MIN_H: f32 = 48.;
-/// Cap so a long draft scrolls inside the composer instead of eating the transcript.
 pub(crate) const PLAIN_MAX_H: f32 = 140.;
 
 pub(crate) fn plain_box_height(content_h: Pixels) -> Pixels {
@@ -24,8 +22,6 @@ pub(super) fn px_changed(current: Pixels, next: Pixels) -> bool {
     (f32::from(current) - f32::from(next)).abs() > 0.5
 }
 
-/// Keep the caret's line inside the viewport. A scroll that already shows the
-/// caret is left alone, so the wheel can move through a long draft.
 pub(crate) fn reveal_scroll_y(
     scroll: Pixels,
     cursor_top: Pixels,
@@ -51,7 +47,6 @@ pub(super) fn plain_content_height(layout: &PlainLayout, line_h: Pixels) -> Pixe
         .fold(px(0.), |height, line| height + line.size(line_h).height)
 }
 
-/// Byte offset of `index` inside the shaped paragraphs.
 pub(super) fn plain_position(
     layout: &PlainLayout,
     index: usize,
@@ -158,7 +153,6 @@ pub(super) fn plain_selection_quads(
                 && selected.start <= abs_start
                 && selected.end > abs_start
             {
-                // A selected blank line has no glyphs. Highlight the row anyway.
                 quads.push(fill(
                     Bounds::new(
                         point(text_left, text_top + origin_y + row_pos.y),
@@ -174,10 +168,6 @@ pub(super) fn plain_selection_quads(
     quads
 }
 
-/// Shape each explicit line on its own. `shape_text` across several `\n`
-/// segments mis-assigns style runs after the second line, and `shape_line`
-/// refuses newlines. One call per paragraph keeps wrap and runs local.
-/// Explicit lines in `text`, including the empty paragraph after a trailing `\n`.
 pub(crate) fn plain_paragraphs(text: &str) -> Vec<(usize, &str)> {
     let mut paragraphs = Vec::new();
     if text.is_empty() {
@@ -208,8 +198,6 @@ pub(super) fn shape_plain(
     runs: &[TextRun],
     wrap_width: Pixels,
 ) -> PlainLayout {
-    // Fast path for single-paragraph drafts (no newlines): reuse the
-    // existing `SharedString` and `runs` slice directly without copying.
     if !text.as_bytes().contains(&b'\n') {
         let mut lines = Vec::with_capacity(1);
         let starts = vec![0];

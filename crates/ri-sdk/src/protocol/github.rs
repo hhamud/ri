@@ -1,29 +1,22 @@
-//! GitHub repository specs shared by the desktop field and the server clone.
-
-/// A github.com owner and repository, without the `.git` suffix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubRepo {
     pub owner: String,
     pub repo: String,
 }
 
-/// `github:owner/repo` stored on the workspace description.
 pub fn github_marker(repo: &GithubRepo) -> String {
     format!("github:{}/{}", repo.owner, repo.repo)
 }
 
-/// The description mark, when it is exactly one accepted spec.
 pub fn parse_github_marker(description: &str) -> Option<GithubRepo> {
     let rest = description.strip_prefix("github:")?;
     parse_github_spec(rest).ok()
 }
 
-/// `https://github.com/owner/repo.git`
 pub fn github_clone_url(repo: &GithubRepo) -> String {
     format!("https://github.com/{}/{}.git", repo.owner, repo.repo)
 }
 
-/// True when `url` names the same owner and repo, ignoring ASCII case.
 pub fn github_origin_matches(url: &str, repo: &GithubRepo) -> bool {
     parse_github_spec(url.trim()).ok().is_some_and(|parsed| {
         parsed.owner.eq_ignore_ascii_case(&repo.owner)
@@ -31,7 +24,6 @@ pub fn github_origin_matches(url: &str, repo: &GithubRepo) -> bool {
     })
 }
 
-/// Parse `owner/repo` or a github.com URL. See the workspace-choice spec.
 pub fn parse_github_spec(input: &str) -> Result<GithubRepo, &'static str> {
     let spec = input.trim();
     if spec.is_empty() {

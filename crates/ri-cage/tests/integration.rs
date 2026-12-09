@@ -1,15 +1,3 @@
-//! Gateway integration tests: spawn a real `ripd`, provision sessions, and
-//! assert kernel-level enforcement behavior.
-//!
-//! Prerequisites (auto-skipped when missing):
-//! - root (eBPF loading + cgroup management)
-//! - `bpf` in /sys/kernel/security/lsm (otherwise hooks never fire)
-//!
-//! Run explicitly on a gateway:
-//!   just cage-integration
-//! The harness resets BPF pins first (fresh programs per run); disable with
-//! RI_CAGE_NO_PIN_RESET=1.
-
 #![cfg(all(target_os = "linux", feature = "linux-ebpf"))]
 
 use ri_cage::client::request;
@@ -77,8 +65,6 @@ struct Ctx {
     audit_dir: PathBuf,
     daemon: std::process::Child,
     _dir: tempfile::TempDir,
-    /// Held for the test's whole lifetime so sibling tests never start
-    /// (and never pkill this test's daemon).
     _guard: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -205,13 +191,9 @@ fn denied(r: &Run) -> bool {
 fn enforcement_probe(ctx: &Ctx, session: &str, workspace: &Path) -> bool {
     provision(ctx, session, workspace, "");
     let r = run(ctx, session, "cat /etc/shadow", 10);
-    // If the hooks aren't live, /etc/shadow is readable (we run as root).
     !(r.exit == Some(0) && (r.stdout.contains("root:") || r.stdout.contains("$y$")))
 }
 
-/// All tests in this file manipulate one kernel-side cage (pinned
-/// programs/maps + a single ripd). Serialize them: parallel execution
-/// would kill each other's daemons mid-test.
 static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn start_ctx() -> Option<Ctx> {
@@ -283,24 +265,19 @@ fn gateway_enforcement_matrix() {
         return;
     }
 
-    // 1. Allowed read of a policy-permitted file.
     let r = run(&ctx, "it-a", "cat /etc/hostname", 10);
     assert_eq!(r.exit, Some(0), "hostname read should be allowed: {r:?}");
 
-    // 2. Denied read of an explicitly-denied file.
     let r = run(&ctx, "it-a", "cat /etc/shadow", 10);
     assert!(denied(&r), "shadow read should be denied: {r:?}");
 
-    // 3. Denied creation via touch (covers the utimensat(NULL) fallback).
     let r = run(&ctx, "it-a", "touch /etc/ri-cage-it-probe", 10);
     assert!(denied(&r), "touch /etc should be denied: {r:?}");
     assert!(!Path::new("/etc/ri-cage-it-probe").exists());
 
-    // 4. Denied mkdir outside the workspace.
     let r = run(&ctx, "it-a", "mkdir /etc/ri-cage-it-dir", 10);
     assert!(denied(&r), "mkdir /etc should be denied: {r:?}");
 
-    // 5. Allowed create + write inside the workspace.
     let out = ws_a.join("ws-out.txt");
     let r = run(
         &ctx,
@@ -311,7 +288,6 @@ fn gateway_enforcement_matrix() {
     assert_eq!(r.exit, Some(0), "workspace write should be allowed: {r:?}");
     assert!(r.stdout.contains("data"));
 
-    // 6. Denied exec of a workspace script (exec dirs = /usr,/bin only).
     let script = ws_a.join("x.sh");
     let r = run(
         &ctx,
@@ -326,12 +302,10 @@ fn gateway_enforcement_matrix() {
     );
     assert!(denied(&r), "workspace exec should be denied: {r:?}");
 
-    // 7. Allowed exec inside exec dirs.
     let r = run(&ctx, "it-a", "/bin/echo allowed-exec", 10);
     assert_eq!(r.exit, Some(0));
     assert!(r.stdout.contains("allowed-exec"));
 
-    // 8. Denied connect to a private IP.
     let r = run(
         &ctx,
         "it-a",
@@ -340,7 +314,6 @@ fn gateway_enforcement_matrix() {
     );
     assert!(denied(&r), "private-IP connect should be denied: {r:?}");
 
-    // 9. Allowed public HTTPS.
     let r = run(
         &ctx,
         "it-a",
@@ -349,7 +322,6 @@ fn gateway_enforcement_matrix() {
     );
     assert_eq!(r.exit, Some(0), "public HTTPS should be allowed: {r:?}");
 
-    // 10. bpf() denied from inside the cage.
     let r = run(
         &ctx,
         "it-a",
@@ -358,7 +330,6 @@ fn gateway_enforcement_matrix() {
     );
     assert!(r.stdout.contains("-1"), "bpf() should fail: {r:?}");
 
-    // 11. Audit trail contains the shadow denial with the resolved path.
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut found = false;
     while Instant::now() < deadline {
@@ -401,7 +372,6 @@ fn gateway_policy_narrowing_hot_swap() {
     );
     assert_eq!(r.exit, Some(0), "write should be allowed initially: {r:?}");
 
-    // Narrow: workspace becomes read-only.
     let toml = policy_toml("it-narrow", &ws, "").replace(
         "mode = { read = true, write = true, exec = false }",
         "mode = { read = true, write = false, exec = false }",
@@ -423,7 +393,6 @@ fn gateway_policy_narrowing_hot_swap() {
     let r = run(&ctx, "it-narrow", &format!("echo y > {}", f2.display()), 10);
     assert!(denied(&r), "write should be denied after narrowing: {r:?}");
 
-    // Widen back.
     let toml = policy_toml("it-narrow", &ws, "");
     let _ = request(
         &ctx.socket,
@@ -457,7 +426,6 @@ fn gateway_session_isolation() {
     provision(&ctx, "iso-a", &ws_a, "");
     provision(&ctx, "iso-b", &ws_b, "");
 
-    // A drops a secret in its workspace.
     let secret = ws_a.join("secret.txt");
     let r = run(
         &ctx,
@@ -468,11 +436,9 @@ fn gateway_session_isolation() {
     assert_eq!(r.exit, Some(0));
     let secret_path = ws_a.join("secret.txt");
 
-    // B cannot read A's workspace (blind by default).
     let r = run(&ctx, "iso-b", &format!("cat {}", secret_path.display()), 10);
     assert!(denied(&r), "cross-session read should be denied: {r:?}");
 
-    // B cannot create files in A's workspace.
     let r = run(
         &ctx,
         "iso-b",
@@ -482,7 +448,6 @@ fn gateway_session_isolation() {
     assert!(denied(&r), "cross-session create should be denied: {r:?}");
     assert!(!ws_a.join("planted.txt").exists());
 
-    // Cross-session signals: B cannot kill A's process.
     let spawned = std::thread::spawn({
         let ctx_socket = ctx.socket.clone();
         move || {
@@ -498,7 +463,6 @@ fn gateway_session_isolation() {
             );
         }
     });
-    // Wait for the sleep to appear in A's cgroup.
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut target_pid = 0;
     while Instant::now() < deadline {
@@ -518,7 +482,6 @@ fn gateway_session_isolation() {
     let r = run(&ctx, "iso-b", &format!("kill -9 {target_pid}"), 10);
     assert!(denied(&r), "cross-session kill should be denied: {r:?}");
 
-    // Cleanup: kill A's session cgroup via the daemon (not via B).
     match request(
         &ctx.socket,
         &Request::Kill {
@@ -538,7 +501,6 @@ fn gateway_spawn_cwd_is_honored() {
     std::fs::create_dir_all(&ws).unwrap();
     provision(&ctx, "it-cwd", &ws, "");
 
-    // Spawn with an explicit cwd: pwd must resolve to the workspace.
     match request(
         &ctx.socket,
         &Request::Spawn {
@@ -563,7 +525,6 @@ fn gateway_spawn_cwd_is_honored() {
         other => panic!("spawn failed: {other:?}"),
     }
 
-    // Legacy spawn without cwd still works (daemon cwd).
     match request(
         &ctx.socket,
         &Request::Spawn {
@@ -591,7 +552,6 @@ fn gateway_timeout_and_limits() {
     let Some(ctx) = start_ctx() else { return };
     let ws = tmp().join("ws-limits");
     std::fs::create_dir_all(&ws).unwrap();
-    // Policy with a pids limit.
     let toml =
         policy_toml("it-limits", &ws, "").replace("[flags]", "[limits]\npids_max = 16\n\n[flags]");
     match request(
@@ -610,12 +570,10 @@ fn gateway_timeout_and_limits() {
         other => panic!("provision failed: {other:?}"),
     }
 
-    // pids.max was applied to the cgroup.
     let cg = "/sys/fs/cgroup/ri.slice/ri.user.0/ri.session.it-limits/pids.max";
     let v = std::fs::read_to_string(cg).unwrap_or_default();
     assert_eq!(v.trim(), "16", "pids.max not applied: {v:?}");
 
-    // Timeout kills the cgroup.
     let r = run(&ctx, "it-limits", "sleep 30", 2);
     assert!(r.killed, "expected timeout kill: {r:?}");
 }

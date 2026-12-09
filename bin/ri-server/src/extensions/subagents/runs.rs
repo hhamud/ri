@@ -1,10 +1,3 @@
-//! Run state for delegation that outlives the tool call.
-//!
-//! `subagents run` returns before any child has finished, so the tool result
-//! can no longer carry the children's output. This registry is where the
-//! background supervisor records what each node produced, where `action=read`
-//! reads it from, and where the completion digest is built from.
-
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -18,16 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::scheduler::NodeResult;
 
-/// Finished runs stay readable until the parent picks them up; beyond this the
-/// oldest one is evicted. Runs are process-local: a restart drops them and the
-/// per-node `subagent_runs` rows remain the durable record.
 const MAX_RUNS: usize = 32;
-/// Characters of a node's output carried by `action=read` when it asks for no
-/// particular node: one bounded preview per node.
 const READ_PREVIEW_CHARS: usize = 4_000;
-/// Ceiling on a single paged read, so `limit` cannot ask for the whole file.
 const READ_MAX_LIMIT: usize = 20_000;
-/// One line per node in the completion digest.
 const DIGEST_LINE_CHARS: usize = 200;
 
 #[derive(Clone)]
@@ -37,7 +23,6 @@ pub(super) struct RunRegistry {
 
 struct Run {
     parent_session_id: String,
-    /// Node ids in graph order, so every report reads like the caller's plan.
     order: Vec<String>,
     nodes: HashMap<String, NodeState>,
     dir: PathBuf,
@@ -64,13 +49,6 @@ impl NodeState {
     }
 }
 
-/// What `action=read` returns. Deliberately concrete: the tool's output is a
-/// wire contract, and a free-form JSON value would let it drift silently.
-/// Which slice of a run `action=read` wants.
-///
-/// Without a node id this is a summary: every node, each with a bounded
-/// preview. With one, `offset`/`limit` page through that node's full output so
-/// a long report is readable without `bash`.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Page {
     pub node_id: Option<String>,
@@ -92,7 +70,6 @@ impl Page {
     }
 }
 
-/// Why a read could not be answered. Both are the caller's mistake, not a wait.
 #[derive(Debug)]
 pub(super) enum ReadError {
     UnknownRun,
@@ -105,7 +82,6 @@ pub(super) struct RunView {
     pub status: &'static str,
     pub parent_session_id: String,
     pub elapsed_secs: f64,
-    /// Where the node outputs live on disk, readable with `bash`.
     pub output_dir: String,
     pub nodes: Vec<NodeView>,
 }
@@ -115,23 +91,16 @@ pub(super) struct NodeView {
     pub id: String,
     pub status: &'static str,
     pub session_id: Option<String>,
-    /// Characters in the node's full output, which may exceed `output`.
     pub chars: usize,
     pub file: Option<String>,
-    /// Where `output` starts in the full text.
     pub offset: usize,
-    /// A bounded slice: a preview, or the page the caller asked for. Messages
-    /// and tool output are truncated on the way to the model, so the file
-    /// above is the faithful copy.
     pub output: String,
-    /// Pass as `offset` to read on. Absent once the text is exhausted.
     pub next_offset: Option<usize>,
 }
 
 impl NodeView {
     fn new(id: &str, node: &NodeState, page: &Page) -> Self {
         let total = node.output.chars().count();
-        // A bare read previews every node; a node-scoped read pages one.
         let (offset, limit) = match page.node_id {
             Some(_) => (page.offset, page.limit),
             None => (0, READ_PREVIEW_CHARS),
@@ -163,8 +132,6 @@ impl RunRegistry {
         }
     }
 
-    /// Reserve the run id and its node list before any child starts, so a
-    /// race between `run` returning and the first node finishing is invisible.
     pub(super) async fn start(
         &self,
         run_id: &str,
@@ -219,13 +186,10 @@ impl RunRegistry {
         );
     }
 
-    /// Mark the run terminal and return the digest to post back to the parent.
     pub(super) async fn finish(&self, run_id: &str) -> Option<String> {
         let mut runs = self.runs.write().await;
         let run = runs.get_mut(run_id)?;
         let elapsed = *run.elapsed.get_or_insert_with(|| run.started.elapsed());
-        // The supervisor only stops early if the graph task died. Say so rather
-        // than reporting a node as still pending forever.
         for node in run.nodes.values_mut() {
             if node.status == "pending" {
                 node.status = "lost";
@@ -236,7 +200,6 @@ impl RunRegistry {
         Some(digest(run_id, run, elapsed))
     }
 
-    /// Current state, without waiting for anything to change.
     pub(super) async fn read(&self, run_id: &str, page: &Page) -> Result<RunView, ReadError> {
         let runs = self.runs.read().await;
         let run = runs.get(run_id).ok_or(ReadError::UnknownRun)?;
@@ -275,8 +238,6 @@ impl RunRegistry {
         })
     }
 
-    /// Cancel the run's token. Returns `None` for an unknown run and `Some(false)`
-    /// when the run already finished.
     pub(super) async fn cancel(&self, run_id: &str) -> Option<bool> {
         let runs = self.runs.read().await;
         let run = runs.get(run_id)?;
@@ -288,9 +249,6 @@ impl RunRegistry {
     }
 }
 
-/// Persist one node's full output where `bash` can read it. The model-facing
-/// channels (`read`, the digest, tool output) are all bounded, so the file is
-/// the only faithful copy of a long child report.
 pub(super) async fn write_output(dir: &Path, result: &NodeResult) -> Option<PathBuf> {
     if let Err(error) = tokio::fs::create_dir_all(dir).await {
         log::warn!("subagents: cannot create {}: {error}", dir.display());
@@ -369,7 +327,6 @@ fn preview(text: &str, limit: usize) -> String {
     out
 }
 
-/// Node ids are model-authored; never let one escape the run directory.
 fn file_stem(id: &str) -> String {
     let stem: String = id
         .chars()
@@ -492,7 +449,6 @@ mod tests {
         let registry = registry();
         let run_id = started(&registry, CancellationToken::new()).await;
         let output = format!("{}🦀 tail", "🦀".repeat(5_000));
-        // Ids are model-authored: a path separator must not escape the run dir.
         assert_eq!(file_stem("../a/b"), ".._a_b");
         let mut done = NodeResult::completed("a", output.clone());
         done.session_id = Some("child".into());
@@ -528,8 +484,6 @@ mod tests {
         assert!(registry.read("r-0", &Page::default()).await.is_err());
     }
 
-    /// A long report is readable without `bash`: paging walks the whole text
-    /// and `next_offset` stops exactly at the end.
     #[tokio::test]
     async fn paging_a_node_reassembles_its_whole_output() {
         let registry = registry();
@@ -562,8 +516,6 @@ mod tests {
         assert_eq!(seen, output, "the pages are the whole report");
     }
 
-    /// Offsets and limits count characters, so a page boundary in the middle
-    /// of a multi-byte character cannot produce invalid UTF-8.
     #[tokio::test]
     async fn paging_counts_characters_not_bytes() {
         let registry = registry();
@@ -582,7 +534,6 @@ mod tests {
         assert_eq!(state.nodes[0].next_offset, Some(4));
     }
 
-    /// Reading past the end is empty, not an error, and asks for no more.
     #[tokio::test]
     async fn an_offset_past_the_end_is_empty_not_an_error() {
         let registry = registry();
@@ -598,7 +549,6 @@ mod tests {
         assert_eq!(state.nodes[0].next_offset, None);
     }
 
-    /// A node id the caller invented names the real ones instead of guessing.
     #[tokio::test]
     async fn an_unknown_node_lists_the_nodes_that_exist() {
         let registry = registry();
@@ -619,7 +569,6 @@ mod tests {
         }
     }
 
-    /// The summary read still previews every node and says where to continue.
     #[tokio::test]
     async fn the_summary_read_previews_every_node_once() {
         let registry = registry();

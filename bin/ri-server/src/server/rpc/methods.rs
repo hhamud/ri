@@ -187,7 +187,6 @@ async fn create_session(
         match error {
             CreateError::NotFound => RpcError::new(NOT_FOUND, "Workspace not found"),
             CreateError::Unavailable(message) => RpcError::invalid_params(message),
-            // A checkout that cannot be prepared is the caller's workspace problem.
             CreateError::Worktree(_) => RpcError::invalid_params(error.to_string()),
             CreateError::Load(_) | CreateError::Persist(_) => internal(error),
         }

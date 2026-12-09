@@ -1,18 +1,11 @@
-//! HTTP request handlers organized by concern.
 use axum::http::{header, HeaderMap};
 use serde::Deserialize;
 
-/// Optional `?token=` query parameter accepted by WS/HTTP handlers.
 #[derive(Debug, Deserialize, Default)]
 pub struct AuthQuery {
     pub token: Option<String>,
 }
 
-/// Check a request against the server's configured auth token.
-///
-/// When `config.auth_token` is `None`, auth is disabled and every request is
-/// allowed. Otherwise the request must supply the token either as `?token=`
-/// or as an `Authorization: Bearer <token>` header.
 pub fn is_authorized(
     config: &ri_sdk::config::ServerConfig,
     token: Option<&str>,

@@ -170,7 +170,6 @@ impl TextInput {
         self.move_vertical(1, false, cx);
     }
 
-    /// Hand an arrow to the owner (the `/skills` picker) before the caret moves.
     fn owner_took_vertical(&self, delta: i32, cx: &mut Context<Self>) -> bool {
         self.vertical_nav
             .as_ref()
@@ -190,8 +189,6 @@ impl TextInput {
         self.move_vertical(1, true, cx);
     }
 
-    /// Move the caret by visual rows. Compact and bordered fields are one line
-    /// and keep the horizontal key set only.
     pub(super) fn move_vertical(&mut self, delta_lines: i32, select: bool, cx: &mut Context<Self>) {
         if !self.plain {
             return;
@@ -324,8 +321,6 @@ impl TextInput {
             ));
             return;
         }
-        // The composer stays focused while a transcript span is marked, so
-        // Cmd-C lands here. An empty field selection defers to that span.
         let Some(prose) = self.prose.clone() else {
             return;
         };
@@ -401,7 +396,6 @@ impl TextInput {
                 px(delta.y * f32::from(line_h))
             }
         };
-        // A positive wheel delta moves the document downward, revealing earlier lines.
         let view_h = self.plain_height;
         let max_scroll = px((f32::from(self.last_content_h) - f32::from(view_h)).max(0.));
         self.last_scroll_y = clamp_px(self.last_scroll_y - dy, px(0.), max_scroll);

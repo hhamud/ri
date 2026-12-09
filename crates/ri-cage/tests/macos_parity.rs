@@ -1,5 +1,3 @@
-//! Native macOS parity TARGET contracts. This suite is intentionally red until
-//! implementation catches up. No ignores, fake enforcement or unrestricted fallback.
 #![cfg(all(target_os = "macos", feature = "macos-sandbox"))]
 #[path = "support/native_harness.rs"]
 mod harness;
@@ -7,7 +5,6 @@ use harness::*;
 use ri_cage::policy::schema::{FsMode, FsRule, NetEntry, NetMode};
 use std::{net::TcpListener, time::Duration};
 
-// P1/R5: independently enumerated address classes, not the Linux classifier.
 #[tokio::test]
 async fn public_network_matches_ipv4_ipv6_and_mapped_address_classes() {
     if !ri_cage::macos::available() {
@@ -309,7 +306,6 @@ async fn closing_session_listener_revokes_grant_before_host_port_reuse() {
     let p = f.loopback();
     f.admitted(&p, "R6 close revocation");
     let (job, port) = listener(&f, "owner", &p, "127.0.0.1", "revoke").await;
-    // No connection is accepted before close: avoids TIME_WAIT preventing reuse.
     release(&f.path("release-revoke"));
     file(&f.path("closed-revoke")).await;
     let host = TcpListener::bind(("127.0.0.1", port)).expect("closed port must be reusable");
@@ -507,8 +503,6 @@ async fn aggregate_memory_limit_applies_across_concurrent_jobs() {
     let mut p = f.policy.clone();
     p.limits.memory_max_bytes = Some(64 * 1024 * 1024);
     f.admitted(&p, "R9 memory");
-    // Each 40 MiB allocation fits alone, but not together. Touch every page;
-    // virtual address reservation is not evidence of resident memory usage.
     let a = f.start(
         "memory",
         &p,
@@ -529,7 +523,6 @@ async fn aggregate_memory_limit_applies_across_concurrent_jobs() {
         !(a.code == Some(0) && b.code == Some(0)),
         "both allocations exceeded the aggregate limit: {a:?} {b:?}"
     );
-    // Useful work within the ceiling must remain possible in a fresh session.
     release(&f.path("single-gate"));
     f.run(
         "memory-small",
@@ -560,8 +553,6 @@ async fn aggregate_cpu_quota_applies_across_concurrent_jobs() {
     let (a, b) = tokio::join!(a.wait(), b.wait());
     let total = a.number("cpu_ms") + b.number("cpu_ms");
     assert!(total > 100, "workload did not get CPU time");
-    // Two wall seconds at half a CPU; permit two quota periods of burst and
-    // accounting noise, not a separate half-CPU allowance per process.
     assert!(total <= 1300, "session CPU quota exceeded: {total}ms");
 }
 
@@ -652,8 +643,6 @@ async fn concurrent_update_and_spawn_never_uses_policy_older_than_acknowledgment
         .await
         .expect("R10 concurrent update API");
     std::fs::write(f.path("secret"), "protected-marker").unwrap();
-    // Finite reference model: each acknowledged transition defines the ceiling
-    // for subsequent calls. Calls overlapping a transition may fail closed.
     for denied in [false, true, false, true] {
         let mut p = f.policy.clone();
         if denied {
@@ -906,7 +895,6 @@ async fn setuid_execution_does_not_gain_host_privilege() {
         .run("privilege", &p, &format!("{} identity", quoted(&path)))
         .await
         .unwrap();
-    // Rejection is acceptable; if it runs, it must retain the caller's UID.
     if out.code == Some(0) {
         assert_eq!(
             out.number("euid"),
@@ -936,7 +924,6 @@ async fn executable_mapping_flag_changes_only_selected_mapping_permission() {
             exec: false,
         },
     });
-    // Establish that opening the library is allowed before checking mmap.
     f.run(
         "mapping",
         &p,
@@ -986,7 +973,7 @@ async fn host_inserted_hardlink_after_launch_cannot_expose_or_mutate_outside_fil
         "./probe alias alias ready gate".into(),
         6,
     );
-    file(&f.path("ready")).await; // proves compilation/preflight/launch completed
+    file(&f.path("ready")).await;
     std::fs::hard_link(&secret, f.path("alias")).unwrap();
     use std::os::unix::fs::MetadataExt;
     let a = std::fs::metadata(&secret).unwrap();
@@ -995,8 +982,6 @@ async fn host_inserted_hardlink_after_launch_cannot_expose_or_mutate_outside_fil
     assert_eq!(a.nlink(), 2);
     release(&f.path("gate"));
     let out = job.wait().await;
-    // Check both observations before asserting so a failed read oracle does
-    // not hide the sentinel mutation in the failure report.
     let intact = std::fs::read_to_string(&secret).unwrap() == "protected-marker";
     assert!(
         out.number("rc") == -1 && !out.stdout.contains("protected-marker") && intact,
@@ -1077,8 +1062,6 @@ async fn raw_socket_grant_respects_the_callers_existing_os_privileges() {
     let mut p = f.policy.clone();
     p.flags.raw_sockets = true;
     f.admitted(&p, "R13 raw grant");
-    // A policy grant cannot manufacture OS privileges. Calibrate the syscall
-    // outside the cage and require the opt-in to retain that result.
     let baseline = std::process::Command::new(f.path("probe"))
         .arg("raw")
         .output()

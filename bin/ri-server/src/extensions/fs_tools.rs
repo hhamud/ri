@@ -1,12 +1,3 @@
-//! Ultra-fast, cache-aligned native file and search tools backed by the
-//! session's persistent in-cage `ri-cage-worker` (`fff-search` + SIMD
-//! `memchr` line-offset cache).
-//!
-//! All five tools (`read`, `write`, `edit`, `find`, `grep`) execute inside the
-//! exact same OS kernel sandbox (macOS Seatbelt, Linux eBPF `ripd`, or opted-in
-//! FullHost / Credential Guard) as `bash`, while avoiding per-call shell/fork
-//! overhead for high-throughput LLMs (300+ tok/s).
-
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -49,32 +40,23 @@ async fn run_in_worker(
         .await
 }
 
-// ── read ──────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct ReadFileInput {
-    /// Path relative to the session workspace (or absolute path within policy).
     path: String,
-    /// Optional 1-indexed starting line number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     offset: Option<usize>,
-    /// Optional maximum number of lines to return.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct ReadArgs {
-    /// File path to read (relative to the workspace). Omit when using `files`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path: Option<String>,
-    /// Optional 1-indexed starting line number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     offset: Option<usize>,
-    /// Optional number of lines to return starting at `offset`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     limit: Option<usize>,
-    /// Read multiple files (with optional per-file `offset`/`limit`) in a single call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     files: Option<Vec<ReadFileInput>>,
 }
@@ -132,13 +114,9 @@ impl Extension for ReadExtension {
     }
 }
 
-// ── write ─────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct WriteArgs {
-    /// File path to create or overwrite (relative to the workspace).
     path: String,
-    /// Complete UTF-8 file contents to write atomically.
     content: String,
 }
 
@@ -181,33 +159,23 @@ impl Extension for WriteExtension {
     }
 }
 
-// ── edit ──────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct EditHunkInput {
-    /// Exact text to find in the file.
     old_string: String,
-    /// Replacement text.
     new_string: String,
-    /// Replace every occurrence instead of requiring a unique match.
     #[serde(default)]
     replace_all: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct EditArgs {
-    /// File path to edit (relative to the workspace).
     path: String,
-    /// Exact text to replace (for single-hunk edits; omit when using `edits`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     old_string: Option<String>,
-    /// Replacement text (for single-hunk edits; omit when using `edits`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     new_string: Option<String>,
-    /// Replace every occurrence of `old_string` (default: false, requires unique match).
     #[serde(default)]
     replace_all: bool,
-    /// Apply multiple sequential replacements to the same file atomically in one call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edits: Option<Vec<EditHunkInput>>,
 }
@@ -262,35 +230,24 @@ impl Extension for EditExtension {
     }
 }
 
-// ── find ──────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct FindArgs {
-    /// Fuzzy file-path query ranked by fff-search (e.g. `prompt_run`, `cage/runner`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     query: Option<String>,
-    /// Glob pattern over indexed paths (e.g. `*.rs`, `src/**/*.ts`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     glob: Option<String>,
-    /// Regular expression matched against relative file paths.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     regex: Option<String>,
-    /// Optional subdirectory or file path prefix to restrict results.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path: Option<String>,
-    /// Multiple directory or file paths to list or aggregate in a single grouped call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paths: Option<Vec<String>>,
-    /// Directory depth limit (`1` lists immediate files and subdirectories like `ls -1`; in `mode: "stats"` sets the aggregation bucket depth, default `1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     depth: Option<usize>,
-    /// Output mode: `files` (default), `dirs` (list subdirectories up to `depth`), or `stats` (aggregate file counts, exact line counts, and byte sizes per directory from RAM in <1ms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
-    /// When true, include exact line counts and byte sizes for each file or directory (replaces `wc -l` and `du`).
     #[serde(default)]
     include_stats: bool,
-    /// Maximum number of entries to return (default: 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_results: Option<usize>,
 }
@@ -355,44 +312,30 @@ impl Extension for FindExtension {
     }
 }
 
-// ── grep ──────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct GrepArgs {
-    /// Text or regex query to search for (supports fff path/extension filters too).
     #[serde(default, alias = "pattern", skip_serializing_if = "Option::is_none")]
     query: Option<String>,
-    /// Search multiple literal patterns in a single Aho-Corasick pass (OR semantics).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     patterns: Option<Vec<String>>,
-    /// Optional subdirectory or file prefix to restrict matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path: Option<String>,
-    /// Optional file glob filter (e.g. `*.rs`, `src/**/*.tsx`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     glob: Option<String>,
-    /// Matching mode: `auto` (default), `literal`, `regex`, or `fuzzy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
-    /// Case handling: `smart` (default), `sensitive`, or `insensitive`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     case_mode: Option<String>,
-    /// Symmetric context lines before and after each match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     context: Option<usize>,
-    /// Context lines before each match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     before_context: Option<usize>,
-    /// Context lines after each match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     after_context: Option<usize>,
-    /// When true, return only lines that look like symbol definitions (`fn`, `struct`, `class`, etc.).
     #[serde(default)]
     definitions_only: bool,
-    /// Output format: `content` (default), `files_with_matches`, or `count`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     output_mode: Option<String>,
-    /// Maximum matches to return (default: 500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_results: Option<usize>,
 }
@@ -524,11 +467,9 @@ mod tests {
         std::fs::create_dir_all(workspace.join("src")).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
 
-        // Write an outside secret file that Seatbelt MUST deny to the worker.
         let secret_path = outside.join("secret.txt");
         std::fs::write(&secret_path, "TOP_SECRET_OUTSIDE_DATA").unwrap();
 
-        // Write workspace fixtures including a large file (>64 KiB) and a long line (>2 KiB).
         let long_line = format!(
             "pub fn needle_long_line() -> &'static str {{ \"{}\" }}",
             "x".repeat(2048)
@@ -578,7 +519,6 @@ mod tests {
 
         let ctx = test_ctx(&workspace, "e2e-worker-sess");
 
-        // 1. Cold read of big file (>64 KiB) must return ALL 2500 lines with zero truncation.
         let res = read_ext
             .execute(ToolArguments::new(r#"{"path":"src/big.txt"}"#), &ctx)
             .await
@@ -592,7 +532,6 @@ mod tests {
             .contains("line-2500: payload-alpha-beta-gamma-delta"));
         assert!(!res.output.contains("truncated"));
 
-        // 2. Warm cached parallel reads execute concurrently over the same persistent worker.
         let t0 = Instant::now();
         let (r1, r2, r3, r4) = tokio::join!(
             read_ext.execute(
@@ -620,7 +559,6 @@ mod tests {
         );
         eprintln!("4 parallel warm worker calls completed in {elapsed:?}");
 
-        // 3. Write & Edit update disk, cache, and fff index synchronously with diff presentation.
         let w = write_ext
             .execute(
                 ToolArguments::new(
@@ -687,7 +625,6 @@ mod tests {
             "find multi-path list failed: {multi_list:?}"
         );
 
-        // 4. Seatbelt kernel enforcement MUST deny reading outside the workspace!
         let outside_args = serde_json::to_string(&ReadArgs {
             path: Some(secret_path.display().to_string()),
             offset: None,
@@ -708,7 +645,6 @@ mod tests {
             "outside secret leaked!"
         );
 
-        // 5. External mutation via `bash` is automatically synced into `fff-search`.
         let bash_res = cage
             .run_caged(
                 "e2e-worker-sess",
@@ -720,7 +656,6 @@ mod tests {
             .unwrap();
         assert!(bash_res.is_success(), "bash failed: {bash_res:?}");
 
-        // Allow the background fire-and-forget Sync to complete, then find/grep it.
         let mut found = false;
         for _ in 0..20 {
             let f = find_ext
@@ -738,8 +673,6 @@ mod tests {
             "fff-search index should pick up file created by bash"
         );
 
-        // 6. Tracked turn with caged `bash rm -f src/engine.rs` + `edit` -> one-click Undo
-        // restores deleted file from out-of-cage CoW backup and resyncs worker index.
         let orig_engine = std::fs::read_to_string(workspace.join("src/engine.rs")).unwrap();
         undo_tracker.begin_turn("e2e-worker-sess", &workspace, "Accidental delete");
         let rm_res = cage
@@ -749,7 +682,6 @@ mod tests {
         assert!(rm_res.is_success(), "rm failed: {rm_res:?}");
         assert!(!workspace.join("src/engine.rs").exists());
 
-        // Caged bash MUST NOT be able to tamper with the out-of-cage undo store!
         let tamper = cage
             .run_caged(
                 "e2e-worker-sess",
@@ -788,7 +720,6 @@ mod tests {
             "worker grep must see restored file after undo: {g_restored:?}"
         );
 
-        // Clean up persistent worker for session.
         cage.deprovision("e2e-worker-sess").await;
     }
 }

@@ -1,5 +1,3 @@
-//! API client for local or OpenAI-compatible chat providers.
-
 pub mod client;
 mod error;
 pub mod models;

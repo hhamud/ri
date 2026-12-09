@@ -347,8 +347,6 @@ fn p4_login_reference_sequences(cx: &mut TestAppContext) {
         .run(&strategy, |actions| {
             let mut context = context.borrow_mut();
             let (panel, sent, cx) = setup(&mut context);
-            // Independent model: only Idle starts; only current Login completion saves;
-            // cancellation invalidates; only matching acknowledgement ends Saving.
             let mut model = Phase::Idle;
             let mut id = 0u64;
             let mut saves = 0usize;

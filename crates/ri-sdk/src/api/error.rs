@@ -1,11 +1,7 @@
-//! Shared handling for error bodies returned by OpenAI-compatible providers.
-
 use serde::Deserialize;
 
 const MAX_PROVIDER_ERROR_CHARS: usize = 500;
 
-/// Extract a useful, bounded error detail without exposing an arbitrarily
-/// large provider response to logs or user interfaces.
 #[derive(Deserialize)]
 struct ProviderErrorEnvelope {
     error: ProviderError,
@@ -28,36 +24,18 @@ pub fn provider_error_detail(body: &str) -> Option<String> {
     Some(detail.chars().take(MAX_PROVIDER_ERROR_CHARS).collect())
 }
 
-/// A provider refusal that means "this request does not fit the model window".
-///
-/// Providers state the same fact in their own words — vLLM and OpenAI name the
-/// maximum and what was requested, Anthropic writes `tokens > maximum`, Gemini
-/// puts both counts in parentheses — so both numbers are optional. A rejection
-/// with neither number still says the request was too long, which is enough to
-/// fold history and retry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ContextLengthRejection {
-    /// The window the provider enforces, when the message names one.
-    ///
-    /// This is the only authoritative answer to "how large is this model's
-    /// context?", so callers learn it instead of guessing.
     pub window: Option<usize>,
-    /// The token count the provider measured in the request it refused.
     pub requested: Option<usize>,
 }
 
 impl ContextLengthRejection {
-    /// Whether the message stated no number at all.
     pub fn is_unquantified(&self) -> bool {
         self.window.is_none() && self.requested.is_none()
     }
 }
 
-/// Phrases a provider uses only when the request outgrew the context window.
-///
-/// Deliberately narrow: an error that merely mentions a window elsewhere (a
-/// quota note, a model listing) must not be read as a refusal, because the
-/// caller reacts by folding history.
 const CONTEXT_LENGTH_PHRASES: &[&str] = &[
     "maximum context length",
     "context_length_exceeded",
@@ -74,7 +52,6 @@ const CONTEXT_LENGTH_PHRASES: &[&str] = &[
     "too many tokens",
 ];
 
-/// Markers whose following number is the model's window.
 const WINDOW_MARKERS: &[&str] = &[
     "maximum context length is",
     "maximum context length of",
@@ -89,7 +66,6 @@ const WINDOW_MARKERS: &[&str] = &[
     "tokens >",
 ];
 
-/// Markers whose following number is what the provider counted in the request.
 const REQUESTED_MARKERS: &[&str] = &[
     "you requested",
     "your messages resulted in",
@@ -98,10 +74,6 @@ const REQUESTED_MARKERS: &[&str] = &[
     "request was",
 ];
 
-/// Read a provider's context-length rejection out of an error body.
-///
-/// Returns `None` for every other failure, so callers can keep treating those
-/// as plain errors.
 pub fn context_length_rejection(body: &str) -> Option<ContextLengthRejection> {
     let haystack = body.to_ascii_lowercase();
     if !CONTEXT_LENGTH_PHRASES
@@ -116,7 +88,6 @@ pub fn context_length_rejection(body: &str) -> Option<ContextLengthRejection> {
     })
 }
 
-/// First positive number that follows any of `markers`, earliest marker first.
 fn first_number_after(haystack: &str, markers: &[&str]) -> Option<usize> {
     let mut best: Option<(usize, usize)> = None;
     for marker in markers {
@@ -127,8 +98,6 @@ fn first_number_after(haystack: &str, markers: &[&str]) -> Option<usize> {
         let Some(number) = number_from(&haystack[after..]) else {
             continue;
         };
-        // The earliest marker wins: a message lists the window before it
-        // explains the request ("...window is 1M... you requested 3.7M").
         if best.is_none_or(|(position, _)| at < position) {
             best = Some((at, number));
         }
@@ -136,7 +105,6 @@ fn first_number_after(haystack: &str, markers: &[&str]) -> Option<usize> {
     best.map(|(_, number)| number)
 }
 
-/// Parse the first number in `text`, tolerating `1,048,576`-style grouping.
 fn number_from(text: &str) -> Option<usize> {
     let start = text.find(|c: char| c.is_ascii_digit())?;
     let digits: String = text[start..]
@@ -174,8 +142,6 @@ mod tests {
 
     #[test]
     fn a_vllm_refusal_names_the_window_and_what_was_requested() {
-        // The exact body that dead-ended a 1M-token model: the window is
-        // authoritative, so it is read back rather than guessed.
         let rejection = context_length_rejection(
             r#"{"object":"error","message":"This model's maximum context length is 1048576 tokens. However, you requested 3713882 tokens (3713882 in the messages, 0 in the completion). Please reduce the length of the messages or completion.","type":"BadRequestError","code":400}"#,
         )
@@ -238,8 +204,6 @@ mod tests {
 
     #[test]
     fn a_quota_note_mentioning_tokens_is_not_a_context_refusal() {
-        // "tokens" alone is not a refusal: folding history here would be a
-        // reaction to an unrelated failure.
         assert_eq!(
             context_length_rejection(
                 r#"{"error":{"message":"You exceeded your current quota of 10000 tokens for this plan"}}"#,

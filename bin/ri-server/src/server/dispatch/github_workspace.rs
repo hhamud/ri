@@ -1,6 +1,3 @@
-//! Server contract for cloning a GitHub project, working in it, and pushing.
-//! GitHub is a local HTTP stand-in. It records requests and never leaves the machine.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -147,7 +144,6 @@ struct Hit {
 struct Api {
     hits: Mutex<Vec<Hit>>,
     polls: std::sync::atomic::AtomicUsize,
-    /// 0 pending-then-token, 1 access_denied, 2 expired_token, 3 pending forever, 4 slow_down then token.
     poll_mode: std::sync::atomic::AtomicU8,
     user_fail: std::sync::atomic::AtomicBool,
     list_many: std::sync::atomic::AtomicBool,
@@ -640,8 +636,6 @@ async fn github_clone_push_and_register() {
     assert_eq!(fs::read_to_string(&token_file).unwrap().trim(), TOKEN);
     api.poll_mode.store(0, std::sync::atomic::Ordering::SeqCst);
 
-    // Real local repositories exercise Git's index, ignores, history, modes,
-    // symlinks and non-fast-forward rejection; GitHub login remains HTTP-mocked.
     let git_root = dir.path().join("remotes");
     let seed = dir.path().join("seed");
     fs::create_dir_all(&seed).unwrap();
@@ -862,7 +856,6 @@ async fn github_clone_push_and_register() {
     assert_eq!(git_test(&checkout, &["status", "--porcelain"]), "");
     assert_eq!(world.rows().await, prior);
 
-    // Local commits made through bash are pushed too, even with a clean tree.
     fs::write(checkout.join("local.txt"), "local commit").unwrap();
     git_test(&checkout, &["add", "local.txt"]);
     git_test(&checkout, &["commit", "-m", "Local"]);
@@ -882,7 +875,6 @@ async fn github_clone_push_and_register() {
         "local commit"
     );
 
-    // Advance the remote independently, then verify we preserve local edits.
     let other = dir.path().join("other");
     git_test(dir.path(), &["clone", remote.to_str().unwrap(), "other"]);
     fs::write(other.join("remote.txt"), "remote edit").unwrap();
@@ -911,7 +903,6 @@ async fn github_clone_push_and_register() {
         "changed"
     );
     assert_eq!(world.rows().await, prior);
-    // Reconcile through normal git without discarding that local edit.
     git_test(&checkout, &["merge", "--ff-only", "FETCH_HEAD"]);
 
     let saved_origin = git_test(&checkout, &["config", "--get", "remote.origin.url"]);
@@ -937,7 +928,6 @@ async fn github_clone_push_and_register() {
     assert_eq!(git_test(&remote, &["rev-parse", "main"]), remote_head);
     git_test(&checkout, &["config", "remote.origin.url", &saved_origin]);
 
-    // An editable local Git config must not run helpers on the server.
     let marker = dir.path().join("filter-ran");
     git_test(
         &checkout,
@@ -964,7 +954,6 @@ async fn github_clone_push_and_register() {
     git_test(&checkout, &["config", "--remove-section", "filter.evil"]);
     fs::remove_file(checkout.join(".gitattributes")).unwrap();
 
-    // Remote rejection after commit creation leaves the local commit intact.
     let hook = remote.join("hooks/pre-receive");
     fs::write(&hook, "#!/bin/sh\necho rejected >&2\nexit 1\n").unwrap();
     #[cfg(unix)]
@@ -1061,9 +1050,6 @@ async fn github_clone_push_and_register() {
         "github:acme/widgets"
     );
 
-    // A directory that is not a Git checkout is refused, and left exactly as it
-    // was. The marker that used to describe an API snapshot no longer exists,
-    // so there is nothing to convert from.
     git_test(
         &git_root.join("acme"),
         &["clone", "--bare", seed.to_str().unwrap(), "legacy.git"],
@@ -1096,7 +1082,6 @@ async fn github_clone_push_and_register() {
             .any(|message| format!("{message:?}").contains("not a Git checkout")),
         "{refused:?}"
     );
-    // The user's files are untouched: refusing is not a destructive migration.
     assert_eq!(
         fs::read_to_string(legacy.join("README.md")).unwrap(),
         "my edited readme"

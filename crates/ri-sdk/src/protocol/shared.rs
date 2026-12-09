@@ -1,30 +1,21 @@
-//! WebSocket protocol for server-client communication
-
-// re-exported for downstream crates
 use crate::api::ModelCapabilities;
 use crate::tool::ToolPresentation;
 use serde::{Deserialize, Serialize};
 
-/// Transient provider failure; the current turn is still active.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConnectionRetryStatus {
-    /// The upcoming request attempt (1-based, including the original request).
     pub attempt: u32,
     pub max_attempts: u32,
     pub delay_ms: u64,
-    /// Safe summary only: never includes URLs, credentials, or response bodies.
     pub reason: String,
 }
 
-/// Error codes for server messages
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     AuthenticationFailed,
     SessionNotFound,
     InvalidMessage,
-    /// The request was well-formed but its payload was rejected (e.g. a path
-    /// outside the allowed server root).
     InvalidRequest,
     ToolExecutionFailed,
     RateLimitExceeded,
@@ -33,7 +24,6 @@ pub enum ErrorCode {
     ProviderError,
 }
 
-/// Token usage information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenUsage {
     pub prompt_tokens: u32,
@@ -43,7 +33,6 @@ pub struct TokenUsage {
     pub cache_miss_tokens: u32,
 }
 
-/// Per-model usage rollup for the Usage page.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelUsageCost {
     pub model: String,
@@ -54,7 +43,6 @@ pub struct ModelUsageCost {
     pub cost: f64,
 }
 
-/// One persisted usage record for the Usage log tab.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct UsageLogEntry {
     pub model: String,
@@ -67,7 +55,6 @@ pub struct UsageLogEntry {
     pub session_id: String,
 }
 
-/// Daily token totals for the Usage overview chart.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DailyUsage {
     pub date: String,
@@ -76,7 +63,6 @@ pub struct DailyUsage {
     pub completion_tokens: u64,
 }
 
-/// Tool execution output
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolOutput {
     pub success: bool,
@@ -84,7 +70,6 @@ pub struct ToolOutput {
     pub error: Option<String>,
 }
 
-/// Tool call info for history messages
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallInfo {
     pub id: String,
@@ -92,7 +77,6 @@ pub struct ToolCallInfo {
     pub arguments: String,
 }
 
-/// Single history entry within a HistoryBatch
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub role: crate::message::MessageRole,
@@ -113,14 +97,10 @@ pub struct HistoryEntry {
     pub entry_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_id: Option<String>,
-    /// RFC3339 timestamp of when the entry was originally created, so clients
-    /// can render the original time across history replay instead of
-    /// re-stamping on every load. Optional for backward compatibility.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
 }
 
-/// Tree node data sent from server to client
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreeNode {
     pub id: String,
@@ -128,13 +108,10 @@ pub struct TreeNode {
     pub role: crate::message::MessageRole,
     pub preview: String,
     pub depth: usize,
-    /// Whether this node has children
     pub has_children: bool,
-    /// Entry type (message, branch_summary, etc.)
     pub entry_type: crate::message::EntryKind,
 }
 
-/// Session summary for history list
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionSummaryData {
     pub session_id: String,
@@ -145,26 +122,16 @@ pub struct SessionSummaryData {
     pub is_pinned: bool,
     #[serde(default)]
     pub run_state: crate::message::RunState,
-    /// Workspace this session is bound to ("general" when unset).
     #[serde(default)]
     pub workspace_id: String,
-    /// Whether this session is archived. Archived sessions stay listed (so they
-    /// remain resumable) but are shown in the drawer's Archived view, not the
-    /// active list. Defaults to false for peers that predate the field.
     #[serde(default)]
     pub is_archived: bool,
-    /// The session that delegated this one, when it is a subagent session.
-    /// Omitted for main sessions and for peers that predate the field, so a
-    /// reader that does not know about nesting still sees a flat list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_session_id: Option<String>,
-    /// Execution access tier for this session (`workspace`, `custom`, `full_host`).
-    /// Omitted when `workspace` for backwards-compatibility and compact payloads.
     #[serde(default, skip_serializing_if = "SessionAccessMode::is_workspace_ref")]
     pub access_mode: SessionAccessMode,
 }
 
-/// Model summary for provider-backed model discovery
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModelSummaryData {
     pub id: String,
@@ -179,7 +146,6 @@ pub struct ModelSummaryData {
     pub capabilities: Option<ModelCapabilities>,
 }
 
-/// Task lifecycle event kind
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEventKind {
@@ -192,7 +158,6 @@ pub enum TaskEventKind {
     Cancelled,
 }
 
-/// Task event payload sent over websocket
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskEventPayload {
     pub task_id: String,
@@ -209,7 +174,6 @@ pub struct TaskEventPayload {
     pub session_id: Option<String>,
 }
 
-/// Background task summary payload
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskSummaryPayload {
     pub total: usize,
@@ -219,7 +183,6 @@ pub struct TaskSummaryPayload {
     pub failed: usize,
 }
 
-/// Task snapshot payload used on start/reconnect
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskSnapshotPayload {
     pub session_id: Option<String>,
@@ -227,7 +190,6 @@ pub struct TaskSnapshotPayload {
     pub summary: TaskSummaryPayload,
 }
 
-/// Provider balance info.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProviderBalance {
     pub provider: String,
@@ -235,15 +197,6 @@ pub struct ProviderBalance {
     pub currency: String,
 }
 
-/// The metering window a provider limit is expressed over.
-///
-/// Providers meter subscriptions over rolling windows, not calendar months: a
-/// five-hour window that clears itself and a weekly one that does not. These are
-/// the two windows RI counts usage in, and the two a user can set a ceiling on.
-///
-/// They belong to subscriptions only. An API key is billed by the token and a
-/// local model is not billed at all, so neither has a window to fill or a
-/// ceiling to approach — see [`PlanKind::windows`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitWindow {
@@ -252,7 +205,6 @@ pub enum LimitWindow {
 }
 
 impl LimitWindow {
-    /// Every window, longest last, in the order the Limits page draws them.
     pub const ALL: [LimitWindow; 2] = [LimitWindow::FiveHour, LimitWindow::Weekly];
 
     pub fn as_str(self) -> &'static str {
@@ -262,7 +214,6 @@ impl LimitWindow {
         }
     }
 
-    /// Human label for a meter's heading.
     pub fn label(self) -> &'static str {
         match self {
             LimitWindow::FiveHour => "5-hour window",
@@ -270,7 +221,6 @@ impl LimitWindow {
         }
     }
 
-    /// Window length in seconds. The unit the rolling window is summed over.
     pub fn period_secs(self) -> i64 {
         match self {
             LimitWindow::FiveHour => 5 * 60 * 60,
@@ -279,7 +229,6 @@ impl LimitWindow {
     }
 }
 
-/// What a connection is: a subscription seat, a metered API key, or a local model.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanKind {
@@ -298,13 +247,6 @@ impl PlanKind {
         }
     }
 
-    /// The rolling windows this kind of connection is metered in.
-    ///
-    /// Only a subscription has windows: the provider counts a seat's usage over
-    /// a five-hour and a weekly window and throttles it. An API key is billed by
-    /// the token, and a local model is not billed at all, so RI has nothing to
-    /// sum over a period for either — reporting a window for them would mean
-    /// inventing one, and a percentage against a ceiling nobody applies.
     pub fn windows(self) -> &'static [LimitWindow] {
         match self {
             PlanKind::Subscription => &LimitWindow::ALL,
@@ -312,17 +254,11 @@ impl PlanKind {
         }
     }
 
-    /// Whether a ceiling on `window` has anything to apply to for this kind.
     pub fn meters(self, window: LimitWindow) -> bool {
         self.windows().contains(&window)
     }
 }
 
-/// Where a window's numbers came from.
-///
-/// `Provider` is a figure the provider itself reported. `Local` is RI's own
-/// count of the requests it sent. The page keeps them visually distinct so an
-/// estimate is never mistaken for a provider number.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitSource {
@@ -331,27 +267,17 @@ pub enum LimitSource {
     Local,
 }
 
-/// What a plan's limit cards should say.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanStatus {
-    /// Under the ceiling in every window.
     #[default]
     Healthy,
-    /// Within the last slice of a ceiling. Still usable.
     NearLimit,
-    /// A window is at or past its ceiling.
     Reached,
-    /// Usage is counted, but no ceiling is set, so there is no percentage to give.
     Unmetered,
-    /// Nothing has been recorded in any window.
     NoData,
-    /// The connection has no rolling window — it is billed by the token, so
-    /// there is nothing to meter and no ceiling to approach.
     PerToken,
-    /// The provider has no credential, so nothing can be sent to it.
     CredentialMissing,
-    /// The OAuth grant expired or was revoked; signing in again is required.
     SignedOut,
 }
 
@@ -369,7 +295,6 @@ impl PlanStatus {
         }
     }
 
-    /// Whether the status means the connection can keep taking requests.
     pub fn is_usable(self) -> bool {
         matches!(
             self,
@@ -382,18 +307,13 @@ impl PlanStatus {
     }
 }
 
-/// Usage inside one rolling window, plus the time it clears.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UsageWindow {
     pub window: LimitWindow,
-    /// Prompt, cache and completion tokens sent through this provider.
     pub used_tokens: u64,
     pub requests: u64,
-    /// The user's ceiling for this window in tokens. `None` means none is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ceiling_tokens: Option<u64>,
-    /// Absolute clock time the window clears. Present only when it holds usage:
-    /// an empty window has nothing to wait for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clears_at: Option<i64>,
     #[serde(default)]
@@ -401,13 +321,11 @@ pub struct UsageWindow {
 }
 
 impl UsageWindow {
-    /// Used divided by the ceiling, clamped to `0..=1`. `None` without a ceiling.
     pub fn used_ratio(&self) -> Option<f32> {
         let ceiling = self.ceiling_tokens.filter(|c| *c > 0)?;
         Some((self.used_tokens as f64 / ceiling as f64).clamp(0.0, 1.0) as f32)
     }
 
-    /// True once the window is at or past its ceiling.
     pub fn is_spent(&self) -> bool {
         self.ceiling_tokens
             .filter(|c| *c > 0)
@@ -415,7 +333,6 @@ impl UsageWindow {
     }
 }
 
-/// One connection's limits: the windows it is metered in, and where it stands.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PlanLimits {
     pub provider: String,
@@ -423,20 +340,13 @@ pub struct PlanLimits {
     pub kind: PlanKind,
     #[serde(default)]
     pub status: PlanStatus,
-    /// The windows this plan is metered in, shortest first — empty for a kind
-    /// that has none, such as an API key ([`PlanKind::windows`]).
     #[serde(default)]
     pub windows: Vec<UsageWindow>,
-    /// A line the card can show under the meters, when there is something to say
-    /// (why a plan is paused, or that a provider publishes no window data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
 impl PlanLimits {
-    /// The window a meter should show: the first one that is spent, else the
-    /// busiest, so a paused plan reads as paused rather than as its quietest
-    /// number.
     pub fn tightest(&self) -> Option<&UsageWindow> {
         self.windows
             .iter()
@@ -454,7 +364,6 @@ impl PlanLimits {
             .or_else(|| self.windows.iter().max_by_key(|w| w.used_tokens))
     }
 
-    /// The soonest window that clears, for the summary's "next reset".
     pub fn next_reset(&self) -> Option<(LimitWindow, i64)> {
         self.windows
             .iter()
@@ -463,7 +372,6 @@ impl PlanLimits {
     }
 }
 
-/// Annotation for batch-editing LLM outputs
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditAnnotation {
     pub start: usize,
@@ -475,8 +383,6 @@ pub struct EditAnnotation {
 mod session_summary_tests {
     use super::SessionSummaryData;
 
-    /// R1: `is_archived` decodes as false when a peer omits it, and round-trips
-    /// when present, so mixed-version clients agree on the archive state.
     #[derive(serde::Serialize)]
     struct LegacySummary {
         session_id: &'static str,
@@ -527,8 +433,6 @@ mod session_summary_tests {
             "the flag survives a serialize/deserialize"
         );
 
-        // Lineage and default access_mode are optional on the wire: a main
-        // Workspace session omits both, while a child/host session carries them.
         let serialized = serde_json::to_string(&with).unwrap();
         assert!(
             !serialized.contains("parent_session_id"),
@@ -573,16 +477,12 @@ mod session_summary_tests {
     }
 }
 
-/// Execution access tier for an individual session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionAccessMode {
-    /// Default: sandboxed to the active workspace + per-session scratch directory.
     #[default]
     Workspace,
-    /// Sandboxed, plus explicit per-session filesystem grants and optional host localhost access.
     Custom,
-    /// Unrestricted execution on the host machine (optionally keeping credential guard).
     FullHost,
 }
 
@@ -604,38 +504,29 @@ impl SessionAccessMode {
     }
 }
 
-/// Lifetime / auto-relock scope for `SessionAccessMode::FullHost`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostAccessScope {
-    /// Automatically reverts to `Workspace` once the next assistant turn completes.
     SingleTurn,
-    /// Automatically reverts to `Workspace` once `expires_at_unix` (UTC unix seconds) passes.
-    Timed { expires_at_unix: i64 },
-    /// Stays active until the user locks it or ends the session.
+    Timed {
+        expires_at_unix: i64,
+    },
     #[default]
     Session,
 }
 
-/// Per-session execution access policy. Always defaults to `Workspace`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SessionAccessPolicy {
     #[serde(default)]
     pub mode: SessionAccessMode,
-    /// Extra filesystem rules applied in `Custom` mode (session-scoped).
     #[serde(default)]
     pub extra_fs_rules: Vec<CageFsRule>,
-    /// Allow connecting to host localhost services (e.g. local LLM / DB) in `Custom` mode.
     #[serde(default)]
     pub allow_localhost: bool,
-    /// Auto-relock scope used in `FullHost` mode.
     #[serde(default)]
     pub scope: HostAccessScope,
-    /// When true in `FullHost` mode, keep Seatbelt denies on `~/.ssh`, Keychains,
-    /// `protected_paths`, and `ri`'s database while allowing all other host access.
     #[serde(default)]
     pub credential_guard: bool,
-    /// Whether delegated subagents inherit `FullHost` access (otherwise they stay in `Workspace`).
     #[serde(default)]
     pub subagents_inherit: bool,
 }
@@ -655,14 +546,8 @@ impl SessionAccessPolicy {
     }
 }
 
-/// One filesystem permission rule in the cage-policy editor.
-///
-/// The same shape is stored in `server_config.cage_fs_rules` (as JSON) and
-/// carried over the wire, so the desktop and the policy compiler agree on
-/// exactly one representation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct CageFsRule {
-    /// Absolute path on the server host.
     pub path: String,
     #[serde(default)]
     pub read: bool,
@@ -682,7 +567,6 @@ impl CageFsRule {
         }
     }
 
-    /// True when every mode bit is clear: an explicit deny.
     pub fn is_deny(&self) -> bool {
         !self.read && !self.write && !self.exec
     }
@@ -698,47 +582,30 @@ impl CageFsRule {
     }
 }
 
-/// Editable cage-policy defaults, shared by Settings and the server.
-///
-/// These are defaults for *new* sessions; running sessions keep the policy
-/// they were provisioned with. Built-in denies (protected paths, credentials,
-/// other sessions) always win over a rule here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CagePolicySettings {
-    /// Allow a session to connect to TCP listeners it created itself.
     #[serde(default)]
     pub connect_loopback: bool,
-    /// "hermetic" | "public" | "allowlist".
     #[serde(default = "default_cage_posture")]
     pub net_posture: String,
-    /// CIDRs or addresses an allowlist posture may reach.
     #[serde(default)]
     pub net_allowlist: Vec<String>,
-    /// DNS resolvers sessions may use.
     #[serde(default)]
     pub net_dns: Vec<String>,
-    /// Shared read/execute directories.
     #[serde(default)]
     pub exec_dirs: Vec<String>,
-    /// Paths sessions may never touch.
     #[serde(default)]
     pub protected_paths: Vec<String>,
-    /// Extra filesystem rules; a rule with all mode bits clear is a deny.
     #[serde(default)]
     pub fs_rules: Vec<CageFsRule>,
-    /// Aggregate process limit per session.
     #[serde(default)]
     pub pids_max: Option<u32>,
-    /// Default command timeout in seconds; zero means the built-in default.
     #[serde(default)]
     pub timeout_secs: u64,
-    /// Server-level gate allowing individual sessions to opt into Full Computer (`full_host`) mode.
     #[serde(default)]
     pub allow_unrestricted_host: bool,
-    /// Pre-select Credential Guard when enabling Full Computer mode.
     #[serde(default = "default_true")]
     pub default_credential_guard: bool,
-    /// Optional idle timeout in minutes before Full Computer mode auto-relocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrestricted_idle_timeout_mins: Option<u32>,
 }

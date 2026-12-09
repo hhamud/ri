@@ -1,6 +1,3 @@
-//! Experimental Seatbelt backend. Opt-in via `macos-sandbox`; this is not eBPF.
-//! Unsupported policies are rejected before any child process is launched.
-
 mod profile;
 pub use profile::{
     compile_guarded_host_profile, compile_profile, compile_profile_with_localhost,

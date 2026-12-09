@@ -1,8 +1,3 @@
-//! Versioned JSON-RPC contracts shared by desktop and automation clients.
-//!
-//! The raw JSON is confined to envelopes; every method has concrete parameters
-//! and a concrete result. Request IDs correlate messages, not durable executions.
-
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -99,14 +94,6 @@ impl RpcError {
     }
 }
 
-/// The desktop's application operations, carried over RPC so the app can use
-/// one transport. `app.command` accepts one unpromoted application operation; every
-/// reply arrives as an `app.event` notification on the same connection. New
-/// integrations should prefer the domain methods (`runs.*`, `sessions.create`,
-/// `model.complete`); this bridge exists so the existing desktop can move
-/// without a forty-method surface, and its operations can be promoted one at a
-/// time. Attach, interactive prompt submission and interrupt already have
-/// dedicated methods in `ri-sdk-protocol-client::rpc`.
 pub const APP_COMMAND: &str = "app.command";
 pub const APP_EVENT: &str = "app.event";
 
@@ -118,7 +105,6 @@ pub const PROVIDER_FAILED: i32 = -32010;
 pub const DEADLINE_EXCEEDED: i32 = -32011;
 pub const CANCELLED: i32 = -32012;
 
-/// A schema-described method, suitable for a typed client or generated bindings.
 pub trait Method {
     const NAME: &'static str;
     type Params: Serialize + DeserializeOwned + JsonSchema;
@@ -141,14 +127,12 @@ pub struct InitializeResult {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EventRecovery {
-    /// Token notifications are transient; recover final state using runs.get.
     RunSnapshot,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelSelection {
-    /// Exact configured provider identity; a URL/key cannot be supplied here.
     pub provider: Option<String>,
     pub model: Option<String>,
 }
@@ -171,7 +155,6 @@ pub struct CompleteParams {
     pub selection: ModelSelection,
     pub max_output_tokens: Option<u32>,
     pub thinking: Option<Thinking>,
-    /// Server execution deadline, 1..=600 seconds; defaults to 120.
     pub timeout_secs: Option<u64>,
 }
 
@@ -196,7 +179,6 @@ pub enum FinishReason {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CompleteResult {
     pub text: String,
-    /// None means the provider did not report token usage, not zero consumption.
     pub usage: Option<Usage>,
     pub provider: String,
     pub model: String,
@@ -231,9 +213,7 @@ pub struct CreateSessionResult {
 pub struct StartRunParams {
     pub session_id: SessionId,
     pub prompt: String,
-    /// Scoped to this session. Reusing a key with different input is an error.
     pub request_key: Option<String>,
-    /// Includes time waiting for the session; defaults to 600, maximum 3600.
     pub timeout_secs: Option<u64>,
 }
 
@@ -407,10 +387,6 @@ pub fn method_schemas() -> Vec<MethodSchema> {
     schemas
 }
 
-/// `app.command` params are the desktop's typed application message: a `type`
-/// tag naming the operation plus that operation's fields. The individual shapes
-/// are documented by the application protocol types, so the schema states the
-/// envelope rather than duplicating forty variants here.
 fn app_command_schema() -> schemars::schema::RootSchema {
     use schemars::schema::{InstanceType, Metadata, RootSchema, SchemaObject};
     RootSchema {

@@ -1,18 +1,11 @@
-//! Panel dispatch handlers — web panel state, actions, snapshots.
-
 use super::session::DispatchCtx;
 use ri_sdk::{protocol::client::PanelImage, session::PanelState};
 use ri_session::SessionManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// The stored result of one panel command: written here, read back by the
-/// browser extension, so both sides agree on one shape instead of re-deriving
-/// it from untyped keys. Absent fields are omitted, which is also what the
-/// extension means by "no image" and "no page text".
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub(crate) struct PanelResult {
-    /// Acknowledgement commands only; `ok = false` records a refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ok: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +45,6 @@ pub(crate) async fn handle_save_panel_state(
     }
 }
 
-/// Panel replies are accepted only from the session that owns the request.
 async fn owns_request(
     ctx: &DispatchCtx<'_>,
     current_session: &Option<Arc<SessionManager>>,
@@ -136,14 +128,10 @@ pub(crate) mod tests {
     use tempfile::TempDir;
     use tokio::sync::{mpsc, RwLock};
 
-    /// Everything a `DispatchCtx` borrows, so a test can answer a request
-    /// through the same handlers the server uses. Shared with the sibling
-    /// dispatch test modules so they exercise handlers, not just pure functions.
     pub(crate) struct World {
         pub(crate) dir: TempDir,
         pub(crate) db: Arc<Database>,
         pub(crate) tx: mpsc::UnboundedSender<ServerMessage>,
-        /// What the handler under test sent back.
         pub(crate) rx: mpsc::UnboundedReceiver<ServerMessage>,
         pub(crate) runtime: RuntimeConfig,
         pub(crate) tool_registry: Arc<ToolRegistry>,
@@ -207,8 +195,6 @@ pub(crate) mod tests {
             }
         }
 
-        /// A session manager backed by a real `sessions` row: panel requests
-        /// reference the owner by foreign key, exactly as at runtime.
         async fn session(&self, id: &str) -> Arc<SessionManager> {
             sqlx::query("INSERT INTO sessions (id, profile_id, title) VALUES (?, '', 'test')")
                 .bind(id)
@@ -232,9 +218,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// The whole handshake: the tool queues a request and waits, the embedded
-    /// host answers it with a snapshot, and the page text is what the model
-    /// gets back rather than a timeout.
     #[tokio::test]
     async fn desktop_snapshot_reaches_the_waiting_tool() {
         let world = World::open().await;
@@ -268,7 +251,6 @@ pub(crate) mod tests {
             ..ToolContext::default()
         };
         let tool = browser.execute(ToolArguments::new(r#"{"action":"extract"}"#), &tool_ctx);
-        // Bounded so a broken handshake fails instead of waiting forever.
         let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(tool, desktop)
         })
@@ -283,9 +265,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A snapshot that carries no page text still completes the request: a
-    /// page command that found nothing must not leave the tool waiting.
-    /// Replies are also accepted only from the session that asked.
     #[tokio::test]
     async fn only_the_owning_session_answers_a_request() {
         let world = World::open().await;

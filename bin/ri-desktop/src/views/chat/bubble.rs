@@ -1,6 +1,5 @@
 use super::*;
 
-/// One row of the transcript.
 pub fn message_bubble(
     theme: Theme,
     frost: Frost,
@@ -9,10 +8,6 @@ pub fn message_bubble(
     row: RowState,
 ) -> AnyElement {
     let has_prose = !message.content.trim().is_empty();
-    // A collapsed member of a work log takes no space, but only when it says
-    // nothing of its own: a tool call, or a row with no prose. The head carries
-    // the summary and always paints, and prose stays on the page — a turn that
-    // keeps working must not erase what it already said on its way to a call.
     if !row.work_open && row.place.folds_into_log(message.role, has_prose) {
         return div()
             .id(message.id.clone())
@@ -20,9 +15,6 @@ pub fn message_bubble(
             .overflow_hidden()
             .into_any_element();
     }
-    // An annotation amends the transcript; it is not a turn and it is not speech.
-    // A slim wand row with a count pill, out of the way of the conversation it
-    // revises - ri-web gives it the same treatment.
     if message.entry_type == Some(ri_sdk::message::EntryKind::Annotation) {
         let count = message
             .annotation_notes
@@ -34,9 +26,6 @@ pub fn message_bubble(
             annotation_row(theme, frost, count).into_any_element(),
         );
     }
-    // A compaction is a fact about context, not something anyone said. It draws
-    // as a slim divider so the transcript below it reads as a summary of work
-    // already done rather than as a turn that lost messages.
     if message.entry_type == Some(ri_sdk::message::EntryKind::Compaction) {
         return turn_frame(
             theme,
@@ -57,9 +46,6 @@ pub fn message_bubble(
         .reasoning
         .as_deref()
         .filter(|text| !text.trim().is_empty());
-    // Each row draws its own thought while the log is open, so thoughts
-    // interleave with the calls around them: a thought that followed a tool
-    // call appears after it instead of being hoisted above the run.
     let thought = if row.paint_thinking {
         row.thinking.clone()
     } else {
@@ -75,9 +61,6 @@ pub fn message_bubble(
         .flatten()
         .filter_map(|block| match block {
             crate::state::ContentBlock::ImageUrl { url, name, .. } => {
-                // Uploaded images are labelled by the filename stored with the
-                // block: `url` is a base64 `data:` URL, so there is no basename
-                // to fall back to.
                 if let Some(name) = name {
                     return Some(name.clone());
                 }
@@ -90,7 +73,6 @@ pub fn message_bubble(
         })
         .collect();
 
-    // A seam in the log, not a message. It stays on the reading column.
     if message.role == MessageRole::System {
         return turn_frame(
             theme,
@@ -111,7 +93,6 @@ pub fn message_bubble(
         );
     }
 
-    // An incident, not a remark: a destructive rail and a wash.
     if message.role == MessageRole::Error {
         return turn_frame(
             theme,
@@ -137,8 +118,6 @@ pub fn message_bubble(
         );
     }
 
-    // Tool calls share the turn's work log. The head draws the summary; every
-    // member draws its step only while that log is open.
     if message.role == MessageRole::Tool {
         let failed = message.tool_status == Some(ToolStatus::Error);
         let summary = work_bar_summary(
@@ -192,9 +171,6 @@ pub fn message_bubble(
         );
     }
 
-    // The model said this on the way to a tool call. The call folds into the
-    // log; the words do not. Hiding them made a streamed answer vanish the
-    // moment the model kept working, and come back only when the log opened.
     if row.place.narration {
         let text = content.trim().to_string();
         return turn_frame(
@@ -260,7 +236,6 @@ pub fn message_bubble(
         );
     }
 
-    // Nothing of its own to paint, and not the head: the log owns the row.
     if row.place.folds_into_log(message.role, has_prose)
         && message.artifact_chip.is_none()
         && row.files.is_empty()
@@ -276,8 +251,6 @@ pub fn message_bubble(
         &work_headline_for(&row, false),
         row.work_preview.as_ref().map(AsRef::as_ref).or(reasoning),
     );
-    // A plain answer is not a work log. The bar exists only when this turn
-    // has a thought or tool calls to summarize.
     let show_work = row.place.work_head && !summary.is_empty();
     let duration = if row.metrics.gutter <= 14. || summary.is_empty() {
         String::new()
@@ -415,7 +388,6 @@ pub fn message_bubble(
     )
 }
 
-/// Shared width of the transcript and the composer. Both center this frame.
 pub(in crate::views::chat) const READING_PX: f32 = 840.0;
 
 fn turn_frame(theme: Theme, row: &RowState, child: AnyElement) -> AnyElement {
@@ -489,10 +461,6 @@ fn turn_frame(theme: Theme, row: &RowState, child: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// Plain text, or a mouse-selectable block when the host is present.
-///
-/// Explicit lines share one id so a drag can cross them. Each line is shaped
-/// on its own: one `shape_text` across several newlines mis-assigns runs.
 pub(in crate::views::chat) fn drawn_text(
     prose: &Option<ProseHost>,
     id: impl Into<gpui::SharedString>,

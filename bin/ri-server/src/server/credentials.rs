@@ -1,8 +1,3 @@
-//! Server-side provider credential resolution and OAuth refresh.
-//!
-//! Static API keys stay on the fast path. OAuth access and refresh tokens are
-//! read only here, refreshed before expiry, and never returned to the client.
-
 use crate::server::db::{provider::ProvidersRepository, Database};
 use reqwest::Client;
 use serde::Deserialize;
@@ -52,9 +47,6 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Accept only the supported providers' HTTPS token endpoints. The
-/// check is applied both when metadata is persisted and immediately before a
-/// refresh, so a manually edited database cannot redirect token traffic.
 pub(crate) fn validate_oauth_endpoint(endpoint: &str) -> bool {
     let Ok(url) = url::Url::parse(endpoint.trim()) else {
         return false;
@@ -77,8 +69,6 @@ pub(crate) fn validate_oauth_endpoint(endpoint: &str) -> bool {
             && url.fragment().is_none())
 }
 
-/// The refresh lock for one provider. Two concurrent refreshes of the same
-/// provider serialise; different providers never block each other.
 async fn lock_for_provider(db: &Database, provider_name: &str) -> Arc<Mutex<()>> {
     let mut locks = db.credential_locks.lock().await;
     locks
@@ -181,8 +171,6 @@ async fn refresh_oauth_credential(
         .unwrap_or(3600);
     let expires_at = now_secs().saturating_add(expires_in);
 
-    // The access token, rotated refresh token, and expiry are committed as one
-    // row update. The previous credential remains intact if this fails.
     let mut tx = db.pool().begin().await.map_err(CredentialError::Database)?;
     sqlx::query(
         "UPDATE provider_oauth_credentials
@@ -201,8 +189,6 @@ async fn refresh_oauth_credential(
     Ok(access_token.to_string())
 }
 
-/// Bearer to keep on the active model. An API key wins. Otherwise the stored
-/// OAuth access token is the bearer; a later request refreshes it.
 pub(crate) async fn stored_bearer(
     db: &Database,
     provider_name: &str,
@@ -221,9 +207,6 @@ pub(crate) async fn stored_bearer(
 }
 
 impl Database {
-    /// Resolve the credential used for a provider request. An empty static key
-    /// is treated as absent; an OAuth credential is refreshed before its
-    /// expiry skew and concurrent refreshes for one provider are serialized.
     pub(crate) async fn resolve_provider_credential(
         &self,
         provider_name: &str,
@@ -265,8 +248,6 @@ impl Database {
         let lock = lock_for_provider(self, provider_name).await;
         let _guard = lock.lock().await;
 
-        // Another request may have completed the refresh while this request
-        // waited for the provider lock.
         let current = load_oauth_credential(self, provider_name)
             .await?
             .ok_or(CredentialError::InvalidConfiguration)?;

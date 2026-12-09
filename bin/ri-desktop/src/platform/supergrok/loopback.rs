@@ -8,8 +8,6 @@ use super::super::error::{PlatformError, PlatformErrorKind, Result};
 use super::*;
 
 pub(super) fn bind_loopback() -> Result<(TcpListener, String)> {
-    // xAI's public client is registered for this exact loopback URL.
-    // Another port never receives the redirect.
     let listener = TcpListener::bind(("127.0.0.1", PREFERRED_PORT)).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AddrInUse {
             PlatformError::new(
@@ -27,8 +25,6 @@ pub(super) fn bind_loopback() -> Result<(TcpListener, String)> {
     Ok((listener, LOOPBACK_REDIRECT.to_string()))
 }
 
-/// The system browser redirects to the loopback listener. A paste is only
-/// a manual stand-in for that redirect.
 pub(super) fn wait_for_grant(
     listener: TcpListener,
     expected_state: &str,
@@ -90,14 +86,10 @@ pub(super) fn wait_for_grant(
     }
 }
 
-/// `Ok` ends the wait. `None` keeps it open (CORS preflight, or the wrong path).
 pub(super) fn handle_callback(
     mut stream: TcpStream,
     expected_state: &str,
 ) -> Option<Result<Grant>> {
-    // The listener is nonblocking so the wait can also watch cancel and paste.
-    // An accepted socket inherits that and would drop the browser request if
-    // it arrives a moment after connect. Read it as a normal blocking socket.
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buf = [0u8; 8192];

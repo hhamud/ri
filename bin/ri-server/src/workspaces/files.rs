@@ -1,9 +1,3 @@
-//! Workspace files (plan §5.1 "its files", §5.5 document pipeline).
-//!
-//! Files live as real directories on the server disk
-//! (`~/.ri/workspaces/<id>/shared/…`); the `workspace_files` table mirrors
-//! metadata and the FTS index carries extracted text for unified search.
-
 use base64::Engine;
 use ri_sdk::protocol::workspace::WorkspaceFileData;
 use std::path::{Component, Path, PathBuf};
@@ -22,10 +16,6 @@ pub enum WorkspacePathError {
     Root(#[from] std::io::Error),
 }
 
-/// Resolve a workspace-relative path without normalizing unsafe input into a
-/// different apparent path. Existing targets and symlink parents are checked
-/// against the canonical workspace root; new targets validate their nearest
-/// existing parent before appending safe components.
 pub fn resolve_workspace_path(root: &Path, relative: &str) -> Result<PathBuf, WorkspacePathError> {
     if relative.is_empty() || relative.contains('\0') {
         return Err(WorkspacePathError::UnsafeComponent);
@@ -80,14 +70,6 @@ pub struct WorkspaceFileRepository {
 }
 
 impl WorkspaceFileRepository {
-    /// Resolve the on-disk workspace root, mirroring
-    /// `ContextService::path_for`: prefer the registered `root_dir`
-    /// (directory = workspace identity) and fall back to the legacy
-    /// `base_dir/<id>/` layout only when `root_dir` is empty/missing.
-    ///
-    /// DB failures are propagated (never silently fall back to a different
-    /// managed path): a failed `root_dir` lookup must not redirect file
-    /// operations to `base_dir/<id>/`.
     async fn workspace_root_for(&self, workspace_id: &str) -> Result<PathBuf, sqlx::Error> {
         let root_dir: Option<String> =
             sqlx::query_scalar("SELECT root_dir FROM workspaces WHERE id = ?")
@@ -100,21 +82,14 @@ impl WorkspaceFileRepository {
         })
     }
 
-    /// Canonicalized root for `strip_prefix` / trash placement. Falls back
-    /// to the raw path when the root is missing (list returns empty; upload
-    /// creates the root first so this succeeds there).
     fn canonical_root(raw_root: &Path) -> PathBuf {
         std::fs::canonicalize(raw_root).unwrap_or_else(|_| raw_root.to_path_buf())
     }
 
-    /// Resolve a relative path against an already-resolved root (single DB
-    /// lookup per operation — callers must reuse the same `raw_root` for
-    /// containment and mutation so the root cannot change in between).
     fn resolve_in_root(root: &Path, relative: &str) -> Option<PathBuf> {
         resolve_workspace_path(root, relative).ok()
     }
 
-    /// List files under a relative dir (default: root). Recursive walk.
     pub async fn list(
         &self,
         workspace_id: &str,
@@ -138,7 +113,6 @@ impl WorkspaceFileRepository {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
-                    // The .trash dir is hidden from listings (§6.11).
                     if entry.file_name() == ".trash" {
                         continue;
                     }
@@ -168,8 +142,6 @@ impl WorkspaceFileRepository {
         Ok(files)
     }
 
-    /// Write an uploaded document into the workspace dir, extract text and
-    /// index it in FTS. Returns the file metadata.
     pub async fn upload(
         &self,
         workspace_id: &str,
@@ -182,11 +154,6 @@ impl WorkspaceFileRepository {
             .map_err(|e| WorkspaceFileError::Decode(e.to_string()))?;
 
         let dir_rel = relative_dir.unwrap_or("shared");
-        // Ensure the workspace root exists before resolving: a missing
-        // managed `base_dir/<id>/` dir (or a removed registered root) must
-        // not surface as "escapes the workspace". Traversal/symlink checks
-        // still run inside `resolve_workspace_path` on the canonical root.
-        // Single DB lookup: `raw_root` is reused for containment and mutation.
         let raw_root = self
             .workspace_root_for(workspace_id)
             .await
@@ -200,11 +167,6 @@ impl WorkspaceFileRepository {
         let target = dir.join(&safe_name);
         std::fs::write(&target, &bytes).map_err(WorkspaceFileError::Io)?;
 
-        // The relative path is the directory we already checked plus the
-        // sanitized name. `strip_prefix` against a canonical root fails when
-        // the written path and the root disagree (symlink, /var vs
-        // /private/var), which used to fail the upload after the bytes were
-        // already on disk.
         let rel_str = format!("{dir_rel}/{safe_name}");
         let size = bytes.len() as u64;
         let mime = mime_guess::from_path(&target)
@@ -212,13 +174,7 @@ impl WorkspaceFileRepository {
             .to_string();
         let updated_at = chrono::Utc::now().to_rfc3339();
 
-        // Extract text (PDF/DOCX/OCR) and index into FTS.
         let text = super::documents::extract_text(&target);
-        // Capture the image body once, at upload: the client already handed
-        // it to us as base64, so this costs no extra read, and every later
-        // prompt turn can take the payload straight from here instead of
-        // re-reading and re-encoding the file (see `resolve_attachments`).
-        // Non-images stay NULL — we never store a base64 copy of documents.
         let stored_b64: Option<&str> = mime.starts_with("image/").then_some(data_b64);
         sqlx::query(
             "INSERT INTO workspace_files (workspace_id, path, name, size, mime, updated_at, data_b64)
@@ -244,8 +200,6 @@ impl WorkspaceFileRepository {
         } else {
             text
         };
-        // SQLite rejects NUL in a TEXT column. A text file can contain one,
-        // and that used to fail the upload after the file was already saved.
         let indexed_text = indexed_text.replace('\0', "");
         if let Err(error) = (super::SearchRepository {
             pool: self.pool.clone(),
@@ -272,9 +226,6 @@ impl WorkspaceFileRepository {
         })
     }
 
-    /// Delete a file (moves it to `.trash/` — reversible, plan §6.11).
-    /// The FTS row is removed so search stops showing it; the metadata row
-    /// is kept with a `.trash/` path so restore can find it.
     pub async fn delete(
         &self,
         workspace_id: &str,
@@ -290,14 +241,11 @@ impl WorkspaceFileRepository {
         if target.is_file() {
             let trash = canon_root.join(".trash");
             let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S");
-            // Keep the ORIGINAL relative path in the trash name so restore
-            // can move the file back exactly: .trash/<relative>.<stamp>
             let dest = trash.join(format!("{relative}.{stamp}"));
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent).map_err(WorkspaceFileError::Io)?;
             }
             std::fs::rename(&target, &dest).map_err(WorkspaceFileError::Io)?;
-            // Keep the metadata row pointing at the trash path.
             sqlx::query("UPDATE workspace_files SET path = ?, updated_at = datetime('now') WHERE workspace_id = ? AND path = ?")
                 .bind(dest.strip_prefix(&canon_root).map_err(|e| WorkspaceFileError::Path(e.to_string()))?.to_string_lossy().to_string())
                 .bind(workspace_id)
@@ -321,9 +269,6 @@ impl WorkspaceFileRepository {
         Ok(())
     }
 
-    /// Restore a trashed file to its original location (plan §6.11).
-    /// `relative` is the ORIGINAL workspace-relative path; the newest
-    /// matching `.trash/` entry is moved back and re-indexed.
     pub async fn restore(
         &self,
         workspace_id: &str,
@@ -339,8 +284,6 @@ impl WorkspaceFileRepository {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(relative);
-        // Newest matching trash entry wins: exact original-path prefix
-        // first, then base-name prefix (so callers can restore by name).
         let mut exact: Vec<(String, std::path::PathBuf)> = Vec::new();
         let mut by_name: Vec<(String, std::path::PathBuf)> = Vec::new();
         let mut stack = vec![trash.clone()];
@@ -376,7 +319,6 @@ impl WorkspaceFileRepository {
         let Some((trash_rel, trashed)) = candidates.last() else {
             return Ok(None);
         };
-        // Derive the original relative path: strip the trailing .<stamp>.
         let original_rel = trash_rel
             .rsplit_once('.')
             .map(|(orig, _stamp)| orig.to_string())
@@ -433,7 +375,6 @@ impl WorkspaceFileRepository {
     }
 }
 
-/// Keep upload names filesystem-safe (no slashes, no dot-dot).
 fn sanitize_name(name: &str) -> String {
     let base = name
         .rsplit('/')
@@ -490,7 +431,6 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].path, file.path);
 
-        // Text was indexed for search.
         let hits = store.search().query("hello world", None).await.unwrap();
         assert!(hits
             .iter()
@@ -515,7 +455,6 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(b"precious bytes");
         repo.upload(&ws.id, None, "keep.txt", &b64).await.unwrap();
 
-        // Delete → gone from the listing, present in .trash, not searchable.
         repo.delete(&ws.id, "shared/keep.txt").await.unwrap();
         let list = repo.list(&ws.id, None).await.unwrap();
         assert!(
@@ -538,7 +477,6 @@ mod tests {
             "file must move to .trash"
         );
 
-        // Restore → back in the listing and searchable again.
         let restored = repo
             .restore(&ws.id, "shared/keep.txt")
             .await
@@ -632,10 +570,6 @@ mod tests {
         ));
     }
 
-    /// Regression: a missing managed `base_dir/<id>/` dir must not surface
-    /// as "target directory escapes the workspace". This is the live
-    /// Electron failure: `upload_workspace_file` with a folder workspace,
-    /// `path: null` (→ default `shared/`), filename + base64.
     #[tokio::test]
     async fn upload_recreates_missing_managed_dir() {
         let (store, _dir) = test_store().await;
@@ -649,8 +583,6 @@ mod tests {
             base_dir: store.base_dir.clone(),
         };
 
-        // Simulate the live gateway state: managed dir was never seeded or
-        // was removed on disk (both folder workspaces list empty).
         let managed = store.base_dir.join(&ws.id);
         if managed.exists() {
             std::fs::remove_dir_all(&managed).unwrap();
@@ -660,7 +592,6 @@ mod tests {
             "precondition: managed workspace dir is missing"
         );
 
-        // Exact Electron envelope shape: path None, filename, base64 bytes.
         let b64 = base64::engine::general_purpose::STANDARD.encode(b"live bytes");
         let file = repo
             .upload(&ws.id, None, "note.txt", &b64)
@@ -673,9 +604,6 @@ mod tests {
         assert!(list.iter().any(|f| f.path == "shared/note.txt"));
     }
 
-    /// Regression: registered folder workspaces must store files under
-    /// `root_dir`, not the legacy `base_dir/<id>/` tree. Covers the Electron
-    /// `upload_workspace_file` with `path: null` against a registered root.
     #[tokio::test]
     async fn upload_to_registered_root_uses_registered_dir() {
         let (store, dir) = test_store().await;
@@ -691,7 +619,6 @@ mod tests {
             base_dir: store.base_dir.clone(),
         };
 
-        // Electron's exact op: path null → default `shared/`.
         let b64 = base64::engine::general_purpose::STANDARD.encode(b"registered bytes");
         let file = repo
             .upload(&ws.id, None, "note.txt", &b64)
@@ -703,14 +630,12 @@ mod tests {
             "file must land under the registered root_dir"
         );
 
-        // Must NOT land under the legacy managed tree.
         let legacy = store.base_dir.join(&ws.id);
         assert!(
             !legacy.join("shared").join("note.txt").exists(),
             "registered upload must not write to base_dir/<id>/"
         );
 
-        // Listing + explicit subdir uploads also resolve under root_dir.
         let list = repo.list(&ws.id, None).await.unwrap();
         assert!(list.iter().any(|f| f.path == "shared/note.txt"));
 
@@ -722,9 +647,6 @@ mod tests {
         assert!(ws_dir.join("docs").join("a.txt").is_file());
     }
 
-    /// Regression: a `root_dir` lookup failure must propagate instead of
-    /// silently falling back to `base_dir/<id>/` (which would redirect file
-    /// operations to a different workspace path).
     #[tokio::test]
     async fn root_db_failure_does_not_fallback_to_managed_path() {
         let (store, _dir) = test_store().await;
@@ -742,20 +664,16 @@ mod tests {
             std::fs::remove_dir_all(&managed).unwrap();
         }
 
-        // Break the root lookup: subsequent `SELECT root_dir` must fail.
         sqlx::query("DROP TABLE workspaces")
             .execute(&store.db)
             .await
             .unwrap();
 
-        // list (sqlx::Error) must propagate, not return empty via fallback.
         assert!(
             repo.list(&ws.id, None).await.is_err(),
             "list must propagate the root_dir DB failure"
         );
 
-        // upload (WorkspaceFileError::Db) must propagate, not succeed under
-        // the managed fallback path.
         let b64 = base64::engine::general_purpose::STANDARD.encode(b"nope");
         let err = repo
             .upload(&ws.id, None, "note.txt", &b64)

@@ -1,4 +1,3 @@
-//! Agent-owned execution progress, separate from user-controlled workspace todos.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +30,6 @@ pub struct ExecutionStep {
 pub struct ExecutionPlan {
     pub goal: String,
     pub status: ExecutionStatus,
-    /// Progress, focused clarification questions, or the specific blocker.
     pub summary: String,
     pub steps: Vec<ExecutionStep>,
 }

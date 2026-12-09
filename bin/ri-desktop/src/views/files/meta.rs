@@ -2,9 +2,6 @@ use super::*;
 use crate::callbacks::ClickHandler;
 use gpui::InteractiveElement;
 
-/// Confirm deleting one file. The row menu asks for this: the file is gone from
-/// the workspace once it runs, so the destructive item is never the one click
-/// away from View.
 pub(super) fn file_delete_modal(
     theme: Theme,
     name: String,
@@ -174,8 +171,6 @@ pub(super) fn format_size(bytes: u64) -> String {
     }
 }
 
-/// Row metadata: `PNG · 248 KB · 2h ago` reads at 11px, so the unit is the one
-/// a reader recognises rather than the login of the old mock.
 pub(super) fn format_size_quiet(bytes: u64) -> String {
     if bytes >= 1_048_576 {
         format!("{:.1} MB", bytes as f32 / 1_048_576.0)

@@ -1,7 +1,3 @@
-//! Session search: `⌘F` opens it, the rows say where a session lives and when
-//! it was last touched, the keyboard moves the highlight, Enter opens it, and a
-//! search with no hits offers the way back instead of a blank panel.
-
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::ServerMessage;
 
@@ -24,7 +20,6 @@ fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     (Desktop { app, inject }, cx)
 }
 
-/// What ⌘F reaches. Focus is set the way the binding's handler sets it.
 fn open_search(desktop: &Desktop, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         desktop.app.update(cx, |app, cx| {
@@ -77,7 +72,6 @@ fn two_sessions(desktop: &Desktop, cx: &mut VisualTestContext) {
     );
 }
 
-/// ⌘F opens the dialog and the footer states the keys it answers to.
 #[gpui::test]
 fn cmd_f_opens_the_search_dialog(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -94,8 +88,6 @@ fn cmd_f_opens_the_search_dialog(cx: &mut TestAppContext) {
     );
 }
 
-/// Enter opens the highlighted row. The first row is highlighted on open, so a
-/// reader can type a name and press Enter without touching the mouse.
 #[gpui::test]
 fn enter_opens_the_highlighted_session(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -125,15 +117,12 @@ fn enter_opens_the_highlighted_session(cx: &mut TestAppContext) {
     );
 }
 
-/// A search with no hits names the query and offers the clear, not a blank box.
 #[gpui::test]
 fn a_search_with_no_hits_offers_the_way_back(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     two_sessions(&desktop, cx);
     open_search(&desktop, cx);
     cx.run_until_parked();
-    // Type it: the field is the source of truth for the query, and the shell
-    // copies the field into state on every frame.
     cx.simulate_input("nothing-matches");
     cx.run_until_parked();
     assert!(

@@ -3,30 +3,24 @@ use crate::protocol::shared::*;
 use crate::tool::ToolPresentation;
 use serde::{Deserialize, Serialize};
 
-/// Action kinds the AI's web_panel tool asks the panel to perform on the
-/// rendered Shadow-DOM page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelActionKind {
-    /// Render self-contained HTML supplied in `value`, without a local server.
     RenderHtml,
     Click,
     Fill,
     Extract,
-    /// Capture a PNG screenshot of the current page. The client replies with
-    /// a `PanelSnapshot` carrying `image` (base64 PNG data + name).
     Screenshot,
     Eval,
 }
 
-/// Messages from server to client
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum ServerMessage {
-    /// Discard partial text/reasoning from the current model turn, not history.
     #[serde(rename = "stream_reset")]
-    StreamReset { session_id: String },
-    /// None clears the transient retry indicator once connected or stopped.
+    StreamReset {
+        session_id: String,
+    },
     #[serde(rename = "connection_retry")]
     ConnectionRetry {
         session_id: String,
@@ -48,11 +42,8 @@ pub enum ServerMessage {
     #[serde(rename = "message_chunk")]
     MessageChunk {
         content: String,
-        /// Absent on older servers. Missing must not reject the whole chunk.
         #[serde(default)]
         reasoning: Option<String>,
-        /// The session this chunk belongs to. Empty on older servers; a client
-        /// that cannot tell falls back to its own streaming-session guess.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
@@ -62,18 +53,15 @@ pub enum ServerMessage {
         call_id: String,
         name: String,
         arguments: String,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
 
-    /// Streaming tool argument text — sent as LLM generates tool call arguments
     #[serde(rename = "tool_text_delta")]
     ToolTextDelta {
         call_id: String,
         name: String,
         text: String,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
@@ -85,17 +73,14 @@ pub enum ServerMessage {
         success: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         presentation: Option<ToolPresentation>,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
 
-    /// Incremental tool output streamed during long-running execution
     #[serde(rename = "tool_progress")]
     ToolProgress {
         call_id: String,
         output_chunk: String,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
@@ -104,12 +89,10 @@ pub enum ServerMessage {
     MessageComplete {
         message_id: String,
         usage: TokenUsage,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
 
-    /// The durable session entry for a live user or assistant message.
     #[serde(rename = "entry_persisted")]
     EntryPersisted {
         session_id: String,
@@ -122,12 +105,10 @@ pub enum ServerMessage {
     ProcessingStatus {
         active: bool,
         queued: usize,
-        /// See `MessageChunk::session_id`.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         session_id: String,
     },
 
-    /// Final completion of the entire interaction (stops the spinner)
     #[serde(rename = "interaction_complete")]
     InteractionComplete {
         usage: TokenUsage,
@@ -143,33 +124,23 @@ pub enum ServerMessage {
     InteractionInterrupted,
 
     #[serde(rename = "error")]
-    Error { code: ErrorCode, message: String },
+    Error {
+        code: ErrorCode,
+        message: String,
+    },
 
-    /// Something the reader should see once and then forget — an archive that
-    /// kept a worktree behind, say. Not an error: nothing was refused, no turn
-    /// stopped, and there is nothing to fix in the chat.
     #[serde(rename = "notice")]
-    Notice { message: String },
+    Notice {
+        message: String,
+    },
 
-    /// The engine folded finished work into a summary by itself.
-    ///
-    /// Not an error and not a message: the transcript below this point is the
-    /// summary plus whatever stayed verbatim, so a reader who is not told
-    /// otherwise sees messages disappear with no explanation. The token pair is
-    /// what makes the notice worth reading — "folded 40 messages" is noise,
-    /// "148.2k → 6.1k" is the context the fold released.
     #[serde(rename = "context_compacted")]
     ContextCompacted {
         session_id: String,
-        /// Messages the summary replaced.
         folded_messages: usize,
-        /// Messages after the fold point that stayed verbatim.
         kept_messages: usize,
-        /// What the request cost before the fold.
         tokens_before: u32,
-        /// What it costs after — the part that answers "was that worth it?".
         tokens_after: u32,
-        /// Why it folded: a completed checklist step, or window pressure.
         reason: String,
     },
 
@@ -193,7 +164,6 @@ pub enum ServerMessage {
         created_at: Option<String>,
     },
 
-    /// Batched history entries for faster session loading
     #[serde(rename = "history_batch")]
     HistoryBatch {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -203,57 +173,62 @@ pub enum ServerMessage {
     #[serde(rename = "pong")]
     Pong,
 
-    /// Tree data for conversation visualization
     #[serde(rename = "tree_data")]
-    TreeData { nodes: Vec<TreeNode> },
+    TreeData {
+        nodes: Vec<TreeNode>,
+    },
 
-    /// List of sessions for history view
     #[serde(rename = "sessions_list")]
-    SessionsList { sessions: Vec<SessionSummaryData> },
+    SessionsList {
+        sessions: Vec<SessionSummaryData>,
+    },
 
-    /// List of available models for the active provider
     #[serde(rename = "models_list")]
     ModelsList {
         models: Vec<ModelSummaryData>,
         current_model: String,
     },
 
-    /// Active model changed
     #[serde(rename = "model_changed")]
-    ModelChanged { provider: String, model_id: String },
+    ModelChanged {
+        provider: String,
+        model_id: String,
+    },
 
-    /// List of available tools
     #[serde(rename = "tools_list")]
-    ToolsList { tools: Vec<String> },
+    ToolsList {
+        tools: Vec<String>,
+    },
 
-    /// Provider management
     #[serde(rename = "providers_list")]
     ProvidersList {
         providers: Vec<crate::config::ProviderSummary>,
     },
 
     #[serde(rename = "provider_added")]
-    ProviderAdded { name: String },
+    ProviderAdded {
+        name: String,
+    },
 
     #[serde(rename = "provider_removed")]
-    ProviderRemoved { name: String },
+    ProviderRemoved {
+        name: String,
+    },
 
-    /// A provider's cached model catalog was (re)populated. Emitted after
-    /// `add_provider` auto-refresh and after `refresh_models`.
     #[serde(rename = "provider_models_refreshed")]
     ProviderModelsRefreshed {
         provider_name: String,
         models: Vec<ModelSummaryData>,
     },
 
-    /// Session management
     #[serde(rename = "session_deleted")]
-    SessionDeleted { session_id: String },
+    SessionDeleted {
+        session_id: String,
+    },
 
     #[serde(rename = "all_sessions_deleted")]
     AllSessionsDeleted,
 
-    /// Fork completed successfully
     #[serde(rename = "fork_completed")]
     ForkCompleted {
         new_session_id: String,
@@ -263,21 +238,21 @@ pub enum ServerMessage {
         parent_name: Option<String>,
     },
 
-    /// Message was edited — history will replay from that point
     #[serde(rename = "message_edited")]
-    MessageEdited { entry_id: String },
+    MessageEdited {
+        entry_id: String,
+    },
 
-    /// Background task lifecycle update
     #[serde(rename = "task_event")]
-    TaskEvent { event: TaskEventPayload },
+    TaskEvent {
+        event: TaskEventPayload,
+    },
 
-    /// Background task snapshot
     #[serde(rename = "task_snapshot")]
-    TaskSnapshot { snapshot: TaskSnapshotPayload },
+    TaskSnapshot {
+        snapshot: TaskSnapshotPayload,
+    },
 
-    /// Navigate the client's local browser panel to the given URL. The
-    /// frontend replies with a `PanelActionAck` (correlated via
-    /// `request_id`) once the page has loaded (or failed to load).
     #[serde(rename = "panel_navigate")]
     PanelNavigate {
         request_id: String,
@@ -293,10 +268,6 @@ pub enum ServerMessage {
         session_id: String,
     },
 
-    /// Ask the browser panel to perform a DOM action on the rendered page
-    /// (click, fill an input, extract text/html, or run gated JS). The frontend
-    /// replies with a `PanelActionAck` (and, for extract, a `PanelSnapshot`),
-    /// correlated via `request_id`.
     #[serde(rename = "panel_tool_command")]
     PanelToolCommand {
         request_id: String,
@@ -311,19 +282,16 @@ pub enum ServerMessage {
         js: Option<String>,
     },
 
-    /// Artifact version history sent on session load for undo/redo navigation
     #[serde(rename = "artifact_version_history")]
     ArtifactVersionHistory {
         versions: Vec<crate::session::ArtifactVersion>,
     },
 
-    /// A message was removed — frontend should truncate its message list
     #[serde(rename = "message_removed")]
-    MessageRemoved { entry_id: String },
+    MessageRemoved {
+        entry_id: String,
+    },
 
-    /// ri-cage enforcement audit event (denials observed by the eBPF LSM).
-    /// Streamed to the desktop app's audit view. `session_id` is `None`
-    /// when the event could not be attributed to a provisioned session.
     #[serde(rename = "cage_audit_event")]
     CageAuditEvent {
         session_id: Option<String>,
@@ -333,34 +301,29 @@ pub enum ServerMessage {
         pid: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         ts: Option<String>,
-        /// Tool attribution carried by spawn records (plan §6.4); None
-        /// for raw eBPF denial events.
         #[serde(skip_serializing_if = "Option::is_none")]
         tool: Option<String>,
     },
 
-    /// The current cage net posture (server setting).
     #[serde(rename = "net_posture")]
-    NetPosture { posture: NetPosture },
+    NetPosture {
+        posture: NetPosture,
+    },
 
-    /// The current editable cage-policy defaults (server setting).
     #[serde(rename = "cage_settings")]
     CageSettings {
         #[serde(flatten)]
         settings: CagePolicySettings,
     },
 
-    /// Effective execution access policy for a session (emitted on attach, update, or auto-relock).
     #[serde(rename = "session_access_updated")]
     SessionAccessUpdated {
         session_id: String,
         policy: SessionAccessPolicy,
-        /// Effective working directory used for bash commands in this session.
         #[serde(default)]
         effective_cwd: String,
     },
 
-    // ── Usage & Balance ────────────────────────────────────────────────
     #[serde(rename = "usage_data")]
     UsageData {
         total_prompt_tokens: u64,
@@ -382,9 +345,6 @@ pub enum ServerMessage {
         provider_balance: Vec<crate::protocol::shared::ProviderBalance>,
     },
 
-    /// One entry per provider, each carrying both rolling windows. `generated_at`
-    /// is the server clock the windows were summed at, in unix seconds, so the
-    /// page can say how stale it is instead of guessing.
     #[serde(rename = "limits_data")]
     LimitsData {
         #[serde(default)]
@@ -393,7 +353,6 @@ pub enum ServerMessage {
         generated_at: i64,
     },
 
-    // ── Workspaces / Todos / Inbox / Search (P2 desktop plan) ───────────
     #[serde(rename = "workspaces_list")]
     WorkspacesList {
         workspaces: Vec<crate::protocol::workspace::WorkspaceSummary>,
@@ -404,27 +363,27 @@ pub enum ServerMessage {
         workspace: crate::protocol::workspace::WorkspaceData,
     },
 
-    /// A GitHub publish finished for a workspace.
     #[serde(rename = "github_push")]
     GithubPush {
         workspace_id: String,
         message: String,
     },
 
-    /// The user must enter `user_code` at `verification_uri`.
     #[serde(rename = "github_login")]
     GithubLogin {
         user_code: String,
         verification_uri: String,
     },
 
-    /// GitHub accepted the stored token for this login.
     #[serde(rename = "github_account")]
-    GithubAccount { login: String },
+    GithubAccount {
+        login: String,
+    },
 
-    /// Repositories owned by the approved GitHub account.
     #[serde(rename = "github_repos")]
-    GithubRepos { repos: Vec<String> },
+    GithubRepos {
+        repos: Vec<String>,
+    },
 
     #[serde(rename = "workspace_updated")]
     WorkspaceUpdated {
@@ -437,8 +396,6 @@ pub enum ServerMessage {
         sessions: Vec<crate::protocol::workspace::WorkspaceSession>,
     },
 
-    /// Directory listing for the server directory picker. `parent` is the
-    /// directory above `path` (None when `path` is the server home).
     #[serde(rename = "server_directories")]
     ServerDirectories {
         path: String,
@@ -446,9 +403,6 @@ pub enum ServerMessage {
         entries: Vec<crate::protocol::workspace::ServerDirectoryEntry>,
     },
 
-    /// An SSH workspace command reached its machine. `home` is the remote home
-    /// directory, and the picker's first step opens there, so `path` and
-    /// `entries` are that directory's listing.
     #[serde(rename = "ssh_connected")]
     SshConnected {
         command: String,
@@ -458,8 +412,6 @@ pub enum ServerMessage {
         entries: Vec<crate::protocol::workspace::ServerDirectoryEntry>,
     },
 
-    /// Remote directory listing for the SSH folder picker. `parent` is the
-    /// directory above `path` (None at the remote root).
     #[serde(rename = "remote_directories")]
     RemoteDirectories {
         command: String,
@@ -468,10 +420,11 @@ pub enum ServerMessage {
         entries: Vec<crate::protocol::workspace::ServerDirectoryEntry>,
     },
 
-    /// `ConnectSsh`, `ListRemoteDirectories` or `RegisterSshWorkspace` failed.
-    /// `message` is safe to show: it is ssh's own stderr, trimmed.
     #[serde(rename = "ssh_operation_failed")]
-    SshOperationFailed { code: ErrorCode, message: String },
+    SshOperationFailed {
+        code: ErrorCode,
+        message: String,
+    },
 
     #[serde(rename = "workspace_files_list_v2")]
     WorkspaceFilesListV2 {
@@ -480,12 +433,17 @@ pub enum ServerMessage {
     },
 
     #[serde(rename = "workspace_files_updated")]
-    WorkspaceFilesUpdated { workspace_id: String },
-    /// A GitHub workspace/login operation failed. Carries the original
-    /// `ErrorCode` and display message without a `"github "` prefix.
-    GithubOperationFailed { code: ErrorCode, message: String },
-    /// `NewSessionInWorkspace` was refused before changing any state.
-    SessionInWorkspaceCreationFailed { code: ErrorCode, message: String },
+    WorkspaceFilesUpdated {
+        workspace_id: String,
+    },
+    GithubOperationFailed {
+        code: ErrorCode,
+        message: String,
+    },
+    SessionInWorkspaceCreationFailed {
+        code: ErrorCode,
+        message: String,
+    },
     WorkspaceFileActionFailed {
         action: crate::protocol::workspace::WorkspaceFileAction,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -528,15 +486,12 @@ pub enum ServerMessage {
         versions: Vec<crate::protocol::workspace::ContextVersion>,
     },
 
-    /// Current `agents.md` at the workspace directory root.
     #[serde(rename = "agents_md")]
     AgentsMd {
         workspace_id: String,
         content: String,
     },
 
-    /// Global server defaults (model + thinking) and whether a search key is
-    /// stored. The key itself is never sent to a client.
     #[serde(rename = "server_config")]
     ServerConfig {
         default_model: String,
@@ -545,14 +500,12 @@ pub enum ServerMessage {
         serper_configured: bool,
     },
 
-    /// Current tracked undo/redo history for a session.
     #[serde(rename = "undo_history")]
     UndoHistory {
         session_id: String,
         turns: Vec<crate::protocol::undo::UndoTurnSummary>,
     },
 
-    /// Outcome of an undo or redo request along with refreshed history.
     #[serde(rename = "undo_result")]
     UndoResult {
         result: crate::protocol::undo::UndoActionResult,
@@ -561,7 +514,6 @@ pub enum ServerMessage {
 }
 
 impl ServerMessage {
-    /// Create an authenticated message
     pub fn authenticated(session_id: impl Into<String>, model: impl Into<String>) -> Self {
         Self::Authenticated {
             session_id: session_id.into(),
@@ -572,7 +524,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create an authenticated message with thinking level
     pub fn authenticated_with_thinking(
         session_id: impl Into<String>,
         model: impl Into<String>,
@@ -589,7 +540,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a message chunk
     pub fn chunk(session_id: impl Into<String>, content: impl Into<String>) -> Self {
         Self::MessageChunk {
             content: content.into(),
@@ -598,7 +548,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a message chunk with reasoning
     pub fn chunk_with_reasoning(
         session_id: impl Into<String>,
         content: impl Into<String>,
@@ -611,7 +560,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a tool call message
     pub fn tool_call(
         session_id: impl Into<String>,
         call_id: impl Into<String>,
@@ -626,7 +574,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a streaming tool text delta for incremental content streaming
     pub fn tool_text_delta(
         session_id: impl Into<String>,
         call_id: impl Into<String>,
@@ -641,7 +588,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a tool result message
     pub fn tool_result(
         session_id: impl Into<String>,
         call_id: impl Into<String>,
@@ -658,7 +604,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create a message complete message (intermediate, doesn't stop spinner)
     pub fn complete(
         session_id: impl Into<String>,
         message_id: impl Into<String>,
@@ -671,7 +616,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create an incremental tool-output message
     pub fn tool_progress(
         session_id: impl Into<String>,
         call_id: impl Into<String>,
@@ -692,7 +636,6 @@ impl ServerMessage {
         }
     }
 
-    /// Create an interaction complete message (final, stops the spinner)
     pub fn interaction_complete(usage: TokenUsage) -> Self {
         Self::InteractionComplete {
             usage,
@@ -720,7 +663,6 @@ impl ServerMessage {
         Self::InteractionInterrupted
     }
 
-    /// Create an error message
     pub fn error(code: ErrorCode, message: impl Into<String>) -> Self {
         Self::Error {
             code,
@@ -728,14 +670,12 @@ impl ServerMessage {
         }
     }
 
-    /// Create a transient reader-facing notice (rendered as a toast)
     pub fn notice(message: impl Into<String>) -> Self {
         Self::Notice {
             message: message.into(),
         }
     }
 
-    /// Create a pong message
     pub fn pong() -> Self {
         Self::Pong
     }
@@ -754,12 +694,10 @@ impl ServerMessage {
         }
     }
 
-    /// Create a task event message
     pub fn task_event(event: TaskEventPayload) -> Self {
         Self::TaskEvent { event }
     }
 
-    /// Create a task snapshot message
     pub fn task_snapshot(snapshot: TaskSnapshotPayload) -> Self {
         Self::TaskSnapshot { snapshot }
     }
@@ -787,8 +725,6 @@ mod tests {
 
     #[test]
     fn server_config_payloads_without_the_flag_still_parse() {
-        // A reader that has the new field must accept a message written before
-        // it existed, or an older server breaks a newer desktop.
         let raw = r#"{"type": "server_config",
                       "payload": {"default_model": "m", "default_thinking_level": "low"}}"#;
         match serde_json::from_str::<ServerMessage>(raw).expect("decode legacy payload") {

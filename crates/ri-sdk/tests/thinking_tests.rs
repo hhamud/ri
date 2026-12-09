@@ -1,5 +1,3 @@
-//! Tests for ThinkingLevel feature
-
 use ri_sdk::config::{model_supports_reasoning_effort, ModelConfig, ThinkingLevel};
 
 #[test]

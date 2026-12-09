@@ -226,9 +226,6 @@ pub(super) fn primary_btn(
     primary_btn_enabled(theme, id, label, true, on_click)
 }
 
-/// A primary button that is offered only when it can do what it says. A
-/// disabled Save stays visible and keeps its label, so the reader can see what
-/// is missing rather than wonder where the button went.
 pub(super) fn primary_btn_enabled(
     theme: Theme,
     id: &'static str,
@@ -256,10 +253,6 @@ pub(super) fn primary_btn_enabled(
         .child(label)
 }
 
-/// A labelled field with the message it earned, when it has one.
-///
-/// The message sits under the field it is about, in the destructive colour, and
-/// carries the field's id so a test can say which field is complaining.
 pub(super) fn labeled_checked(
     theme: Theme,
     field: crate::settings_draft::SettingsField,
@@ -315,8 +308,6 @@ pub(super) fn ghost(
         .child(label)
 }
 
-/// Electron's Workspace Shortcuts row: a full-width bordered link with a
-/// leading glyph and a trailing `ArrowUpRight` affordance.
 pub(super) fn shortcut_row(
     theme: Theme,
     id: &'static str,
@@ -331,7 +322,6 @@ pub(super) fn shortcut_row(
         .py_3()
         .rounded_lg()
         .border_1()
-        // Electron draws these rows with `border-border/40`.
         .border_color(theme.border.opacity(0.4))
         .flex()
         .items_center()
@@ -352,10 +342,6 @@ pub(super) fn shortcut_row(
         .child(icon_at(Icon::ArrowUpRight, ICON_MD).text_color(theme.muted_foreground))
 }
 
-/// The finished-turn ping control. Its two buttons are exhaustive, so the
-/// reader picks the state rather than toggling a flag. The description sits
-/// under the title so a long sentence wraps inside the card instead of
-/// widening the row past the window.
 pub(super) fn completion_ping_switch(
     theme: Theme,
     current: CompletionPing,

@@ -1,6 +1,3 @@
-//! `/skills` end to end: typing the command, filtering, choosing with Enter,
-//! typing a prompt, and the text that reaches the transport.
-
 use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ClientMessage, PromptMode, ServerMessage};
 
@@ -66,8 +63,6 @@ fn connected(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     (desktop, cx)
 }
 
-/// Two protocol skills in the app's temporary skills folder. `explain` sorts
-/// first.
 fn write_skills(app: &Entity<RiApp>, cx: &mut VisualTestContext) {
     let home = cx
         .read_entity(app, |app, _| app.skills_home.clone())
@@ -88,7 +83,6 @@ fn write_skills(app: &Entity<RiApp>, cx: &mut VisualTestContext) {
     }
 }
 
-/// More skills than the six-row box can show, so the list has to scroll.
 fn write_many_skills(app: &Entity<RiApp>, cx: &mut VisualTestContext, count: usize) {
     let home = cx
         .read_entity(app, |app, _| app.skills_home.clone())
@@ -250,9 +244,6 @@ fn arrows_move_the_highlight_and_an_unmatched_filter_never_sends(cx: &mut TestAp
     assert!(cx.debug_bounds("skill-palette").is_some());
 }
 
-/// The list is taller than the box. ↓/↑ move the highlight *and* the list, or
-/// every row past the visible six would be selected off screen and the picker
-/// would look like the arrows do nothing.
 #[gpui::test]
 fn arrows_scroll_the_list_to_the_highlighted_row(cx: &mut TestAppContext) {
     let (desktop, cx) = connected(cx);
@@ -278,7 +269,6 @@ fn arrows_scroll_the_list_to_the_highlighted_row(cx: &mut TestAppContext) {
         "the highlighted row is inside the visible box: row {row:?} vs list {list:?}"
     );
 
-    // Back up: the list has to follow the other way too.
     for _ in 0..6 {
         cx.simulate_keystrokes("up");
         cx.run_until_parked();
@@ -293,7 +283,6 @@ fn arrows_scroll_the_list_to_the_highlighted_row(cx: &mut TestAppContext) {
         "moving up scrolls the row back into view: row {row:?} vs list {list:?}"
     );
 
-    // A new filter is a new list: it starts at the top, not at the old offset.
     cx.simulate_input(" skill-11");
     cx.run_until_parked();
     let row = cx
@@ -309,8 +298,6 @@ fn arrows_scroll_the_list_to_the_highlighted_row(cx: &mut TestAppContext) {
 fn new_skill_writes_a_file_and_the_chip_can_be_cleared(cx: &mut TestAppContext) {
     let (desktop, cx) = connected(cx);
     write_skills(&desktop.app, cx);
-    // A workspace whose checkout is not on this machine (a remote gateway) must
-    // not make the app write into a coincidental local path.
     dispatch(
         &desktop.app,
         cx,
@@ -422,8 +409,6 @@ fn edit_opens_the_editor_and_saves_the_body(cx: &mut TestAppContext) {
     );
 }
 
-/// Escape dismisses the editor the way Cancel does: nothing is written, and
-/// the picker it was opened from is still there to pick something else.
 #[gpui::test]
 fn escape_closes_the_editor_and_writes_nothing(cx: &mut TestAppContext) {
     let (desktop, cx) = connected(cx);
@@ -499,7 +484,6 @@ fn import_copies_claude_skills_into_the_global_root(cx: &mut TestAppContext) {
     );
 }
 
-/// The app's temporary skills folder, where `write_skills` put the fixtures.
 fn skills_home(desktop: &Desktop, cx: &mut VisualTestContext) -> std::path::PathBuf {
     cx.read_entity(&desktop.app, |app, _| app.skills_home.clone())
         .expect("offline apps get a temporary skills folder")
@@ -516,7 +500,6 @@ fn the_refresh_control_picks_up_a_file_written_while_the_picker_was_open(cx: &mu
     type_draft(&desktop, cx, "/skills");
     assert!(cx.debug_bounds("skill-row-audit").is_none());
 
-    // Written by something else: $EDITOR, a branch switch, a teammate's pull.
     let home = skills_home(&desktop, cx);
     std::fs::create_dir_all(home.join("audit")).unwrap();
     std::fs::write(
@@ -622,7 +605,6 @@ fn a_body_rewritten_after_staging_ships_without_a_refresh(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(staged_skill(&desktop, cx).as_deref(), Some("review"));
 
-    // The chip is already on screen; the file changes underneath it.
     let home = skills_home(&desktop, cx);
     std::fs::write(
         home.join("review").join("SKILL.md"),

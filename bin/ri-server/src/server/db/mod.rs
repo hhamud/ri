@@ -1,12 +1,3 @@
-//! SQLite database for all RI persistence — replaces config.toml + JSONL files.
-//!
-//! Schema:
-//!   config      — key/value store for RiConfig fields
-//!   providers   — provider definitions (name, api_url, api_key, model)
-//!   sessions    — session metadata (id, profile, created, updated)
-//!   messages    — chat messages within a session (role, content, tool_calls, etc.)
-//!   (profiles table removed — agents.md + server_config)
-
 use serde::Serialize;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
@@ -25,17 +16,8 @@ pub struct Database {
     session_worktree_locks: tokio::sync::Mutex<
         std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>,
     >,
-    /// Dedicated single-connection writer pool: serializes all write transactions
-    /// in Rust so SQLite never hits `SQLITE_BUSY` on deferred read->write upgrades.
     pool: SqlitePool,
-    /// Concurrent read-only pool (`read_only(true)`, `query_only=ON`) for SELECT
-    /// queries and FTS5 searches that never block on or interfere with writes.
     read_pool: SqlitePool,
-    /// Per-provider credential refresh locks.
-    ///
-    /// Owned by the database handle (shared as `Arc<Database>`) rather than a
-    /// process-global map: no global mutable state, and each database —
-    /// including each test's — gets its own locks.
     pub(crate) credential_locks: tokio::sync::Mutex<
         std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>,
     >,
@@ -54,7 +36,6 @@ impl Database {
             .clone()
     }
 
-    /// Open (or create) the database at the given path.
     pub async fn open(path: &Path) -> Result<Self, sqlx::Error> {
         const CURRENT_SCHEMA_VERSION: i64 = 2;
 
@@ -98,18 +79,9 @@ impl Database {
             .await
             .unwrap_or(0);
 
-        // Create/extend the schema on every open. Every statement in
-        // `ensure_schema` is idempotent (`CREATE ... IF NOT EXISTS`, guarded
-        // `ensure_column`/`drop_column`), so running it unconditionally is both
-        // safe and required: gating table creation on `user_version` meant that
-        // a table added in a later release was never created on a database that
-        // already reported the then-current version. That is how the
-        // `undo_turns`/`undo_steps`/`undo_changes` tables went missing and every
-        // tracked step failed with `no such table: undo_turns`.
         db.ensure_schema(path).await?;
 
         if schema_version < CURRENT_SCHEMA_VERSION {
-            // Bulk index rebuild: only worth paying when upgrading an old DB.
             if schema_version < 2 {
                 db.migrate_search_fts().await?;
             }
@@ -118,19 +90,12 @@ impl Database {
                 .await?;
         }
 
-        // Rows written before roles were typed carry the old column default
-        // (`role = ''`), which cannot be decoded as `MessageRole` and used to
-        // fail the whole session history load. Uses the partial index
-        // `idx_messages_invalid_role`, so this is an O(1) no-op on healthy DBs.
         db.normalize_legacy_message_roles().await?;
 
         Ok(db)
     }
 
     async fn migrate_search_fts(&self) -> Result<(), sqlx::Error> {
-        // External-content FTS5 indexes for chat messages and artifact versions.
-        // Triggers keep them synchronized with the base tables; `'rebuild'`
-        // backfills any pre-existing rows when upgrading from schema v0/v1.
         sqlx::query(
             "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
                 content,
@@ -213,10 +178,6 @@ impl Database {
         Ok(())
     }
 
-    /// Bring an existing database up to the current schema: create missing
-    /// tables/indexes, add and drop columns. Runs on *every* open (not just on
-    /// version bumps) so tables added in a later release still reach databases
-    /// that already carry the current `user_version`.
     async fn ensure_schema(&self, path: &Path) -> Result<(), sqlx::Error> {
         self.create_tables().await?;
         #[cfg(unix)]
@@ -230,12 +191,8 @@ impl Database {
             }
         }
 
-        // Migrate from old key-value config to typed server_config.
         self.migrate_from_old_config().await?;
 
-        // Older provider tables predate the category/config columns. Add
-        // those columns before any repository query (including the duplicate
-        // URL migration) touches them.
         self.ensure_column(
             "providers",
             "category",
@@ -249,11 +206,8 @@ impl Database {
         )
         .await?;
 
-        // Merge any LLM providers sharing an api_url (collapses the legacy
-        // one-row-per-model pattern).
         self.merge_llm_providers_by_url().await?;
 
-        // Add columns introduced after the initial schema (no-op when present).
         self.ensure_column(
             "server_config",
             "auth_token",
@@ -284,8 +238,6 @@ impl Database {
             "ALTER TABLE server_config ADD COLUMN serper_api_key TEXT",
         )
         .await?;
-        // Settings of removed features: SearXNG web search and the context_7
-        // docs tool are gone, so their columns go with them.
         for column in [
             "searxng_base_url",
             "searxng_default_engines",
@@ -323,8 +275,6 @@ impl Database {
             "ALTER TABLE server_config ADD COLUMN github_git_base TEXT NOT NULL DEFAULT 'https://github.com'",
         )
         .await?;
-        // Machine paths. Empty means the built-in default (which is what the
-        // cage daemon's unit uses), so an unset row behaves like a fresh install.
         for (column, default) in [
             ("cage_socket", "''"),
             ("cage_audit_dir", "''"),
@@ -391,8 +341,6 @@ impl Database {
             "ALTER TABLE workspaces ADD COLUMN root_dir TEXT NOT NULL DEFAULT ''",
         )
         .await?;
-        // The `ssh` command that reaches the machine holding `root_dir`.
-        // Empty means the directory is on this server.
         self.ensure_column(
             "workspaces",
             "ssh_command",
@@ -400,9 +348,6 @@ impl Database {
         )
         .await?;
 
-        // Uploaded image bodies live with their metadata row (upload writes
-        // the file to disk *and* the base64 here); NULL for non-images and
-        // for rows created before this column existed.
         self.ensure_column(
             "workspace_files",
             "data_b64",
@@ -410,14 +355,10 @@ impl Database {
         )
         .await?;
 
-        // Persona profiles are gone: agents.md + server_config replace them.
-        // sessions.profile_id stays as an unused string so we don't rewrite
-        // existing session rows.
         sqlx::query("DROP TABLE IF EXISTS profiles")
             .execute(&self.pool)
             .await?;
 
-        // Performance indexes for workspace/session/provider lookups and legacy role check.
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_workspace ON sessions(workspace_id)")
             .execute(&self.pool)
             .await?;
@@ -439,18 +380,14 @@ impl Database {
         Ok(())
     }
 
-    /// Expose the dedicated single-connection writer pool for mutations and SessionManager.
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
 
-    /// Expose the concurrent read-only pool for SELECT queries and FTS5 searches.
     pub fn read_pool(&self) -> &SqlitePool {
         &self.read_pool
     }
 
-    /// Add a column to an existing table if it is not already present.
-    /// `alter_sql` must be a valid `ALTER TABLE ... ADD COLUMN` statement.
     async fn ensure_column(
         &self,
         table: &str,
@@ -467,8 +404,6 @@ impl Database {
         Ok(())
     }
 
-    /// Drop a column whose feature was removed. No-op when it is already gone,
-    /// so it is safe to run on every open.
     async fn drop_column(&self, table: &str, column: &str) -> Result<(), sqlx::Error> {
         let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
             .bind(table)
@@ -545,8 +480,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // OAuth material has a separate access boundary from provider config.
-        // Refresh tokens never travel in ProviderConfig or providers_list.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS provider_oauth_credentials (
                 provider_name   TEXT PRIMARY KEY REFERENCES providers(name) ON DELETE CASCADE,
@@ -562,9 +495,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Per-window ceilings the user set on the Limits page. Tokens, not
-        // dollars: the usage store counts tokens, and no exchange rate between
-        // the two exists offline.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS provider_ceilings (
                 provider_name TEXT NOT NULL REFERENCES providers(name) ON DELETE CASCADE,
@@ -616,10 +546,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Delegated conversations are normal sessions with explicit lineage and
-        // a pinned working directory, so reopening never switches to project root.
-        // `run_id` groups a run's nodes across a restart: the in-memory run
-        // registry does not survive one, but its rows do.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS subagent_runs (
             session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -637,9 +563,6 @@ impl Database {
         )
         .await?;
 
-        // An alert that could not be posted when its run finished waits here
-        // instead of being dropped, and is delivered when the parent session
-        // next has an engine. Rows are deleted once delivered.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS pending_alerts (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -702,10 +625,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // idx_messages_parent is created by add_messages_tree_columns after the parent_id
-        // column is added — creating it here would fail on databases that predate the column.
-
-        // Add content_blocks column for multimodal image persistence (Phase 6).
         let _ = self.add_messages_content_blocks_column().await;
 
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at)")
@@ -754,7 +673,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Ghost tables from inbox / the other kanban — drop on open.
         sqlx::query("DROP TABLE IF EXISTS task_comments")
             .execute(&self.pool)
             .await?;
@@ -771,7 +689,6 @@ impl Database {
             .execute(&self.pool)
             .await?;
 
-        // ── Workspaces / todos / search ─────────────────────────────────
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS workspaces (
                 id           TEXT PRIMARY KEY,
@@ -866,8 +783,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Per-entity undo history for todos (§6.11): a snapshot of the todo
-        // row after every mutation, newest first; UndoTodo restores it.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS todo_history (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -886,7 +801,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // FTS5 unified search index. `kind`: todo | context | file | inbox.
         sqlx::query(
             "CREATE VIRTUAL TABLE IF NOT EXISTS workspace_fts USING fts5(
                 kind,
@@ -900,7 +814,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Ensure sessions.workspace_id exists on DBs created before the column.
         self.ensure_column(
             "sessions",
             "workspace_id",
@@ -926,7 +839,6 @@ impl Database {
         )
         .await?;
 
-        // Kernel registry: tracks named Python kernels and their metadata.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS kernel_registry (
                 id          TEXT PRIMARY KEY,
@@ -948,7 +860,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Kernel grants: tracks cross-session kernel sharing.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS kernel_grants (
                 kernel_id   TEXT NOT NULL,
@@ -962,7 +873,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Kernel budgets: tracks token usage per kernel.
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS kernel_budgets (
                 kernel_id       TEXT PRIMARY KEY,
@@ -982,10 +892,7 @@ impl Database {
         Ok(())
     }
 
-    /// Migrate from the old key-value `config` table to the typed `server_config`
-    /// table. Idempotent — no-op if `config` table doesn't exist or is empty.
     async fn migrate_from_old_config(&self) -> Result<(), sqlx::Error> {
-        // Check if the old config table exists.
         let has_old: bool = sqlx::query_scalar(
             "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='config'",
         )
@@ -996,7 +903,6 @@ impl Database {
             return Ok(());
         }
 
-        // Check if server_config already has data (migration already done).
         let has_data: bool =
             sqlx::query_scalar("SELECT COUNT(*) > 0 FROM server_config WHERE id = 1")
                 .fetch_one(&self.pool)
@@ -1044,7 +950,6 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        // Drop the old config table now that data is migrated.
         sqlx::query("DROP TABLE IF EXISTS config")
             .execute(&self.pool)
             .await?;
@@ -1052,11 +957,6 @@ impl Database {
         Ok(())
     }
 
-    /// Replace role values that predate the typed `MessageRole` enum.
-    ///
-    /// Only metadata entries (`model_change`, `thinking_level_change`, …)
-    /// should ever carry the old empty default; a conversational message gets
-    /// the same default role the enum declares so the row stays readable.
     async fn normalize_legacy_message_roles(&self) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE messages SET role = 'user'
@@ -1067,9 +967,6 @@ impl Database {
         Ok(())
     }
 
-    /// Add the `content_blocks` column to the `messages` table for pre-existing
-    /// DBs. Stores a JSON array of `ContentBlock` for multimodal (vision)
-    /// user messages so images survive session reload.
     async fn add_messages_content_blocks_column(&self) -> Result<(), sqlx::Error> {
         let has_col: bool = sqlx::query_scalar(
             "SELECT COUNT(*) > 0 FROM pragma_table_info('messages') WHERE name = 'content_blocks'",
@@ -1086,7 +983,6 @@ impl Database {
         Ok(())
     }
 
-    /// Resolve a provider by name from the DB (used by extensions).
     pub async fn resolve_provider(&self, name: &str) -> Option<ri_sdk::config::ProviderConfig> {
         self.get_provider(name).await.ok().flatten()
     }
@@ -1102,7 +998,6 @@ impl Database {
             .to_string()
     }
 
-    /// Save a new artifact version snapshot for undo/redo history.
     pub async fn save_artifact_version(
         &self,
         session_id: &str,
@@ -1121,7 +1016,6 @@ impl Database {
         Ok(id)
     }
 
-    /// Load all artifact versions for a session, ordered by creation time.
     pub async fn get_artifact_versions(
         &self,
         session_id: &str,
@@ -1145,7 +1039,6 @@ impl Database {
             .collect())
     }
 
-    /// Load a single artifact version by id.
     pub async fn get_artifact_version(
         &self,
         id: &str,
@@ -1192,7 +1085,6 @@ pub struct PanelCommandRow {
 }
 
 impl Database {
-    /// Save a panel command to the queue.
     #[allow(clippy::too_many_arguments)]
     pub async fn save_panel_command(
         &self,
@@ -1220,7 +1112,6 @@ impl Database {
         Ok(id)
     }
 
-    /// Get pending panel commands for a session.
     pub async fn get_pending_panel_commands(
         &self,
         session_id: &str,
@@ -1234,15 +1125,12 @@ impl Database {
         Ok(rows)
     }
 
-    /// Update a panel command result.
     pub async fn update_panel_command_result(
         &self,
         request_id: &str,
         status: &str,
         result: &str,
     ) -> Result<(), sqlx::Error> {
-        // Terminal, single-shot: a duplicate, late or replayed reply must not
-        // overwrite the result a waiting tool already consumed.
         sqlx::query(
             "UPDATE panel_commands SET status = ?, result = ? WHERE request_id = ? AND status = 'pending'",
         )
@@ -1254,8 +1142,6 @@ impl Database {
         Ok(())
     }
 
-    /// Session that owns a queued panel request, so replies from another
-    /// session can be rejected instead of completing someone else's command.
     pub async fn panel_command_session(
         &self,
         request_id: &str,
@@ -1266,7 +1152,6 @@ impl Database {
             .await
     }
 
-    /// Get a panel command result by request_id.
     pub async fn get_panel_command_result(
         &self,
         request_id: &str,
@@ -1299,8 +1184,6 @@ mod tests {
         (dir, db)
     }
 
-    /// A panel reply is terminal: the first answer wins, so a duplicate, late
-    /// or replayed reply cannot overwrite what a waiting tool already read.
     #[tokio::test]
     async fn panel_command_result_is_written_once() {
         let (_dir, db) = db_with_sessions(&["s-1"]).await;
@@ -1322,8 +1205,6 @@ mod tests {
         assert_eq!(done.result.as_deref(), Some(r#"{"result":"2"}"#));
     }
 
-    /// Replies are routed by session, so another session's id must resolve to
-    /// the owner and an unknown request to nothing at all.
     #[tokio::test]
     async fn panel_command_session_identifies_the_owner() {
         let (_dir, db) = db_with_sessions(&["s-owner"]).await;
@@ -1338,9 +1219,6 @@ mod tests {
         assert_eq!(db.panel_command_session("req-unknown").await.unwrap(), None);
     }
 
-    /// Pre-`server_config` databases kept the settings as key/value rows. The
-    /// migration has to copy the settings that still exist, ignore keys whose
-    /// feature is gone, and drop the old table.
     #[tokio::test]
     async fn legacy_config_table_is_migrated_and_dropped() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -1362,7 +1240,6 @@ mod tests {
                 ("server.max_connections", "7"),
                 ("server.connection_timeout_secs", "11"),
                 ("web.bind_addr", "127.0.0.1:4321"),
-                // Removed setting: still present in old databases, ignored now.
                 ("server.searxng_base_url", "http://searxng:8080"),
             ] {
                 sqlx::query("INSERT INTO config (key, value) VALUES (?, ?)")
@@ -1390,15 +1267,11 @@ mod tests {
         assert_eq!(old_tables, 0, "the migrated table is dropped");
     }
 
-    /// Columns of removed settings (SearXNG search, context_7) are dropped on
-    /// open, so an upgraded database does not keep carrying them.
     #[tokio::test]
     async fn removed_setting_columns_are_dropped_on_open() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("stale.db");
         {
-            // A database created before the settings were removed: current
-            // schema plus the three dead columns, with a value in one of them.
             let db = Database::open(&path).await.unwrap();
             db.save_config(&ri_sdk::config::ServerConfig {
                 bind_addr: "127.0.0.1:9".to_string(),
@@ -1447,17 +1320,11 @@ mod tests {
         );
     }
 
-    /// Tables added in a later release must reach a database that already
-    /// reports the current `user_version`. Gating table creation on the version
-    /// left older databases without the `undo_*` tables, so every tracked bash
-    /// step failed with `no such table: undo_turns`.
     #[tokio::test]
     async fn tables_added_later_reach_an_already_versioned_database() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("versioned.db");
         {
-            // A database from a release that predates undo tracking: current
-            // schema version, but none of the undo tables.
             let db = Database::open(&path).await.unwrap();
             for table in ["undo_changes", "undo_steps", "undo_turns"] {
                 sqlx::query(&format!("DROP TABLE {table}"))

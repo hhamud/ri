@@ -1,4 +1,3 @@
-//! Explicit desktop-browser capability, separate from caged shell execution.
 use crate::server::db::Database;
 use crate::server::dispatch::panel::PanelResult;
 use anyhow::Result;
@@ -14,7 +13,6 @@ use ri_sdk::{
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 
-/// Prefix on every successful panel reply, so the wording lives in one place.
 const RESULT_PREFIX: &str = "Browser result (untrusted page content):\n";
 
 pub struct BrowserExtension {
@@ -112,26 +110,18 @@ impl Command {
     }
 }
 
-/// The navigate request, typed so no untyped JSON map is built.
 #[derive(Serialize)]
 struct Navigate<'a> {
     action: &'a str,
     url: &'a str,
 }
 
-/// The part of an extract reply this helper needs.
 #[derive(Deserialize)]
 struct ExtractReply {
     text: Option<String>,
 }
 
 impl BrowserExtension {
-    /// Open `url` in the panel and return the page's text.
-    ///
-    /// Used by `web_fetch` for pages that ship an empty HTML shell and render
-    /// themselves with JavaScript. The two panel calls are a matched pair, so
-    /// callers serialise them: a second navigate between the two would leave
-    /// the extract reading someone else's page.
     pub(crate) async fn page_text(
         &self,
         url: &str,
@@ -281,8 +271,6 @@ impl Extension for BrowserExtension {
                         }
                         _ => return Ok(ToolResult::error("Invalid PNG screenshot")),
                     };
-                    // Never use the client-supplied filename, and never write into
-                    // the user's repository: screenshots are transient engine data.
                     let dir = engine_state_dir().join("browser-screenshots");
                     tokio::fs::create_dir_all(&dir).await?;
                     let path = dir.join(format!("{request}.png"));
@@ -312,8 +300,6 @@ fn engine_state_dir() -> std::path::PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-/// Best effort: screenshots are disposable. Keep a day's worth so concurrent
-/// turns can still read their attachments, then drop older ones.
 async fn prune_screenshots(dir: &std::path::Path) {
     use futures::StreamExt;
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
@@ -347,7 +333,6 @@ async fn prune_screenshots(dir: &std::path::Path) {
 mod tests {
     use super::*;
 
-    /// The argument JSON the desktop sends, one snippet per accepted action.
     const ACCEPTED: [&str; 8] = [
         r#"{"action":"navigate","url":"https://example.com"}"#,
         r#"{"action":"navigate","url":"about:blank"}"#,

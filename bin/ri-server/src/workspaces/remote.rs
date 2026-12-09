@@ -1,54 +1,22 @@
-//! SSH transport for workspaces rooted on another machine.
-//!
-//! A person adds a remote workspace in two steps: they supply the `ssh`
-//! command that reaches the machine, and then pick a folder from a listing of
-//! that machine's directories. Both steps run the command here, server-side,
-//! the same way the GitHub integration runs `git`: trusted server code, not a
-//! model-driven tool call, so it is outside the cage.
-//!
-//! # Why the command is parsed, not executed through a shell
-//!
-//! The supplied command is split into argv exactly the way a POSIX shell would
-//! split words, but nothing is expanded and nothing is evaluated. Anything that
-//! only means something to a shell — `;`, `|`, `$(…)`, `~`, globs — is
-//! rejected with an explanation rather than being handed to `/bin/sh`. Options
-//! that would run a *local* command (`-o ProxyCommand`, `-o LocalCommand`,
-//! `-F`, `-E`, `-O`) are rejected for the same reason: the only local process
-//! this module may start is `ssh` itself.
-//!
-//! The remote command is always one fixed POSIX script, passed through
-//! `sh -c` so the remote login shell (bash, zsh, fish, …) never sees it,
-//! with every user-supplied path single-quoted.
-
 use std::time::Duration;
 
 use ri_sdk::protocol::workspace::ServerDirectoryEntry;
 
-/// How long one round trip may take. ssh's own connect timeout is shorter;
-/// this bounds a hang after the connection is up.
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// stdout is a directory listing; anything larger is not a listing.
 const MAX_OUTPUT_BYTES: usize = 1 << 20;
-/// A folder with more children than this is not pickable in a modal anyway.
 const MAX_ENTRIES: usize = 1000;
-/// stderr is shown in the desktop modal, so it is trimmed to a sentence.
 const MAX_ERROR_CHARS: usize = 400;
 
-/// Line prefixes the remote listing script emits before `ls` output.
 const HOME_PREFIX: &str = "RIHOME ";
 const PWD_PREFIX: &str = "RIPWD ";
 
-/// Why a remote operation did not produce an answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteError {
-    /// The supplied command is not an `ssh` invocation this server will run.
     InvalidCommand(String),
-    /// ssh ran and failed, or the remote machine refused the request.
     Failed(String),
 }
 
 impl RemoteError {
-    /// Message safe to show in the desktop: never includes argv quoting noise.
     pub fn message(&self) -> &str {
         match self {
             RemoteError::InvalidCommand(message) | RemoteError::Failed(message) => message,
@@ -62,7 +30,6 @@ impl std::fmt::Display for RemoteError {
     }
 }
 
-/// A parsed, validated `ssh` command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SshCommand {
     argv: Vec<String>,
@@ -70,26 +37,19 @@ pub struct SshCommand {
 }
 
 impl SshCommand {
-    /// The destination as the person wrote it (`me@build-box`).
     pub fn target(&self) -> &str {
         &self.target
     }
 }
 
-/// The remote machine's answer to "list this directory".
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteListing {
-    /// Remote home directory (`$HOME` on the far side).
     pub home: String,
-    /// Canonical remote path that was listed.
     pub path: String,
-    /// Parent of `path`, or None at the remote root.
     pub parent: Option<String>,
-    /// Subdirectories, sorted by name. Dot directories are skipped.
     pub entries: Vec<ServerDirectoryEntry>,
 }
 
-/// Parse and validate a user-supplied `ssh` command line.
 pub fn parse_command(input: &str) -> Result<SshCommand, RemoteError> {
     let argv = tokenize(input)?;
     let Some(program) = argv.first() else {
@@ -135,8 +95,6 @@ pub fn parse_command(input: &str) -> Result<SshCommand, RemoteError> {
             ));
         };
         if VALUE_OPTIONS.contains(flag) {
-            // `-p 2222` and `-p2222` both carry a value; for `-o` that value is
-            // a configuration setting, and some settings run local commands.
             let (value, consumed) = if rest.is_empty() {
                 let Some(value) = argv.get(index + 1) else {
                     return Err(RemoteError::InvalidCommand(format!(
@@ -153,8 +111,6 @@ pub fn parse_command(input: &str) -> Result<SshCommand, RemoteError> {
             index += consumed;
             continue;
         }
-        // A cluster of boolean flags (`-Tv`, `-4`). None of the refused flags
-        // may hide inside one.
         for flag in option.chars() {
             if matches!(flag, 'F' | 'E' | 'O') {
                 return Err(RemoteError::InvalidCommand(refused_flag(flag)));
@@ -182,17 +138,12 @@ fn set_target(target: &mut Option<String>, arg: &str) -> Result<(), RemoteError>
     Ok(())
 }
 
-/// ssh flags that take a value, either attached (`-p2222`) or as the next
-/// word (`-p 2222`). Boolean flags are absent, so `-p` is never mistaken for
-/// the destination.
 const VALUE_OPTIONS: &str = "BbcdEeFIiJLlmoOpQRSWw";
 
 fn refused_flag(flag: char) -> String {
     format!("`-{flag}` is not allowed: it changes ssh's local configuration or control channel")
 }
 
-/// Refuse an ssh option value that would make the *local* machine run or write
-/// something (`-o ProxyCommand=`, `-o LocalCommand=`, `-F`, `-E`, `-O`).
 fn rejected_value(flag: char, value: &str) -> Option<String> {
     match flag {
         'F' | 'E' | 'O' => Some(refused_flag(flag)),
@@ -219,8 +170,6 @@ fn rejected_value(flag: char, value: &str) -> Option<String> {
     }
 }
 
-/// Split a command line into words like a shell would, without expanding
-/// anything. Quotes group; shell syntax in bare words is refused.
 fn tokenize(input: &str) -> Result<Vec<String>, RemoteError> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -280,8 +229,6 @@ fn tokenize(input: &str) -> Result<Vec<String>, RemoteError> {
     Ok(words)
 }
 
-/// Characters allowed in an unquoted word: everything a host, path, port or
-/// user name needs, and nothing a shell would act on.
 fn is_bare_char(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(
@@ -290,7 +237,6 @@ fn is_bare_char(c: char) -> bool {
         )
 }
 
-/// Single-quote a value for a POSIX shell. Nothing inside is expanded.
 pub fn shell_quote(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('\'');
@@ -305,9 +251,6 @@ pub fn shell_quote(value: &str) -> String {
     out
 }
 
-/// Lexically normalize an absolute remote path: collapse `//`, drop `.`
-/// segments, refuse `..`. Remote paths are never canonicalized locally —
-/// they do not exist here.
 pub fn clean_remote_path(input: &str) -> Result<String, RemoteError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -341,7 +284,6 @@ pub fn clean_remote_path(input: &str) -> Result<String, RemoteError> {
     Ok(format!("/{}", segments.join("/")))
 }
 
-/// Parent of a cleaned remote path; None at the root.
 pub fn parent_of(path: &str) -> Option<String> {
     if path.is_empty() || path == "/" {
         return None;
@@ -362,8 +304,6 @@ fn join_remote(dir: &str, name: &str) -> String {
     }
 }
 
-/// The remote script for a listing. `sh -c` keeps the person's login shell out
-/// of it; `cd` then `ls -1p` is POSIX on every machine ri can reach.
 fn list_script(path: Option<&str>) -> String {
     let target = match path {
         Some(path) => shell_quote(path),
@@ -377,8 +317,6 @@ fn list_script(path: Option<&str>) -> String {
     )
 }
 
-/// Reject anything that is not a directory listing before it reaches the
-/// desktop.
 fn parse_listing(stdout: &str) -> Result<RemoteListing, RemoteError> {
     let mut home = None;
     let mut path = None;
@@ -424,15 +362,12 @@ fn parse_listing(stdout: &str) -> Result<RemoteListing, RemoteError> {
     })
 }
 
-/// Run one remote script and return its stdout.
 async fn run(command: &SshCommand, script: &str) -> Result<String, RemoteError> {
     let mut argv = command.argv.clone();
     argv.push(format!("sh -c {}", shell_quote(script)));
 
     let program = argv.remove(0);
     let child = tokio::process::Command::new(program)
-        // Options go before the destination; ssh treats everything after the
-        // destination as the remote command.
         .args([
             "-T",
             "-o",
@@ -476,7 +411,6 @@ async fn run(command: &SshCommand, script: &str) -> Result<String, RemoteError> 
     Ok(stdout)
 }
 
-/// Turn ssh/remote stderr into the one sentence the modal shows.
 fn failure_message(status: Option<i32>, stdout: &[u8], stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
     let stdout = String::from_utf8_lossy(stdout);
@@ -498,7 +432,6 @@ fn failure_message(status: Option<i32>, stdout: &[u8], stderr: &[u8]) -> String 
     if detail.chars().count() > MAX_ERROR_CHARS {
         message.push('…');
     }
-    // The first connection to a host cannot prompt from a server process.
     if detail
         .to_ascii_lowercase()
         .contains("host key verification failed")
@@ -509,8 +442,6 @@ fn failure_message(status: Option<i32>, stdout: &[u8], stderr: &[u8]) -> String 
     message
 }
 
-/// List the subdirectories of `path` on the machine `command` reaches. An
-/// empty `path` lists the remote home directory.
 pub async fn list(command: &str, path: &str) -> Result<RemoteListing, RemoteError> {
     let command = parse_command(command)?;
     let cleaned = if path.trim().is_empty() {
@@ -659,8 +590,6 @@ mod tests {
         assert!(list_script(None).contains("cd \"$HOME\""));
     }
 
-    /// The script is the whole contract with the remote machine: run it here
-    /// with a local `sh` and check that a real directory reads back correctly.
     #[test]
     fn the_listing_script_describes_a_real_directory() {
         let dir = tempfile::tempdir().unwrap();
@@ -680,8 +609,6 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         let listing = parse_listing(&String::from_utf8_lossy(&output.stdout)).unwrap();
-        // macOS resolves /var to /private/var, so compare resolved paths rather
-        // than the spelling the remote shell printed.
         assert_eq!(
             std::fs::canonicalize(&listing.path).unwrap(),
             dir.path().canonicalize().unwrap(),
@@ -698,7 +625,6 @@ mod tests {
         );
     }
 
-    /// A missing directory is ssh's stderr plus a status, never a panic.
     #[test]
     fn a_missing_directory_fails_the_script() {
         let script = list_script(Some("/definitely/not/here"));

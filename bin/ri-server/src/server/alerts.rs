@@ -1,17 +1,3 @@
-//! Delivery of child-agent alerts into the session that delegated the work.
-//!
-//! A delegated run never makes its parent wait. When a run reaches a terminal
-//! state the subagents tool hands the digest to an [`AlertSink`], and the sink
-//! posts it to the parent session's engine as a `FollowUp` prompt. If the
-//! parent is idle — the usual case, because its turn ended long ago — the
-//! prompt becomes its next turn. If the parent is busy, the existing follow-up
-//! queue holds the alert until the turn ends. Nothing parks, sleeps or polls.
-//!
-//! Delivery is at-least-once. The alert is written to `pending_alerts` before
-//! it is posted and deleted once the parent's engine has taken it, so a run
-//! that finishes while nobody is listening — no engine yet, or a restart in
-//! between — reports when that session next gets an engine instead of never.
-
 use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -24,22 +10,13 @@ use super::{
     session_hub::SessionHub,
 };
 
-/// Undelivered alerts kept at once. A parent that never comes back must not
-/// grow the table without bound.
 const MAX_PENDING_ALERTS: i64 = 64;
 
-/// Where a finished run reports back to.
 #[async_trait]
 pub(crate) trait AlertSink: Send + Sync {
-    /// Post `content` into `session_id` as its next turn. `run_id` labels it so
-    /// a redelivered alert can be traced back to the run that produced it.
-    ///
-    /// An error means the alert could not be delivered yet; where the sink
-    /// persists alerts it keeps the message and `flush` retries it.
     async fn alert(&self, session_id: &str, run_id: &str, content: String) -> Result<(), String>;
 }
 
-/// Record an alert that has not been delivered yet.
 pub(crate) async fn enqueue(
     db: &Database,
     session_id: &str,
@@ -54,9 +31,6 @@ pub(crate) async fn enqueue(
     .bind(content)
     .fetch_one(db.pool())
     .await?;
-    // Keep the oldest undelivered alerts bounded; the run itself stays
-    // readable through `read` and its rows, so dropping the notice is not
-    // losing the result.
     sqlx::query(
         "DELETE FROM pending_alerts WHERE id NOT IN \
          (SELECT id FROM pending_alerts ORDER BY id DESC LIMIT ?)",
@@ -67,13 +41,7 @@ pub(crate) async fn enqueue(
     Ok(id)
 }
 
-/// Mark the rows a dead process left `running` as interrupted and tell each
-/// parent once. Runs that were live when the server stopped have no supervisor
-/// left to report them, so without this the parent waits for a digest that can
-/// never arrive.
 pub(crate) async fn announce_interrupted_runs(db: &Database) -> usize {
-    // Read before the update: rows already marked interrupted must not be
-    // announced again on the next start.
     let orphans = match sqlx::query_as::<_, (String, String)>(
         "SELECT DISTINCT run_id, parent_session_id FROM subagent_runs \
          WHERE status = 'running' AND run_id != ''",
@@ -109,10 +77,6 @@ pub(crate) async fn announce_interrupted_runs(db: &Database) -> usize {
     orphans.len()
 }
 
-/// Alerts still waiting for this session, oldest first, as `(row, content)`.
-///
-/// Read by the session engine when it comes up: a run that finished while the
-/// session had no engine left its alert here instead of losing it.
 pub(crate) async fn take_pending(db: &Database, session_id: &str) -> Vec<(i64, String)> {
     match sqlx::query_as::<_, (i64, String)>(
         "SELECT id, content FROM pending_alerts WHERE session_id = ? ORDER BY id",
@@ -129,19 +93,16 @@ pub(crate) async fn take_pending(db: &Database, session_id: &str) -> Vec<(i64, S
     }
 }
 
-/// Clear a delivered alert. A failure here would repeat it, never lose it.
 pub(crate) async fn delivered(db: &Database, id: i64) {
     if let Err(error) = sqlx::query("DELETE FROM pending_alerts WHERE id = ?")
         .bind(id)
         .execute(db.pool())
         .await
     {
-        // Delivered twice is better than lost; the next flush repeats it.
         log::warn!("alerts: cannot clear delivered alert {id}: {error}");
     }
 }
 
-/// Alerts routed into live session engines.
 #[derive(Clone)]
 pub(crate) struct SessionAlerts {
     db: Arc<Database>,
@@ -166,11 +127,6 @@ impl SessionAlerts {
     }
 }
 
-/// A turn that nobody is watching still has to reach the clients viewing the
-/// session, so its messages fan out to the session's subscribers. The task
-/// ends when the turn drops its sender.
-///
-/// Shared by a live alert and by the engine taking over a queued one.
 #[allow(clippy::type_complexity)]
 pub(crate) fn fanout(
     subscribers: &Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
@@ -191,8 +147,6 @@ pub(crate) fn fanout(
 }
 
 impl SessionAlerts {
-    /// Hand `content` to the session's engine. Assumes the alert is already
-    /// recorded, so a failure here loses nothing.
     async fn post(&self, session_id: &str, content: String) -> Result<(), String> {
         let handle = self
             .engines
@@ -231,8 +185,6 @@ impl SessionAlerts {
 #[async_trait]
 impl AlertSink for SessionAlerts {
     async fn alert(&self, session_id: &str, run_id: &str, content: String) -> Result<(), String> {
-        // Recorded before it is posted: an alert that cannot be delivered now
-        // is retried when the session next has an engine.
         let id = match enqueue(&self.db, session_id, run_id, &content).await {
             Ok(id) => Some(id),
             Err(error) => {
@@ -252,8 +204,6 @@ impl AlertSink for SessionAlerts {
     }
 }
 
-/// Stands in for [`SessionAlerts`] where no server owns the session: tests
-/// await the alert on the returned receiver instead of a live turn.
 #[cfg(test)]
 pub(crate) struct RecordingSink {
     alerts: mpsc::UnboundedSender<(String, String)>,
@@ -329,12 +279,9 @@ mod tests {
         .unwrap()
     }
 
-    /// At-least-once: an alert that cannot be posted now waits, and the
-    /// session's next engine takes it over.
     #[tokio::test]
     async fn an_alert_that_cannot_be_delivered_waits_for_the_next_engine() {
         let (_dir, alerts, _prompts, _subs) = harness().await;
-        // Take the engine away, the way a restart would.
         alerts.engines.write().await.remove("parent");
 
         let error = alerts
@@ -348,7 +295,6 @@ mod tests {
             "the undelivered alert is kept"
         );
 
-        // What the session's next engine does: take the row, then run it.
         let queued = take_pending(&alerts.db, "parent").await;
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].1, "run r-9 finished");
@@ -356,7 +302,6 @@ mod tests {
         assert!(pending_rows(&alerts, "parent").await.is_empty());
     }
 
-    /// A delivered alert leaves nothing behind to replay.
     #[tokio::test]
     async fn a_delivered_alert_is_not_left_queued() {
         let (_dir, alerts, mut prompts, _subs) = harness().await;
@@ -365,7 +310,6 @@ mod tests {
         assert!(pending_rows(&alerts, "parent").await.is_empty());
     }
 
-    /// A parent that never comes back must not grow the queue forever.
     #[tokio::test]
     async fn the_undelivered_queue_is_bounded() {
         let (_dir, alerts, _prompts, _subs) = harness().await;
@@ -379,8 +323,6 @@ mod tests {
         assert_eq!(queued.last().unwrap().1, "alert 68", "newest are kept");
     }
 
-    /// A run that was live when the process died reports once, on the next
-    /// start, instead of leaving the parent waiting for a digest forever.
     #[tokio::test]
     async fn interrupted_runs_are_announced_once() {
         let (_dir, alerts, _prompts, _subs) = harness().await;
@@ -414,7 +356,6 @@ mod tests {
                 .unwrap();
         assert_eq!(status.0, "interrupted");
 
-        // Starting again finds nothing left running, so nothing is re-announced.
         assert_eq!(announce_interrupted_runs(&alerts.db).await, 0);
         assert_eq!(pending_rows(&alerts, "parent").await.len(), 1);
     }
@@ -431,7 +372,6 @@ mod tests {
             .await
             .expect("the engine was handed the alert");
         assert_eq!(request.content, "run r-1 finished");
-        // A follow-up queues behind a busy turn instead of steering into it.
         assert!(matches!(request.mode, PromptMode::FollowUp));
         assert!(request.attachments.is_none());
         assert!(!request.supports_vision);

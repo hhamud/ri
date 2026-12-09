@@ -1,15 +1,3 @@
-//! Shared persistent `ri-cage-worker` client and `moka`-backed worker pool.
-//!
-//! Used by both `ri-server` (macOS Seatbelt / host workers) and `ripd` (Linux
-//! eBPF cgroup workers) so there is a single zero-copy `rkyv` pipe multiplexer
-//! and a battle-tested concurrent cache (`moka::future::Cache`) handling:
-//! - Single-flight per-key spawning (`try_get_with` — never holds a global lock
-//!   across process spawns)
-//! - Lock-free warm-path lookups across workspaces/sessions
-//! - Bounded live-worker capacity (TinyLFU/LRU) and idle TTL reaping
-//! - Ordered `dirty`-flag index synchronization before `Find`/`Grep` after
-//!   external `bash` mutations (no fire-and-forget stale-read race)
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -28,21 +16,16 @@ use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{oneshot, Mutex};
 use tokio_util::sync::CancellationToken;
 
-/// Default cap on simultaneously live persistent worker processes.
 pub const DEFAULT_MAX_WORKERS: u64 = 6;
-/// Default idle lifetime before an unused worker process is reaped.
 pub const DEFAULT_IDLE_TTL: Duration = Duration::from_secs(600);
 
-/// Pipe endpoints and process ownership guard for a freshly spawned worker.
 pub struct SpawnedWorkerIo {
     pub stdin: ChildStdin,
     pub stdout: ChildStdout,
     pub stderr: Option<ChildStderr>,
-    /// Dropping terminates the underlying worker process / process group.
     pub guard: Box<dyn Send + Sync>,
 }
 
-/// Active multiplexed `rkyv` RPC connection to one persistent `ri-cage-worker`.
 pub struct WorkerClient {
     workspace: PathBuf,
     stdin: Mutex<BufWriter<ChildStdin>>,
@@ -136,8 +119,6 @@ impl WorkerClient {
         self.alive.load(Ordering::Acquire)
     }
 
-    /// Mark this worker's in-memory search index dirty (e.g. after `bash` ran).
-    /// The next `Find`/`Grep` op will await a synchronous `Sync` before searching.
     pub fn mark_dirty(&self) {
         self.dirty.store(true, Ordering::Release);
     }
@@ -243,8 +224,6 @@ impl WorkerClient {
     }
 }
 
-/// Concurrent, bounded, TTL-evicting pool of persistent `ri-cage-worker`
-/// processes backed by [`moka::future::Cache`].
 pub struct WorkerPool {
     cache: Cache<String, Arc<WorkerClient>>,
 }
@@ -265,16 +244,10 @@ impl WorkerPool {
         Self { cache }
     }
 
-    /// Evict a single worker key (dropping its process guard once in-flight
-    /// calls finish).
     pub async fn invalidate(&self, key: &str) {
         self.cache.invalidate(key).await;
     }
 
-    /// Synchronously invalidate all keys starting with `prefix` (for sync
-    /// lifecycle hooks such as `ripd` deprovision/policy update). Matching
-    /// entries become immediately invisible to subsequent lookups, and if a
-    /// Tokio runtime is active their process guards are also reaped promptly.
     pub fn invalidate_prefix_sync(&self, prefix: &str) {
         let matching: Vec<String> = self
             .cache
@@ -297,13 +270,10 @@ impl WorkerPool {
         }
     }
 
-    /// Evict all pooled workers.
     pub fn invalidate_all(&self) {
         self.cache.invalidate_all();
     }
 
-    /// Synchronously mark all live workers serving `workspace` as dirty so the
-    /// next `Find`/`Grep` awaits an ordered `Sync` before searching.
     pub fn mark_workspace_dirty(&self, workspace: &Path) {
         for (_, worker) in self.cache.iter() {
             if worker.workspace() == workspace && worker.is_alive() {
@@ -312,7 +282,6 @@ impl WorkerPool {
         }
     }
 
-    /// Synchronously mark all live workers whose key starts with `prefix` as dirty.
     pub fn mark_prefix_dirty(&self, prefix: &str) {
         for (key, worker) in self.cache.iter() {
             if key.starts_with(prefix) && worker.is_alive() {
@@ -321,8 +290,6 @@ impl WorkerPool {
         }
     }
 
-    /// Execute `op` against the pooled worker for `key`, lazily spawning via
-    /// `spawn_fn` with single-flight coalescing (`moka::future::Cache::try_get_with`).
     pub async fn call_with<F, Fut>(
         &self,
         key: String,

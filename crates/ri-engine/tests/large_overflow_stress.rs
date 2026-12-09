@@ -1,6 +1,3 @@
-//! Stress tests for very large context overflows (multi-megabyte payloads,
-//! 1M-token windows, 3.7M-token incident scale, real `TiktokenEstimator`).
-
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
@@ -75,12 +72,10 @@ fn tool_result(id: &str, text: &str) -> ChatMessage {
     message
 }
 
-/// Build a ~15 MB payload (~3.7M cl100k tokens), matching the PR #10 incident.
 fn incident_scale_output() -> String {
     let line = "2026-11-29T12:00:00Z WARN worker=42 req=9a8b7c6d path=/api/v1/items status=500 err=timeout\n";
     let mut out = String::with_capacity(16 * 1024 * 1024);
     out.push_str("HEAD-FAILURE: build failed in crate foo\n");
-    // ~15 MB -> ~3.7M tokens in cl100k_base
     while out.len() < 15 * 1024 * 1024 {
         out.push_str(line);
     }
@@ -105,7 +100,6 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
         "sanity: incident scale is > 3M tokens, got {raw_tokens}"
     );
 
-    // 1. Ingestion bound on 1M window
     let config = ContextConfig::with_context_window(1_048_576);
     let t1 = Instant::now();
     let bounded = elide_to_tokens(&estimator, &giant, config.message_ceiling());
@@ -119,7 +113,6 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
     assert!(bounded.starts_with("HEAD-FAILURE:"));
     assert!(bounded.ends_with("TAIL-SUMMARY: 14 tests failed, 200 passed\n"));
 
-    // 2. Full enforce_budget on a replayed 15 MB tool result against 1M window
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
         msg(MessageRole::User, "fix the failing build"),
@@ -148,7 +141,6 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
     );
     assert!(after <= 1_048_576);
 
-    // 3. recover_from_overflow with exact incident refusal (window=1048576, requested=3701848)
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
         msg(MessageRole::User, "fix the failing build"),
@@ -190,7 +182,6 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
 #[ignore = "multi-MB cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 fn adversarial_minified_json_and_giant_tool_args_with_tiktoken() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
-    // ~5 MB of minified JSON with no spaces (WordCountEstimator would see 1 token!)
     let mut big_json = String::with_capacity(5 * 1024 * 1024);
     big_json.push_str(r#"{"path":"huge.json","data":["#);
     for i in 0..150_000 {
@@ -223,9 +214,6 @@ async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
     let estimator = Arc::new(TiktokenEstimator::new().expect("tiktoken"));
     let window = 128_000;
     let config = ContextConfig::with_context_window(window);
-    // 60 messages × ~8,000 tokens each = ~480,000 tokens total, EVERY message
-    // under message_ceiling() (16,000), so Step 1 elides nothing and Step 3
-    // must fold in multiple bounded passes.
     let chunk_text = "alpha beta gamma delta epsilon zeta eta theta ".repeat(1_000);
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
@@ -280,9 +268,6 @@ async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
 #[ignore = "large cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn severe_estimator_undercount_with_large_reserved_output() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
-    // Simulate a model with 65,536 max_tokens reserve where the provider counted
-    // 3.7M tokens on a request our estimator measured at 150k tokens (e.g.
-    // non-cl100k tokenizer or images/dense tokens) against a 1M window.
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
         msg(MessageRole::User, "analyze this"),
@@ -321,8 +306,6 @@ async fn severe_estimator_undercount_with_large_reserved_output() {
 #[ignore = "multi-MB cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn giant_poisoned_summary_and_huge_parallel_live_round() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
-    // 2 MB poisoned summary (~500k tokens) + 20 parallel tool results (~200k tokens)
-    // against a 128k window.
     let poisoned = format!(
         "GOAL: keep going\n{}\nOPEN: finish step 5",
         "old compacted step details ".repeat(100_000)
@@ -391,7 +374,6 @@ async fn giant_poisoned_summary_and_huge_parallel_live_round() {
         .unwrap()
         .contains("OPEN: finish step 5"));
 
-    // Also verify bounded_transcript & summarize_slice on a single 2 MB message
     let single_giant = vec![tool_result("g1", &"payload word ".repeat(150_000))];
     let rendered = bounded_transcript(&single_giant, 4_000, &estimator);
     assert!(estimator.count_tokens(&rendered) <= 4_000);

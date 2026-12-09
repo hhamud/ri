@@ -1,12 +1,3 @@
-//! ri-cage integration: the only containment method.
-//!
-//! Tool commands run natively on the gateway through ripd inside an
-//! eBPF-enforced session cgroup. The cage is provisioned lazily per engine
-//! session; the policy is derived from a template plus the session
-//! workspace directory, and can be narrowed/widened with explicit policy
-//! edits (§11b of the plan). If the cage is unreachable, tool execution
-//! fails closed — there is no fallback to another backend.
-
 mod audit_tail;
 pub(crate) mod client;
 pub mod command_policy;

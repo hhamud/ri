@@ -1,7 +1,5 @@
 use super::*;
 
-/// The verb for a tool call, in sans. Verbs are for people, so they are words;
-/// targets are machine text and get mono. Mirrors ri-web's `TOOL_LABELS`.
 fn tool_verb(name: &str) -> String {
     match name {
         "search" | "find" | "grep" => "Searched codebase",
@@ -18,8 +16,6 @@ fn tool_verb(name: &str) -> String {
     .to_string()
 }
 
-/// What the call acted on: a path if the server supplied one, else the command,
-/// else the raw arguments.
 pub fn tool_target(message: &Message) -> String {
     if let Some(path) = message
         .tool_presentation
@@ -38,10 +34,6 @@ pub fn tool_target(message: &Message) -> String {
         .unwrap_or_default()
 }
 
-/// `{"command": "cargo test"}` -> `cargo test`.
-///
-/// Deliberately narrow: it understands the one shape the bash tool sends and
-/// returns `None` for anything else, rather than guessing at a display string.
 fn command_from_args(raw: &str) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct BashArgs {
@@ -52,24 +44,12 @@ fn command_from_args(raw: &str) -> Option<String> {
     (!command.is_empty()).then_some(command)
 }
 
-/// One line, however the input was wrapped.
 fn collapse_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Characters of tool output shown before the well collapses.
-///
-/// The old code truncated at 2,000 with no sign that anything had been cut, which
-/// is the failure this replaces: output that silently stops is worse than output
-/// that admits it is long.
 const WELL_PREVIEW_CHARS: usize = 1_600;
 
-/// A tool's output, in a sunken well with its own label.
-///
-/// The label is what separates it from the model's prose, which is otherwise just
-/// text on screen. `full` comes from a second disclosure key, so opening a panel
-/// and expanding a long output stay separate decisions.
-/// One tool result: what to show, and whether the reader expanded it.
 pub(in crate::views::chat) struct OutputWell {
     pub(in crate::views::chat) key: String,
     pub(in crate::views::chat) is_error: bool,
@@ -77,32 +57,21 @@ pub(in crate::views::chat) struct OutputWell {
     pub(in crate::views::chat) full: bool,
     pub(in crate::views::chat) streaming: bool,
     pub(in crate::views::chat) spec: OutputHighlightSpec,
-    /// What the call did, beside the label: `Failed · 1.4s`.
     pub(in crate::views::chat) status: Option<String>,
-    /// What the reader cannot see from the output alone: the sandbox's own
-    /// verdict, or how many files the call left changed.
     pub(in crate::views::chat) footer: Option<String>,
     pub(in crate::views::chat) actions: Vec<WellAction>,
 }
 
-/// One button in the well's header.
 pub(in crate::views::chat) struct WellAction {
-    /// Element id, and the key the copy flash is compared against.
     pub(in crate::views::chat) key: String,
     pub(in crate::views::chat) label: &'static str,
-    /// Shown instead of the label while this control's flash is lit.
     pub(in crate::views::chat) flash: Option<&'static str>,
-    /// The payload handed to the handler: the text to copy, or the message id.
     pub(in crate::views::chat) payload: String,
     pub(in crate::views::chat) handler: CopyCodeHandler,
-    /// Set when the action cannot run yet; the button stays visible, dims, and
-    /// says why in place of a click.
     pub(in crate::views::chat) blocked: Option<&'static str>,
     pub(in crate::views::chat) lit: bool,
 }
 
-/// Facts the well can state about a failure without inventing an exit code the
-/// protocol never carried: the cage's own verdict, and whether anything changed.
 pub(in crate::views::chat) fn failure_footer(
     result: &str,
     changed: Option<(usize, usize)>,
@@ -118,9 +87,6 @@ pub(in crate::views::chat) fn failure_footer(
         None => format!("{verdict} · no files changed"),
         Some((added, removed)) => {
             let counts = count_pair(added, removed);
-            // A binary diff has no countable lines. It still changed a file, so
-            // the footer keeps the verdict and states no counts rather than
-            // printing `+0 −0` or claiming nothing happened.
             if counts.is_empty() {
                 verdict.to_string()
             } else {
@@ -130,8 +96,6 @@ pub(in crate::views::chat) fn failure_footer(
     }
 }
 
-/// Tools whose call can be asked for again. A write is not on the list: replaying
-/// one would change the workspace a second time for a second failure.
 pub(in crate::views::chat) fn can_replay(tool: Option<&str>) -> bool {
     matches!(
         tool.unwrap_or(""),
@@ -251,14 +215,6 @@ pub(in crate::views::chat) fn output_well(
         })
         .child(
             div()
-                // Collapsed is capped; expanded is not. A cap that survived the
-                // expansion would make "Show all" a lie - the button would reveal
-                // more, but still stop short, and the reader would have no way to
-                // tell. The collapsed text is also truncated to a bounded number
-                // of characters, because GPUI shapes everything it is given and a
-                // capped well would otherwise shape tens of thousands of hidden
-                // characters every frame. Relative is the default position, so
-                // this wrapper is already the context the fade anchors to.
                 .when(!full, |el| el.max_h(px(200.)).overflow_hidden())
                 .child(
                     div()
@@ -272,9 +228,6 @@ pub(in crate::views::chat) fn output_well(
                             &cached,
                         )),
                 )
-                // The fade is the well admitting it is capped: text dissolves into
-                // the well's own tint at the bottom edge, so the reader sees there
-                // is more before reaching for "Show all".
                 .when(capped && !full, |el| {
                     el.child(
                         div()
@@ -291,7 +244,6 @@ pub(in crate::views::chat) fn output_well(
                     )
                 }),
         )
-        // Only offered when something was actually withheld.
         .when(capped, |el| {
             el.child(
                 div()
@@ -316,8 +268,6 @@ pub(in crate::views::chat) fn output_well(
         })
 }
 
-/// One action in a well header: focusable, named for a screen reader, dimmed
-/// with its reason instead of removed when it cannot run.
 fn well_action(theme: Theme, action: WellAction) -> AnyElement {
     let WellAction {
         key,
@@ -372,11 +322,6 @@ fn well_action(theme: Theme, action: WellAction) -> AnyElement {
         .into_any_element()
 }
 
-/// Title and note for one work-log step.
-///
-/// A file edit is "Edited chat.rs". A command stays "Ran command" with the
-/// command as the note. Taking the last path segment of the command treats
-/// `>/dev/null` as a file named null.
 pub fn tool_heading(message: &Message) -> (String, String) {
     let verb = tool_verb(message.tool_name.as_deref().unwrap_or("tool"));
     let file_path = message
@@ -422,7 +367,6 @@ pub fn tool_heading(message: &Message) -> (String, String) {
     (title, note)
 }
 
-/// One work-log step: a mark, a title, an optional note, and output when there is some.
 pub(in crate::views::chat) fn tool_panel(
     theme: Theme,
     frost: Frost,
@@ -434,8 +378,6 @@ pub(in crate::views::chat) fn tool_panel(
 ) -> impl IntoElement {
     let id = message.id.clone();
     let status = message.tool_status;
-    // A call that is still running, or that failed, opens itself: those are the two
-    // cases where the output is the thing you came for.
     let open = opened || status == Some(ToolStatus::Running) || failed;
     let result = message.tool_result.clone().unwrap_or_default();
     let has_result = !result.trim().is_empty();

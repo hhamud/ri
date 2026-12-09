@@ -37,8 +37,6 @@ impl RiApp {
         self.scroll_transcript(ChatScroll::End, cx);
     }
 
-    /// Page Up and Page Down move by almost one viewport. Home jumps to the
-    /// first message. End returns to the tail and follows new output again.
     pub(super) fn scroll_transcript(&mut self, which: ChatScroll, cx: &mut Context<Self>) {
         let viewport_h = f32::from(self.transcript.viewport_bounds().size.height);
         match which {
@@ -83,8 +81,6 @@ impl RiApp {
             .update(cx, |input, cx| input.paste_clipboard(window, cx));
     }
 
-    /// Copy one fenced block, and light its own button rather than the whole
-    /// transcript's. The notice still fires, so the copy is announced once.
     pub(super) fn copy_code(&mut self, block: String, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.dispatch(ChatAction::SetCopiedCode { id: Some(block) }, cx);

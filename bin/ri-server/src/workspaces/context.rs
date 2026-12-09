@@ -1,18 +1,7 @@
-//! `context.md` — the workspace's always-current brief (plan §5.3).
-//!
-//! One Markdown file per workspace at the workspace directory root:
-//! registered workspaces write to `<root_dir>/context.md`; the seeded
-//! General workspace (and any row with empty `root_dir`) falls back to
-//! `~/.ri/workspaces/<id>/context.md`. Agent- and human-editable; every
-//! save is versioned in the `context_versions` table so bad agent edits
-//! are undoable. The file is size-capped (~4 KB).
-
 use ri_sdk::protocol::workspace::ContextVersion;
 use std::path::PathBuf;
 
-/// Hard cap for `context.md` content (plan targets ≈4 KB).
 pub const CONTEXT_MAX_BYTES: usize = 4096;
-/// Keep this many versions in the DB; older ones are pruned on save.
 const MAX_VERSIONS: i64 = 50;
 
 #[derive(Clone)]
@@ -26,13 +15,7 @@ impl ContextService {
         Self { pool, base_dir }
     }
 
-    /// Resolve the on-disk path for `context.md`.
-    ///
-    /// Prefer the workspace's registered `root_dir` (directory = workspace
-    /// identity). Fall back to the legacy `base_dir/<id>/` layout only when
-    /// `root_dir` is empty (seeded General / unregistered rows).
     async fn path_for(&self, workspace_id: &str) -> Result<PathBuf, sqlx::Error> {
-        // root_dir is NOT NULL DEFAULT ''; missing row → None.
         let root_dir: Option<String> =
             sqlx::query_scalar("SELECT root_dir FROM workspaces WHERE id = ?")
                 .bind(workspace_id)
@@ -45,7 +28,6 @@ impl ContextService {
         Ok(dir.join("context.md"))
     }
 
-    /// Read the current context.md ("" when missing).
     pub async fn read(&self, workspace_id: &str) -> Result<String, sqlx::Error> {
         let path = self.path_for(workspace_id).await?;
         match tokio::fs::read_to_string(path).await {
@@ -55,8 +37,6 @@ impl ContextService {
         }
     }
 
-    /// Save a new context.md. Enforces the size cap and stores a version.
-    /// Returns the saved content.
     pub async fn save(&self, workspace_id: &str, content: &str) -> Result<String, ContextError> {
         if content.len() > CONTEXT_MAX_BYTES {
             return Err(ContextError::TooLarge(content.len()));
@@ -70,7 +50,6 @@ impl ContextService {
         }
         std::fs::write(&path, content).map_err(ContextError::Io)?;
 
-        // Version it (dedupe: skip when identical to the newest version).
         let newest: Option<String> = sqlx::query_scalar(
             "SELECT content FROM context_versions WHERE workspace_id = ? ORDER BY id DESC LIMIT 1",
         )
@@ -99,8 +78,6 @@ impl ContextService {
             .map_err(ContextError::Db)?;
         }
 
-        // Keep the workspaces.context_md column in sync (used by the session
-        // engine for preloading into new sessions' system context).
         sqlx::query(
             "UPDATE workspaces SET context_md = ?, updated_at = datetime('now') WHERE id = ?",
         )
@@ -110,7 +87,6 @@ impl ContextService {
         .await
         .map_err(ContextError::Db)?;
 
-        // FTS row (kind=context, one per workspace).
         sqlx::query("DELETE FROM workspace_fts WHERE kind = 'context' AND workspace_id = ?")
             .bind(workspace_id)
             .execute(&self.pool)
@@ -129,7 +105,6 @@ impl ContextService {
         Ok(content.to_string())
     }
 
-    /// Version history, newest first.
     pub async fn versions(&self, workspace_id: &str) -> Result<Vec<ContextVersion>, sqlx::Error> {
         let rows: Vec<VersionRow> = sqlx::query_as(
             "SELECT id, content, created_at FROM context_versions
@@ -149,7 +124,6 @@ impl ContextService {
             .collect())
     }
 
-    /// Restore a version by id (saves it as the current context.md).
     pub async fn restore(
         &self,
         workspace_id: &str,
@@ -173,7 +147,6 @@ impl ContextService {
         }
     }
 
-    /// The text that should be preloaded into a new session's system context.
     pub fn preload_text(content: &str) -> String {
         if content.trim().is_empty() {
             String::new()
@@ -193,7 +166,6 @@ struct VersionRow {
     created_at: String,
 }
 
-/// Error type for context.md operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ContextError {
     #[error("context.md exceeds the {CONTEXT_MAX_BYTES}-byte cap ({0} bytes given)")]
@@ -254,7 +226,6 @@ mod tests {
         let on_disk = std::fs::read_to_string(ws_dir.join("context.md")).unwrap();
         assert!(on_disk.contains("At the registered root."), "{on_disk}");
 
-        // Must NOT land under the legacy ~/.ri/workspaces/<id>/ tree.
         let legacy = store.base_dir.join(&ws.id).join("context.md");
         assert!(
             !legacy.exists(),
@@ -274,7 +245,6 @@ mod tests {
         let big = "x".repeat(CONTEXT_MAX_BYTES + 1);
         let err = store.context().save(&ws.id, &big).await.unwrap_err();
         assert!(matches!(err, ContextError::TooLarge(_)));
-        // File untouched.
         assert_eq!(store.context().read(&ws.id).await.unwrap(), "");
     }
 

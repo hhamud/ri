@@ -1,5 +1,3 @@
-//! ri-cage policy schema, merge rules, compilation, and tool grants.
-
 pub mod compile;
 #[cfg(test)]
 pub mod fuzz;
@@ -16,9 +14,6 @@ pub use schema::{
 
 pub const POLICY_VERSION: u32 = 1;
 
-/// Canonicalizes a path for policy matching: absolute, no trailing slash,
-/// components normalized lexically (no symlink resolution — the daemon pins
-/// resolved inodes at provisioning time).
 pub fn canonical_path(path: &str) -> String {
     use std::path::{Component, PathBuf};
     let p = PathBuf::from(path);
@@ -42,8 +37,6 @@ pub fn canonical_path(path: &str) -> String {
     s
 }
 
-/// True if `child` is `parent` itself or a lexical descendant of `parent`.
-/// Both must be canonical (see [`canonical_path`]).
 pub fn is_within(child: &str, parent: &str) -> bool {
     if parent == "/" {
         return true;
@@ -80,10 +73,8 @@ mod edge_coverage {
     use crate::policy::merge::merge_policies;
     use crate::policy::schema::*;
 
-    /// Compile-error branches: too many rules, oversized path, dns entries.
     #[test]
     fn compile_error_branches() {
-        // Too many fs rules.
         let mut fs = Vec::new();
         for i in 0..65 {
             fs.push(FsRule {
@@ -100,7 +91,6 @@ mod edge_coverage {
             Err(CompileError::TooManyRules(65))
         ));
 
-        // Oversized path (PATH_BUF = 256).
         let p = SessionPolicyDoc {
             fs: vec![FsRule {
                 path: format!("/{}", "a".repeat(300)),
@@ -113,7 +103,6 @@ mod edge_coverage {
             Err(CompileError::PathTooLong(_))
         ));
 
-        // Too many net rules.
         let mut allowlist = Vec::new();
         for i in 0..65u8 {
             allowlist.push(NetEntry {
@@ -131,15 +120,12 @@ mod edge_coverage {
             },
             ..Default::default()
         };
-        // The net index caps at MAX_RULES (the default DNS rule consumes
-        // index 0), so the error reports the cap, not the entry count.
         assert!(matches!(
             compile_session(&p, 1),
             Err(CompileError::TooManyRules(64))
         ));
     }
 
-    /// Custom DNS resolvers compile into extra net rules.
     #[test]
     fn custom_dns_compiles() {
         let p = SessionPolicyDoc {
@@ -151,13 +137,11 @@ mod edge_coverage {
             ..Default::default()
         };
         let updates = compile_session(&p, 1).unwrap();
-        // DenyAll + one custom resolver = at least 1 net rule.
         assert!(updates
             .iter()
             .any(|u| matches!(u, crate::policy::compile::MapUpdate::NetRule(_))));
     }
 
-    /// Serde defaults fire when fields are omitted from the TOML.
     #[test]
     fn toml_defaults_fire_on_omitted_fields() {
         let toml = r#"
@@ -184,7 +168,6 @@ dirs = ["/usr"]
         assert_eq!(p.net.allowlist[0].prefix_len, None);
     }
 
-    /// Grant ceiling branches: exec allow-all/deny-all ceilings.
     #[test]
     fn grant_exec_ceiling_branches() {
         use crate::policy::schema::{Caps, ExecMode as EM, ToolManifest};
@@ -234,7 +217,6 @@ dirs = ["/usr"]
         );
     }
 
-    /// Grant scope checks against private addresses must fail.
     #[test]
     fn grant_private_addr_scope_fails() {
         use crate::policy::schema::{Caps, NetEntry, ToolManifest};
@@ -266,7 +248,6 @@ dirs = ["/usr"]
         );
     }
 
-    /// Merge precedence: a base layer that carries a session field.
     #[test]
     fn merge_base_layer_with_session() {
         let base = SessionPolicyDoc {
@@ -286,10 +267,8 @@ dirs = ["/usr"]
         assert_eq!(merged.fs.len(), 1);
     }
 
-    /// canonical_path: CurDir components and trailing slashes.
     #[test]
     fn canonical_path_curdir_and_trailing_slash() {
-        // CurDir components are dropped; relative paths stay relative.
         assert_eq!(crate::policy::canonical_path("./a/b"), "a/b");
         assert_eq!(crate::policy::canonical_path("/a/b/"), "/a/b");
         assert_eq!(crate::policy::canonical_path("/a/././b"), "/a/b");

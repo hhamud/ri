@@ -1,56 +1,12 @@
-//! Markdown parsing for chat messages.
-//!
-//! There is deliberately **no cache here.** An earlier revision memoized
-//! `md_blocks` per message in a content-keyed map with a byte budget and FIFO
-//! eviction, because the whole history was re-parsed on every frame. Virtualizing
-//! the transcript removed that premise: `list()` asks for roughly the visible
-//! window, so per-frame parse is proportional to what is on screen rather than to
-//! the transcript.
-//!
-//! With the window at ~15 messages and parsing at ~9 ns/byte (measured: 0.313 ms
-//! for 160 messages / 33.5 KB), a ~30 KB window re-parses in ~0.27 ms against a
-//! 16.7 ms frame budget, in which laying out and painting those same messages
-//! already costs ~1.5 ms. That is ~1.6% of a frame, which does not justify a byte
-//! budget, an eviction policy, an `Rc<str>`-keyed map, and a special case to keep
-//! the streaming buffer out of it.
-//!
-//! Dropping it also removes a cost it caused: holding blocks in an `Rc` forced
-//! `markdown_block` to borrow and therefore clone every text run on every frame.
-//! Owning the blocks lets the renderer move the payloads into the element tree
-//! instead, so this is cheaper in steady state, not merely simpler. `MdBlock` can
-//! likewise hold plain `String` rather than a shared string.
-//!
-//! **Reversal condition:** if per-frame parse ever exceeds ~10% of the frame
-//! budget, do not reinstate that design — add a per-index memo (one slot per
-//! message, invalidated when its content changes), which needs no hashing, no
-//! budget, and no eviction policy.
-
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
-/// A block of rendered markdown. Text keeps blank-line separators inline; code,
-/// tables, headings, and list items become their own elements so they can be
-/// styled distinctly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MdBlock {
     Text(String),
-    Code {
-        lang: String,
-        body: String,
-    },
-    Table {
-        cols: usize,
-        cells: Vec<String>,
-    },
-    Heading {
-        level: u8,
-        text: String,
-    },
-    /// `ordered` is true for `1.` items. Nested items stay separate blocks;
-    /// each extra depth is two leading spaces in `text`.
-    ListItem {
-        text: String,
-        ordered: bool,
-    },
+    Code { lang: String, body: String },
+    Table { cols: usize, cells: Vec<String> },
+    Heading { level: u8, text: String },
+    ListItem { text: String, ordered: bool },
 }
 
 mod tables;
@@ -82,8 +38,6 @@ fn push_text(blocks: &mut Vec<MdBlock>, current: &mut String) {
     }
 }
 
-/// A fence with no language, or an explicit markdown fence, is the model
-/// wrapping a table. A rust (or other) fence keeps the pipes as source.
 fn markdownish_lang(lang: &str) -> bool {
     let lang = lang.trim();
     lang.is_empty()
@@ -104,8 +58,6 @@ fn push_code(blocks: &mut Vec<MdBlock>, fenced: bool, lang: String, body: String
     blocks.push(MdBlock::Code { lang, body });
 }
 
-/// Emit the innermost open list item. `keep` leaves the frame open so a parent
-/// item can continue after a nested list or a code block.
 fn emit_item(blocks: &mut Vec<MdBlock>, items: &mut Vec<(bool, String)>, keep: bool) {
     let depth = items.len().saturating_sub(1);
     let Some((ordered, text)) = items.last_mut() else {
@@ -125,10 +77,6 @@ fn emit_item(blocks: &mut Vec<MdBlock>, items: &mut Vec<(bool, String)>, keep: b
     }
 }
 
-/// Parse markdown into renderable blocks.
-///
-/// UTF-8 throughout; the caller is responsible for any UTF-16 conversion at the
-/// protocol boundary (see `crate::editor`).
 pub fn md_blocks(src: &str) -> Vec<MdBlock> {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_STRIKETHROUGH);
@@ -147,9 +95,7 @@ pub fn md_blocks(src: &str) -> Vec<MdBlock> {
     let mut in_cell = false;
     let mut heading: Option<u8> = None;
     let mut heading_text = String::new();
-    // Outermost list first. `true` means an ordered (`1.`) list.
     let mut list_ordered: Vec<bool> = Vec::new();
-    // Innermost item last: `(ordered, text)`.
     let mut items: Vec<(bool, String)> = Vec::new();
 
     for event in parser {
@@ -221,8 +167,6 @@ pub fn md_blocks(src: &str) -> Vec<MdBlock> {
                 heading = None;
             }
             Event::Start(Tag::List(start)) if !in_code && !in_table => {
-                // Finish the parent item's prose before its nested list so the
-                // child items are siblings in the block list, not swallowed text.
                 emit_item(&mut blocks, &mut items, true);
                 push_text(&mut blocks, &mut current);
                 list_ordered.push(start.is_some());
@@ -395,7 +339,6 @@ mod tests {
         assert_eq!(md_blocks(""), vec![MdBlock::Text(String::new())]);
     }
 
-    /// Paragraph breaks stay in text. List items are their own blocks.
     #[test]
     fn lists_and_paragraph_breaks_survive() {
         let blocks = md_blocks("one\n\ntwo\n\n- a\n- b\n");
@@ -479,10 +422,6 @@ mod tests {
         );
     }
 
-    /// Parse cost versus history size, so the "parse is a rounding error once
-    /// virtualized" claim can be re-checked rather than believed. Only the
-    /// visible window is parsed per frame, so the useful number is ns/byte.
-    /// Run with: `cargo test -p ri-desktop --release perf_report -- --nocapture`
     #[test]
     fn perf_report() {
         use std::time::Instant;

@@ -84,8 +84,6 @@ pub(super) fn file_preview_pane(
                             let cb = handlers.on_close_preview.clone();
                             move |e, w, cx| cb(e, w, cx)
                         })
-                        // Electron's preview header dismisses with a literal
-                        // glyph, not a Lucide icon (`FilesPage.tsx`).
                         .child("✕"),
                 ),
         )

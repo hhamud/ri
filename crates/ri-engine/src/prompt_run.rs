@@ -1,5 +1,3 @@
-//! The prompt execution loop.
-
 use anyhow::{Context, Result};
 use futures::{StreamExt, TryStreamExt};
 use ri_sdk::config::ModelConfig;
@@ -17,19 +15,12 @@ use crate::compaction::CompactionState;
 use crate::context::stream_payload;
 use crate::context::ExecutionContinuation;
 
-/// How many times one model turn may recover from a provider refusing the
-/// request as too long. One is enough: the refusal states the window, so a
-/// second refusal means folding cannot make the request fit.
 const MAX_CONTEXT_RECOVERIES: usize = 1;
 
-/// Nudge sent when a turn produced reasoning but no answer and no tool calls.
 const NUDGE_EMPTY_TURN: &str = include_str!("../../../prompts/nudge-empty-turn.md");
 
-/// Nudge sent while an `execution_plan` is still `working` but the model has
-/// stopped calling tools.
 const NUDGE_CHECKLIST_CONTINUE: &str = include_str!("../../../prompts/nudge-checklist-continue.md");
 
-/// Borrowed engine state used by the prompt loop.
 pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
     pub model_config: &'a ModelConfig,
@@ -62,7 +53,6 @@ impl EngineCtx<'_> {
             persona_prompt,
             event_tx,
             session_id,
-            // session removed
             cancel_token,
             api_url_override,
             api_key_override,
@@ -75,8 +65,6 @@ impl EngineCtx<'_> {
             summarizer_override,
             mut steer_rx,
         } = request;
-        // An empty summary is no summary: keeping it would shift the fold
-        // window past the first real message.
         let compacted_summary = compacted_summary.filter(|summary| !summary.trim().is_empty());
 
         const MAX_TOOL_RETRIES: usize = 3;
@@ -94,8 +82,6 @@ impl EngineCtx<'_> {
         );
 
         let system_prompt = persona_prompt.unwrap_or_default();
-        // The window this request is planned against. A provider that refuses
-        // the request as too long replaces it with the number it enforces.
         let mut context_config =
             context_override.unwrap_or_else(|| self.model_config.context.clone());
         let mut tool_context = self.context().prepare_tool_context(
@@ -116,8 +102,6 @@ impl EngineCtx<'_> {
             history,
             supports_vision,
         );
-        // Checklist-driven compaction state: the summary that replaced older
-        // steps, and the checklist most recently published in the transcript.
         let mut compaction_state = CompactionState {
             summary: compacted_summary,
             last_plan: crate::compaction::latest_plan(&messages),
@@ -130,7 +114,6 @@ impl EngineCtx<'_> {
             .build_user_content(&prompt, attachments.as_deref(), supports_vision)
             .await?;
 
-        // Add current prompt
         messages.push(crate::api_types::ChatMessage {
             role: MessageRole::User,
             content: effective_content,
@@ -139,15 +122,11 @@ impl EngineCtx<'_> {
             reasoning_content: None,
         });
 
-        // Expose permitted tools on every request; the model chooses whether to use them.
         let mut tools = self.context().build_openai_tools();
         log::info!("tools_offered={}", tools.len());
         let client = self.http_client.clone();
         let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
         let usage_model = active_model.clone();
-        // Attribute the usage record to the real session so the Usage Log
-        // session_id column reflects the originating session instead of the
-        // "legacy" fallback.
         let usage_session_id = session_id.clone();
         let mut total_tokens = TokenUsage {
             prompt_tokens: 0,
@@ -159,13 +138,8 @@ impl EngineCtx<'_> {
         let mut execution_continuation = ExecutionContinuation::default();
         let mut malformed_tool_attempts: HashMap<String, usize> = HashMap::new();
         let mut stream_attempt = 1;
-        // One refusal per turn is recoverable: the provider states its real
-        // window, history is folded under it and the request is retried. A
-        // second refusal means folding cannot help, so the error stands.
         let mut context_recoveries = 0usize;
 
-        // Tool loop - continue until no more tool calls
-        // Returns the final accumulated content when done
         let estimator = context_estimator();
         let summarizer: Box<dyn crate::compaction::SliceSummarizer> = match summarizer_override {
             Some(summarizer) => summarizer,
@@ -176,9 +150,6 @@ impl EngineCtx<'_> {
                 model: active_model.clone(),
             }),
         };
-        // Leave room for the completion the request asks for. When the model
-        // publishes no output limit, reserve a quarter of the window so a
-        // compacted prompt cannot crowd the answer out.
         let reserved_output = max_tokens_override
             .or(self.model_config.max_tokens)
             .map(|tokens| tokens as usize)
@@ -187,11 +158,8 @@ impl EngineCtx<'_> {
         let mut token_cache = crate::text::TokenEstimateCache::default();
 
         let final_content = loop {
-            // Check cancellation before each LLM round-trip
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
 
-            // Keep the request inside the window by compacting, never by
-            // silently dropping history. Fails loudly when nothing can shrink.
             crate::compaction::enforce_budget_cached(
                 &mut messages,
                 &mut compaction_state,
@@ -205,7 +173,6 @@ impl EngineCtx<'_> {
             )
             .await?;
 
-            // Build request body
             let request_body = crate::api_types::ChatCompletionRequest {
                 model: active_model.clone(),
                 messages: messages.clone(),
@@ -241,10 +208,6 @@ impl EngineCtx<'_> {
             {
                 Ok(sent) => sent,
                 Err(error) => {
-                    // A provider that refuses the request as too long has just
-                    // named the window it enforces. Learn it, fold history to
-                    // fit and retry, instead of ending the turn on a raw
-                    // provider string nobody can act on.
                     let Some(rejection) = recoverable_refusal(&error, context_recoveries) else {
                         if context_recoveries >= MAX_CONTEXT_RECOVERIES {
                             log::error!(
@@ -254,10 +217,6 @@ impl EngineCtx<'_> {
                         return Err(error);
                     };
                     context_recoveries += 1;
-                    // The window the provider named is a fact about the model,
-                    // not about this attempt: it is worth persisting even when
-                    // folding still cannot make the request fit, otherwise the
-                    // next turn learns the same number from another 400.
                     let stated = rejection.window.filter(|window| *window > 0);
                     let recovered = crate::compaction::recover_from_overflow(
                         &mut messages,
@@ -285,14 +244,12 @@ impl EngineCtx<'_> {
                 }
             };
 
-            // Buffer for accumulating the full response
             let mut accumulated_content = String::new();
             let mut accumulated_reasoning = String::new();
             let mut tool_calls_buffer: Vec<crate::tool_call_buffer::ToolCallBuffer> = Vec::new();
             let mut prefetched_tool_results: HashMap<String, ri_sdk::extension::ToolResult> =
                 HashMap::new();
 
-            // Commit usage only after a complete stream, like content and tool calls.
             let mut turn_usage = TokenUsage {
                 prompt_tokens: 0,
                 completion_tokens: 0,
@@ -301,18 +258,13 @@ impl EngineCtx<'_> {
                 cache_miss_tokens: 0,
             };
             let stream_result: Result<()> = async {
-                // Stream the response
                 log::debug!("Starting to stream response...");
                 let mut chunk_count = 0;
                 let stream = response.bytes_stream().map_err(std::io::Error::other);
                 let events = ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(stream));
                 futures::pin_mut!(events);
                 let mut codex_stream = crate::chatgpt_impl::chatgpt::CodexStream::new();
-                // Track how much artifact content we've already streamed (per tool call index)
                 let mut prev_artifact_content_len: HashMap<usize, usize> = HashMap::new();
-                // Overlap execution of completed leading `parallel_safe` tool calls while
-                // subsequent tool calls are still streaming from the LLM. Results are buffered
-                // until after the stream finishes and the AssistantMessage is emitted.
                 type SpeculativeFuture<'f> = std::pin::Pin<
                     Box<
                         dyn std::future::Future<
@@ -373,8 +325,6 @@ impl EngineCtx<'_> {
                             )?;
                         }
 
-                        // Once the provider moves on to a subsequent tool call index,
-                        // earlier tool calls have finished streaming their arguments.
                         while speculative_prefix_safe
                             && tool_calls_buffer.len() > next_speculative_idx + 1
                         {
@@ -416,14 +366,12 @@ impl EngineCtx<'_> {
                             }));
                         }
 
-                        // Accumulate usage from typed struct
                         if let Some(usage) = chunk.usage.as_ref() {
                             crate::chatgpt_impl::request::accumulate_usage(&mut turn_usage, usage);
                         }
                     }
                 }
 
-                // Finish any in-flight speculative calls (usually already done).
                 while !speculative_futs.is_empty() {
                     tokio::select! {
                         biased;
@@ -457,15 +405,11 @@ impl EngineCtx<'_> {
                     )
                     .await?;
                     stream_attempt += 1;
-                    // No messages or tool results from this incomplete turn were committed.
-                    // Previously completed tool rounds remain in `messages` and are not replayed.
                     continue;
                 }
                 return Err(error);
             }
             stream_attempt = 1;
-            // A completed round restores the recovery budget: a later refusal
-            // in this turn is a new request, not the one already folded to fit.
             context_recoveries = 0;
             total_tokens.prompt_tokens += turn_usage.prompt_tokens;
             total_tokens.completion_tokens += turn_usage.completion_tokens;
@@ -473,16 +417,12 @@ impl EngineCtx<'_> {
             total_tokens.cache_hit_tokens += turn_usage.cache_hit_tokens;
             total_tokens.cache_miss_tokens += turn_usage.cache_miss_tokens;
 
-            // Send intermediate completion
             let _ = event_tx.send(EngineEvent::MessageComplete {
                 usage: total_tokens.clone(),
             });
 
-            // A Codex reasoning item occupies an earlier output_index and
-            // leaves an empty slot. Only named function calls are tools.
             tool_calls_buffer.retain(|call| !call.fn_name.trim().is_empty());
 
-            // Handle tool calls - if none, we're done
             if !tool_calls_buffer.is_empty() {
                 let tool_call_wrappers = crate::context::push_assistant_tool_message(
                     &mut messages,
@@ -520,7 +460,6 @@ impl EngineCtx<'_> {
                     execution_continuation.observe(&call.tool_name, result.success, &result.output);
                 }
 
-                // Add bounded tool result messages for next LLM iteration.
                 crate::context::push_tool_result_messages(
                     &mut messages,
                     &pending_tool_calls,
@@ -530,11 +469,6 @@ impl EngineCtx<'_> {
                     context_config.message_ceiling(),
                 );
 
-                // Checklist boundary: a completed step is a checkpoint, not an
-                // order to fold. `completed_steps` is always consulted — it is
-                // what advances the remembered plan — but the transcript only
-                // folds once the request is actually filling the window, and
-                // then only the trail behind the live round.
                 let completed =
                     completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
                 if !completed.is_empty() {
@@ -559,13 +493,8 @@ impl EngineCtx<'_> {
                     .await;
                 }
 
-                // Drain any pending steer messages injected by the frontend
-                // mid-interaction. Each steer message becomes a user message in
-                // the conversation so the model can react to it on the next turn.
                 if let Some(rx) = &mut steer_rx {
                     while let Ok(steer_content) = rx.try_recv() {
-                        // A user steer can change scope or request discussion only.
-                        // Require a fresh working update before auto-continuing.
                         execution_continuation.working = false;
                         let _ = event_tx.send(EngineEvent::UserMessage {
                             content: steer_content.clone(),
@@ -580,7 +509,6 @@ impl EngineCtx<'_> {
                     }
                 }
 
-                // Continue to next iteration with tool results
                 continue;
             } else if accumulated_content.trim().is_empty()
                 && empty_response_retries_remaining > 0
@@ -597,8 +525,6 @@ impl EngineCtx<'_> {
                 continue;
             }
 
-            // A text-only progress update is not a checklist boundary. Continue
-            // while explicitly working; cancellation is checked every round.
             if execution_continuation.continue_after_text() {
                 crate::context::emit_final_assistant(
                     &mut messages,
@@ -616,9 +542,6 @@ impl EngineCtx<'_> {
                 continue;
             }
 
-            // No tool calls - this is a complete response
-
-            // Add assistant message to history
             crate::context::emit_final_assistant(
                 &mut messages,
                 &event_tx,
@@ -626,8 +549,6 @@ impl EngineCtx<'_> {
                 &accumulated_reasoning,
             );
 
-            // Done with this interaction. Writes already landed in the
-            // session workspace under the cage policy.
             break accumulated_content;
         };
 
@@ -681,12 +602,6 @@ impl EngineCtx<'_> {
     }
 }
 
-/// Whether a failed request can be recovered by folding, and how.
-///
-/// Only a context-length refusal is recoverable: the provider has just stated
-/// the window it enforces, which is the one fact the engine could not know. It
-/// is recoverable once — a second refusal means folding cannot make the request
-/// fit, and a made-up error would only hide that.
 pub fn recoverable_refusal(
     error: &anyhow::Error,
     recoveries: usize,
@@ -711,7 +626,6 @@ pub fn ensure_not_cancelled(
     Ok(())
 }
 
-/// Token estimator shared by every budget check in this request.
 pub fn context_estimator() -> Box<dyn TokenEstimator> {
     match TiktokenEstimator::new() {
         Ok(tiktoken) => Box::new(tiktoken),
@@ -722,10 +636,6 @@ pub fn context_estimator() -> Box<dyn TokenEstimator> {
     }
 }
 
-/// Steps the agent just marked complete, and the plan they came from.
-///
-/// The checklist lives in the transcript, so a plan published before this
-/// request is recovered from history and the comparison survives turns.
 pub fn completed_steps(
     state: &mut CompactionState,
     pending: &[PendingToolCall],
@@ -748,36 +658,14 @@ pub fn completed_steps(
     completed
 }
 
-/// What a completed checklist step does to the transcript.
-///
-/// A finished step is a checkpoint, not an order to fold. Folding spends a
-/// summarisation request and replaces the raw trail with a summary, so it only
-/// earns that once the request is actually filling the window (see
-/// [`ri_sdk::context::ContextConfig::step_fold_point`]) — below the fold point the
-/// transcript simply stays, raw, because a session that never came near its
-/// window used to lose its trail after every step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepFold {
-    /// The request is under the fold point: nothing is worth folding yet.
     UnderFoldPoint,
-    /// Past the fold point, but the live round is all there is to fold.
     LiveRoundOnly,
-    /// Past the fold point, but the trail behind the live round is too small
-    /// to justify replacing it with a summary.
     TrailTooSmall,
-    /// Fold `messages[..index]` into the running summary.
     Fold(usize),
 }
 
-/// Decide what a completed checklist step folds, if anything.
-///
-/// `estimate` is the request as it stands (see
-/// [`crate::text::TokenEstimateCache::estimate_request`]), so an under-point
-/// check costs no tokenisation of its own. Past the fold point, a fold stops at
-/// [`crate::text::safe_tail_start`] — keeping the live round verbatim — and
-/// skips when the foldable trail itself is smaller than half a summary ceiling,
-/// so tool-schema/reserve overhead on a small window cannot trigger a fold that
-/// replaces a handful of tokens with a larger summary.
 pub fn step_fold(
     messages: &[crate::api_types::ChatMessage],
     state: &CompactionState,
@@ -800,14 +688,6 @@ pub fn step_fold(
     StepFold::Fold(cut)
 }
 
-/// Act on the checklist steps that just finished: fold their trail, or not.
-///
-/// This is the whole of the step boundary. `estimate` is the request as it
-/// stands, which the loop already keeps cached, so deciding costs nothing;
-/// `cache` is dropped after a fold because draining messages and inserting the
-/// summary invalidates every per-message count in it.
-///
-/// Returns whether the transcript folded.
 #[allow(clippy::too_many_arguments)]
 pub async fn fold_completed_step(
     messages: &mut Vec<crate::api_types::ChatMessage>,
@@ -933,8 +813,6 @@ mod step_fold_tests {
         message
     }
 
-    /// A finished step, one full round behind it with a trail substantial
-    /// enough to justify summarizing.
     fn transcript() -> Vec<ChatMessage> {
         vec![
             prose(MessageRole::System, "persona"),
@@ -944,9 +822,6 @@ mod step_fold_tests {
         ]
     }
 
-    /// The gate this module exists for: a finished step under the fold point
-    /// changes nothing. It used to fold on every completed step, so this is the
-    /// regression that made compaction feel constant.
     #[test]
     fn a_finished_step_under_the_fold_point_folds_nothing() {
         let config = ContextConfig::with_context_window(128_000);
@@ -966,8 +841,6 @@ mod step_fold_tests {
         );
     }
 
-    /// Past the fold point the trail folds — but only up to the round in flight,
-    /// which stays verbatim.
     #[test]
     fn a_finished_step_past_the_fold_point_folds_only_the_trail() {
         let config = ContextConfig::with_context_window(128_000);
@@ -994,9 +867,6 @@ mod step_fold_tests {
         }
     }
 
-    /// Even past the fold point (e.g. when tool schemas and reserved output
-    /// fill half of a small window), a tiny trail is not worth replacing with
-    /// a summary.
     #[test]
     fn a_finished_step_with_a_tiny_trail_folds_nothing() {
         let config = ContextConfig::with_context_window(8_000);
@@ -1021,8 +891,6 @@ mod step_fold_tests {
         );
     }
 
-    /// Nothing behind the live round: there is nothing worth spending a
-    /// summarisation request on, however large the round is.
     #[test]
     fn a_finished_step_with_nothing_behind_the_live_round_folds_nothing() {
         let config = ContextConfig::with_context_window(128_000);
@@ -1036,8 +904,6 @@ mod step_fold_tests {
             StepFold::LiveRoundOnly
         );
 
-        // A summary in slot 1 moves the floor out, not in: the cut is still
-        // behind it, so a fold would have nothing to fold.
         let state = CompactionState {
             summary: Some("what happened so far".into()),
             ..CompactionState::default()

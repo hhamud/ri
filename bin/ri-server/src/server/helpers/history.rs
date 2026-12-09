@@ -31,12 +31,8 @@ pub(crate) async fn restore_active_model_from_session(
                 .ok()
                 .flatten();
             } else if saved_model.provider == configured.provider {
-                // Preserve the configured local endpoint for sessions created
-                // before provider rows became authoritative.
                 active_model.model_id = saved_model.model_id.clone();
             }
-            // Catalog metadata is optional and scoped to the resolved
-            // provider. It must not decide whether credentials are used.
             if let Some(vision) = cached_model_supports_vision_for_provider(
                 db,
                 &active_model.provider,
@@ -50,8 +46,6 @@ pub(crate) async fn restore_active_model_from_session(
     }
 }
 
-/// Which model id an empty session should persist.
-/// `selected` is the connection's current model; `global_default` is server_config.
 pub(crate) fn empty_session_model_to_persist<'a>(
     selected: &'a str,
     global_default: &'a str,
@@ -79,19 +73,14 @@ pub(crate) async fn apply_profile_defaults(
         return Ok(());
     }
 
-    // Global defaults from server_config (not per-profile).
     let cfg = db.load_config().await.unwrap_or_default();
     session
         .append_thinking_level_change(cfg.model.thinking_level.as_str())
         .await?;
 
-    // Keep a live `set_model` selection (e.g. grok) instead of overwriting
-    // it with the global default on the first empty-session persist.
     let persist_id =
         empty_session_model_to_persist(&active_model.model_id, &cfg.model.model).map(str::to_owned);
     if let Some(id) = persist_id {
-        // Even an unchanged model needs its configured provider and credential:
-        // startup model configuration carries only the model ID, not the key.
         let _ = select_configured_model(db, active_model, &id).await;
         persist_active_model(session, active_model).await?;
     }
@@ -115,8 +104,6 @@ pub(crate) async fn hydrate_active_model_from_provider(
         Ok(models) => {
             if let Some(first_model) = models.first() {
                 active_model.model_id = first_model.id.clone();
-                // Hydrate supports_vision from the provider's capability report
-                // when the model is auto-discovered (placeholder local model).
                 if let Some(ref caps) = first_model.capabilities {
                     active_model.supports_vision = caps.vision;
                 }
@@ -230,7 +217,6 @@ async fn send_history_entries(
         true,
     ));
 
-    // Build all history entries and send as a single batch for fast loading.
     let mut entries: Vec<HistoryEntry> = Vec::new();
 
     for (idx, msg) in context.messages.iter().enumerate() {
@@ -264,7 +250,6 @@ async fn send_history_entries(
         });
     }
 
-    // Send artifact version history for undo/redo navigation
     if let Ok(versions) = db.get_artifact_versions(session_id).await {
         if !versions.is_empty() {
             let _ = tx.send(ServerMessage::ArtifactVersionHistory { versions });
@@ -298,11 +283,6 @@ pub(crate) fn send_empty_task_snapshot(
     ));
 }
 
-/// Candidate workspace-relative keys for one spec, most specific first.
-///
-/// Uploads land in `shared/<name>`, but a chip may carry the bare leaf name,
-/// or a path under the old `.uploads/` prefix. The list is ordered so the
-/// current layout wins over the legacy ones.
 fn attachment_candidate_keys(spec: &ri_sdk::protocol::client::AttachmentSpec) -> Vec<String> {
     let leaf = std::path::Path::new(spec.path.strip_prefix(".uploads/").unwrap_or(&spec.path))
         .file_name()
@@ -326,14 +306,10 @@ fn attachment_candidate_keys(spec: &ri_sdk::protocol::client::AttachmentSpec) ->
     keys
 }
 
-/// Disk fallback for a spec whose bytes are not in `workspace_files`:
-/// the first candidate key that exists under the workspace root.
 fn attachment_path_on_disk(
     spec: &ri_sdk::protocol::client::AttachmentSpec,
     workspace_dir: &std::path::Path,
 ) -> Option<std::path::PathBuf> {
-    // `shared/<name>` before the bare name, so a stale root-level copy cannot
-    // shadow the real upload.
     let mut keys = attachment_candidate_keys(spec);
     keys.sort_by_key(|k| if k.starts_with("shared/") { 0 } else { 1 });
     for key in keys {
@@ -345,20 +321,6 @@ fn attachment_path_on_disk(
     None
 }
 
-/// Resolve client-side `AttachmentSpec` refs into engine `Attachment` objects.
-///
-/// The base64 body was captured by the upload into `workspace_files.data_b64`,
-/// so this is a keyed lookup — not a filesystem probe per turn. Each hit
-/// yields a ready-to-send `data:` URL behind an `Arc`, which is what lets the
-/// prompt builder and the history persister share one copy per turn instead
-/// of each re-reading and re-encoding the file.
-///
-/// Falls back to the file on disk only when the row has no stored body
-/// (a non-image, or an upload that predates the column). In that case the
-/// bytes are read once and written back to the row, so the next turn is a
-/// plain lookup.
-///
-/// Returns `None` if the spec list is empty, else `Some(vec)`.
 pub(crate) async fn resolve_attachments(
     specs: Option<&Vec<ri_sdk::protocol::client::AttachmentSpec>>,
     db: &Database,
@@ -372,8 +334,6 @@ pub(crate) async fn resolve_attachments(
     let result = futures::future::join_all(specs.iter().map(|spec| async move {
         let keys = attachment_candidate_keys(spec);
 
-        // Keyed lookup first: the row carries both the MIME type and (for
-        // images) the base64 body captured at upload time.
         let mut hit: Option<(String, String, Option<String>)> = None;
         for key in &keys {
             let row = sqlx::query_as::<_, (String, Option<String>)>(
@@ -392,8 +352,6 @@ pub(crate) async fn resolve_attachments(
             }
         }
 
-        // Disk fallback / backfill: resolve the absolute path only when the
-        // DB had nothing to give.
         let abs_path = match attachment_path_on_disk(spec, workspace_dir) {
             Some(p) => p,
             None => workspace_dir.join(&keys[0]),
@@ -411,8 +369,6 @@ pub(crate) async fn resolve_attachments(
             mime
         };
 
-        // A row with no stored body but an image on disk is a pre-column
-        // upload: read it once and backfill so this cost is paid once, ever.
         if body.is_none() && mime.starts_with("image/") && abs_path.is_file() {
             match std::fs::read(&abs_path) {
                 Ok(bytes) => {
@@ -540,7 +496,6 @@ mod tests {
         assert_eq!(active.provider, "configured");
         assert_eq!(active.api_key.as_deref(), Some("configured-test-key"));
         assert_eq!(active.api_url, "https://configured.example.test/v1");
-        // The prompt runner uses this resolver independently of connection state.
         let provider = resolve_session_provider(&db, "local-openai-compatible", "selected-model")
             .await
             .unwrap()
@@ -569,7 +524,6 @@ mod tests {
             resolve_session_provider(&db, "local-openai-compatible", "selected-model").await,
             Err(super::super::providers::ProviderResolutionError::AmbiguousModel { .. })
         ));
-        // An explicit provider remains authoritative, including a missing one.
         assert_eq!(
             resolve_session_provider(&db, "second", "selected-model")
                 .await
@@ -598,7 +552,6 @@ mod tests {
             path: ".uploads/photo.png".to_string(),
         };
 
-        // A stale root-level copy must not shadow the real `shared/` upload.
         assert_eq!(
             attachment_path_on_disk(&spec, workspace.path()).unwrap(),
             workspace.path().join("shared/photo.png"),
@@ -630,8 +583,6 @@ mod tests {
             .execute(db.pool())
             .await
             .unwrap();
-        // The upload wrote both the file and the base64 body; the file is then
-        // irrelevant to resolution and is deliberately left absent here.
         sqlx::query(
             "INSERT INTO workspace_files (workspace_id, path, name, size, mime, data_b64)
              VALUES ('ws', 'shared/photo.png', 'photo.png', 3, 'image/png', 'ZmFrZQ==')",
@@ -667,7 +618,6 @@ mod tests {
             .execute(db.pool())
             .await
             .unwrap();
-        // Row exists (metadata only) with no body — a pre-column upload.
         sqlx::query(
             "INSERT INTO workspace_files (workspace_id, path, name, size, mime)
              VALUES ('ws', 'shared/photo.png', 'photo.png', 4, 'image/png')",
@@ -684,12 +634,10 @@ mod tests {
             .await
             .unwrap();
 
-        // Read once from disk as a fallback, but with the body attached...
         assert_eq!(
             resolved[0].data_url.as_deref(),
             Some("data:image/png;base64,ZmFrZQ=="),
         );
-        // ...and written back, so the next turn is a plain lookup.
         let stored: Option<String> = sqlx::query_scalar(
             "SELECT data_b64 FROM workspace_files WHERE workspace_id = 'ws' AND path = 'shared/photo.png'",
         )

@@ -2,14 +2,6 @@ use super::*;
 
 use crate::views::limits::{LimitsHandlers, limits_page};
 
-/// Whether a GPUI surface in this frame reaches over the browser pane.
-///
-/// Native subviews sit above GPUI's Metal surface, so anything drawn across the
-/// pane has to take the view down first or the view swallows its input. Only
-/// window-wide modals and the header menu do that: the header runs the full
-/// width above the pane, while the model and thinking menus hang inside the
-/// reading column, to the left of it. Counting those two here blanked the pane
-/// every time the reader picked a model, for a menu that never covers it.
 fn covers_browser_pane(
     state: &AppState,
     search_open: bool,
@@ -32,9 +24,6 @@ fn covers_browser_pane(
 
 const ASYNC_DIFF_THRESHOLD_BYTES: usize = 64 * 1024;
 
-/// Read the current git branch directly from `.git/HEAD` (including worktree
-/// `gitdir:` indirection and parent-directory discovery) without spawning a
-/// `git` subprocess.
 fn read_git_branch(root: &std::path::Path) -> Option<String> {
     let mut dir = Some(root);
     let git_dir = loop {
@@ -61,9 +50,6 @@ fn read_git_branch(root: &std::path::Path) -> Option<String> {
 }
 
 impl RiApp {
-    /// Build and cache static UI handler bundles once per `RiApp` instance so
-    /// every render frame reuses the existing `Rc` closures instead of boxing
-    /// ~50–60 new closures per frame.
     fn ensure_handlers(&mut self, cx: &Context<Self>) -> &CachedHandlers {
         if self.cached_handlers.is_none() {
             let entity = cx.entity().downgrade();
@@ -179,9 +165,6 @@ impl RiApp {
         self.cached_handlers.as_ref().expect("cached handlers")
     }
 
-    /// Return the parsed unified diff for the active session's latest changeset,
-    /// reusing the multi-session LRU across frames and offloading large cold
-    /// diffs (>= 64 KB) to Tokio's blocking pool.
     fn cached_diff(
         &mut self,
         cx: &mut Context<Self>,
@@ -250,15 +233,11 @@ impl RiApp {
 impl Render for RiApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inputs(cx);
-        // A new session reuses message ids. Drop the span so it cannot highlight
-        // the wrong row after the list resets.
         if self.transcript_session != self.state.active_session_id {
             self.prose.update(cx, |sel, _| sel.clear());
         }
         let transcript_count = self.sync_transcript(cx);
         self.sync_transcript_width();
-        // Read from the list's own offset, so it also follows a wheel or a
-        // scrollbar drag, neither of which passes through the key bindings.
         let jump_pill = self.refresh_jump_pill();
         if self.state.agents_md_open
             && let Some(doc) = self.state.agents_md.as_ref()
@@ -322,8 +301,6 @@ impl Render for RiApp {
             self.skill_editor.is_some(),
             f32::from(width),
         );
-        // All retained pages can run commands, but only this session's view
-        // may be composited. Switching never destroys a page or its history.
         self.browser.prepare(window);
         let browser_open = session.and_then(|s| s.browser_panel.as_ref()).is_some();
         let browser_drawn = self.browser.sync(
@@ -343,8 +320,6 @@ impl Render for RiApp {
                 .and_then(|s| s.browser_panel.as_ref())
                 .map(|p| p.url.clone())
                 .unwrap();
-            // Only state navigation overwrites the editor, not unrelated frames
-            // (the reader may be in the middle of typing another address).
             let location = (
                 self.state.active_session_id.clone().unwrap_or_default(),
                 url.clone(),
@@ -411,8 +386,6 @@ impl Render for RiApp {
                 execution_pause.clone(),
                 execution_resume.clone(),
                 width_px,
-                // Both placements fold now, and the flag is the session's, so
-                // the docked panel and the card above the composer agree.
                 self.state
                     .current_session()
                     .is_some_and(|session| session.execution_checklist_collapsed),
@@ -434,11 +407,7 @@ impl Render for RiApp {
         let cancel_delete_session = drawer.on_cancel_delete_session.clone();
         let delete_armed = self.state.delete_all_confirm
             && delete_all_armed(self.delete_confirm.read(cx).text_ref());
-        // Read once: the picker, the steer hint, and Send's enabled state all
-        // describe the same draft.
         let composer_draft = self.composer.read(cx).text();
-        // Viewport breakpoint matches the mock. A docked drawer consumes its
-        // own width, so the files column uses whatever is left beside it.
         let width_px = f32::from(width);
         let narrow_shell = width_px <= NARROW_SHELL;
         let drawer_docked = self.state.drawer_open && !narrow_shell;
@@ -492,12 +461,6 @@ impl Render for RiApp {
             .size_full()
             .flex()
             .flex_col()
-            // No background on the root. The canvas belongs to the reading region
-            // and chrome belongs to the header, so that each surface composites
-            // against the window's blurred backdrop exactly *once*. Painting the
-            // canvas here instead would put the header on top of the canvas, and
-            // two translucent layers multiply: 50% chrome over 68% canvas reads as
-            // ~84% opaque, which is not the ladder the theme describes.
             .font_family(FONT_SANS)
             .text_color(theme.foreground)
             .child(frost_scrim(theme, frost))
@@ -554,9 +517,6 @@ impl Render for RiApp {
                                 }),
                             ))
                             .child(match self.state.page {
-                                // Chat and Files share one transcript. Files adds a
-                                // column on the right of that column; it does not
-                                // replace the message list or the composer.
                                 AppPage::Chat | AppPage::Files => {
                                     let files_open = self.state.page == AppPage::Files;
                                     let files_narrow = files_open && content_px <= NARROW_SHELL;
@@ -566,10 +526,6 @@ impl Render for RiApp {
                                         && !show_artifact
                                         && !show_pdf
                                         && !show_diff;
-                                    // The panel is clamped against the room it
-                                    // leaves, not just its own bounds: a width
-                                    // dragged out on a wide window must not
-                                    // squeeze the thread when the window shrinks.
                                     let checklist_open =
                                         checklist_wide && self.execution_plan.is_some();
                                     let checklist_px = if checklist_open {
@@ -581,9 +537,6 @@ impl Render for RiApp {
                                     } else {
                                         0.
                                     };
-                                    // The thread reflows to what is left beside
-                                    // the panel, so its reading metrics follow the
-                                    // width the reader dragged to.
                                     let thread_px = (content_px
                                         - checklist_px
                                         - if checklist_open {
@@ -608,11 +561,6 @@ impl Render for RiApp {
                                                 .min_h_0()
                                                 .flex()
                                                 .flex_col()
-                                                // The reading region owns the canvas: the
-                                                // transcript, the context bar and the
-                                                // composer all sit on one surface. The header
-                                                // is a sibling, not a child, so it is not
-                                                // composited on top of this.
                                                 .bg(theme.surface_canvas(frost))
                                                 .child(crate::views::chat::delegation_banner(
                                                     theme,
@@ -648,12 +596,6 @@ impl Render for RiApp {
                                                             },
                                                         ))
                                                         .when(jump_pill.shown(), |el| {
-                                                            // The gap between the last
-                                                            // message and the context bar.
-                                                            // Inside this frame, so it cannot
-                                                            // reach the composer hint or the
-                                                            // send row however tall the queue
-                                                            // makes the composer.
                                                             el.child(
                                                                 div()
                                                                     .absolute()
@@ -685,11 +627,6 @@ impl Render for RiApp {
                                                             el.child(
                                                                 div()
                                                                     .absolute()
-                                                                    // Anchored to the top of the
-                                                                    // transcript frame: the composer's
-                                                                    // height changes with the queue and
-                                                                    // attachments, and a toast pinned to
-                                                                    // a guessed offset would land on it.
                                                                     .top(px(12.))
                                                                     .right(px(16.))
                                                                     .child(self.toasts(
@@ -741,11 +678,6 @@ impl Render for RiApp {
                                                               event: &gpui::DragMoveEvent<()>,
                                                               window,
                                                               cx| {
-                                                            // The panel is docked to the
-                                                            // window's right edge, so the
-                                                            // pointer's distance from that
-                                                            // edge is the width being dragged
-                                                            // to.
                                                             let pointer =
                                                                 f32::from(event.event.position.x);
                                                             let width = f32::from(
@@ -776,10 +708,6 @@ impl Render for RiApp {
                                                         .min_h_0()
                                                         .w(px(checklist_px))
                                                         .flex_shrink_0()
-                                                        // A plan taller than the
-                                                        // window stays reachable
-                                                        // instead of being cut
-                                                        // off at the panel's edge.
                                                         .overflow_x_hidden()
                                                         .overflow_y_scroll()
                                                         .border_l_1()
@@ -813,8 +741,6 @@ impl Render for RiApp {
                                                     .border_l_1()
                                                     .border_color(theme.sidebar_border)
                                                     .when(files_narrow, |slot| {
-                                                        // Chrome at 0.86 lets the thread through.
-                                                        // Pop is the near-opaque overlay backing.
                                                         slot.absolute()
                                                             .top_0()
                                                             .right_0()
@@ -1080,9 +1006,6 @@ impl Render for RiApp {
                             theme,
                             cx.listener(
                                 move |this, event: &gpui::DragMoveEvent<()>, window, cx| {
-                                    // The pane is docked to the window's right edge,
-                                    // so the pointer's distance from that edge is
-                                    // exactly the width the reader is dragging to.
                                     let pointer = f32::from(event.event.position.x);
                                     let width = f32::from(window.bounds().size.width) - pointer;
                                     let width = BrowserWidth::within(width, content_px);
@@ -1232,9 +1155,6 @@ mod tests {
         covers_browser_pane(&state, false, false, 1440.)
     }
 
-    /// The model and thinking menus hang inside the reading column, so they
-    /// never reach the pane: opening one must leave the page on screen. Hiding
-    /// the native view for them blanked the pane on every model change.
     #[test]
     fn the_models_own_menus_do_not_reach_the_browser_pane() {
         assert!(!covers_browser_pane(
@@ -1247,9 +1167,6 @@ mod tests {
         assert!(!opened(|state| state.thinking_menu_open = true));
     }
 
-    /// What does reach it still has to take the view down first, or the view
-    /// sits on top of the surface and swallows its clicks: the header menu is
-    /// drawn across the window's right edge, where the pane is docked.
     #[test]
     fn what_covers_the_pane_takes_the_view_down_first() {
         assert!(opened(|state| state.header_menu_open = true));
@@ -1275,8 +1192,6 @@ mod tests {
         );
     }
 
-    /// The drawer is opaque over the pane only while it overlays it; docked, it
-    /// takes its own column and the pane beside it is still visible.
     #[test]
     fn the_drawer_covers_the_pane_only_while_it_overlays_it() {
         let state = AppState {
@@ -1310,7 +1225,6 @@ mod tests {
         assert_eq!(read_git_branch(&repo).as_deref(), Some("main"));
         assert_eq!(read_git_branch(&sub).as_deref(), Some("main"));
 
-        // Detached HEAD returns None.
         std::fs::write(
             repo.join(".git/HEAD"),
             "0123456789abcdef0123456789abcdef01234567\n",
@@ -1318,7 +1232,6 @@ mod tests {
         .unwrap();
         assert_eq!(read_git_branch(&repo), None);
 
-        // Worktree `.git` file with gitdir: indirection.
         let wt = base.join("worktree");
         let wt_git = base.join("wt_meta");
         std::fs::create_dir_all(&wt).unwrap();

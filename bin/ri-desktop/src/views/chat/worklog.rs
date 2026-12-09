@@ -1,11 +1,8 @@
 use super::*;
 use crate::components::spinner;
 
-/// The running ring's diameter, matching the 12px chrome of the bar.
 const SPINNER_PX: f32 = 12.0;
 
-/// The bar's summary. A tool head already carries its run. An aside that
-/// opens the log does not, so the turn's later calls fill `work_summary`.
 pub(in crate::views::chat) fn work_headline_for(row: &RowState, tool: bool) -> String {
     let summary = row
         .run
@@ -44,9 +41,6 @@ pub(in crate::views::chat) fn work_duration_for(row: &RowState) -> String {
     }
 }
 
-/// The closed bar names the actions and, when the model left a thought, a
-/// one-line preview. It never invents a "Thinking" label for a turn that has
-/// neither.
 pub fn work_bar_summary(actions: &str, reasoning: Option<&str>) -> String {
     let actions = if actions == "Thinking" { "" } else { actions };
     let preview = reasoning
@@ -60,15 +54,10 @@ pub fn work_bar_summary(actions: &str, reasoning: Option<&str>) -> String {
     }
 }
 
-/// The thinking step is part of the work log, drawn in its own place rather
-/// than hoisted to the head: a thought that followed a tool call must appear
-/// after it. Any row that produced a thought draws one while the log is open.
 pub fn show_thinking_body(work_open: bool, has_thought: bool) -> bool {
     work_open && has_thought
 }
 
-/// The virtual row is the tail of a log that is still going. The stored row
-/// must give that up, or both rows pad the bottom of the open log.
 pub fn release_stream_tail(mut place: TurnPlace) -> TurnPlace {
     if place.work_head || place.work_tail {
         place.work_tail = false;
@@ -76,10 +65,6 @@ pub fn release_stream_tail(mut place: TurnPlace) -> TurnPlace {
     place
 }
 
-/// Where the in-progress row sits in the turn.
-///
-/// A plain answer is not work. The row heads a log only when this turn has no
-/// log yet and the model is actually writing a thought.
 pub fn streaming_place(prev: TurnPlace, has_reasoning: bool) -> TurnPlace {
     let in_turn = prev.number > 0;
     let continues = in_turn && (prev.work_head || prev.work_tail);
@@ -117,11 +102,6 @@ pub(in crate::views::chat) fn work_headline(summary: &RunSummary) -> String {
     out
 }
 
-/// `running` spins a ring before the duration while a tool call in this turn is
-/// still in flight. It is separate from `live`, which is the model writing, and
-/// from `error`, which is a call that finished badly.
-/// What the collapsed work log bar says: its element id, one-line summary and
-/// elapsed time.
 pub(in crate::views::chat) struct WorklogHead {
     pub(in crate::views::chat) key: String,
     pub(in crate::views::chat) summary: String,
@@ -219,8 +199,6 @@ pub(in crate::views::chat) fn worklog_bar(
         )
 }
 
-/// An aside the model wrote before calling a tool. Prose stays plain so it
-/// does not pick up the answer's mark. A table in that aside still renders.
 pub(in crate::views::chat) fn narration_step(
     theme: Theme,
     text: String,

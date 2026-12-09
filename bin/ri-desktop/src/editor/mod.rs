@@ -1,14 +1,7 @@
-//! Native document model for artifacts.
-//!
-//! JavaScript UTF-16 offsets and Rust UTF-8 byte offsets are never mixed.
-//! Wire ranges from TypeScript are treated as UTF-16 code units and converted
-//! before indexing into a Rust `String`.
-
 use ri_sdk::tool::{
     ArtifactEvidence, ArtifactEvidenceLocator, ArtifactEvidenceRange, ArtifactEvidenceSource,
 };
 
-/// Convert a UTF-16 code-unit offset into a UTF-8 byte offset.
 pub fn utf16_to_utf8(text: &str, utf16_offset: usize) -> usize {
     let mut utf16 = 0;
     let mut utf8 = 0;
@@ -22,7 +15,6 @@ pub fn utf16_to_utf8(text: &str, utf16_offset: usize) -> usize {
     utf8.min(text.len())
 }
 
-/// Convert a UTF-8 byte offset into a UTF-16 code-unit offset.
 pub fn utf8_to_utf16(text: &str, utf8_offset: usize) -> usize {
     let mut utf16 = 0;
     let mut utf8 = 0;
@@ -82,11 +74,6 @@ pub fn extract_artifact_evidence(content: &str) -> Vec<ArtifactEvidence> {
     result
 }
 
-/// An evidence comment is either a bare array or `{"evidence": [...]}`.
-///
-/// Parsing is strict: a document that does not match is skipped whole. The wire
-/// format is ours, and silently keeping the entries that happen to fit would
-/// render evidence the producer never meant to claim.
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum EvidencePayload {
@@ -105,7 +92,6 @@ impl EvidencePayload {
     }
 }
 
-/// Snake-case keys are accepted alongside the camelCase spelling used today.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EvidenceEntry {
@@ -136,7 +122,6 @@ struct EvidenceSource {
     published_at: Option<String>,
 }
 
-/// Wire ranges are UTF-16 offsets into the message content.
 #[derive(serde::Deserialize)]
 struct EvidenceRange {
     #[serde(default)]
@@ -175,7 +160,6 @@ fn normalize_evidence(entry: EvidenceEntry, content: &str) -> Option<ArtifactEvi
         .and_then(|range| range.to)
         .map(|n| n as usize)
         .unwrap_or(from + claim.len());
-    // Wire ranges from Electron are UTF-16; convert before storing.
     let from = utf16_to_utf8(content, from);
     let to = utf16_to_utf8(content, to.max(from));
     Some(ArtifactEvidence {
@@ -269,7 +253,6 @@ fn shift_range(range: &mut ArtifactEvidenceRange, from: usize, to: usize, delta:
         range.from = (range.from as i64 + delta).max(0) as usize;
         range.to = (range.to as i64 + delta).max(0) as usize;
     }
-    // Overlap: keep the claim text searchable; ranges are re-resolved on save.
 }
 
 #[cfg(test)]

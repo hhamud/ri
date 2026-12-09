@@ -1,15 +1,5 @@
-//! Document ingestion pipeline (plan §5.5): uploads land in the workspace
-//! directory, get text-extracted server-side (PDF/DOCX/plain text, OCR via
-//! the `tesseract` CLI when present) and are FTS-indexed for unified search.
-//!
-//! Heavy parsing runs inside caged ri-engine sessions under ri-cage policy
-//! in production (plan §9 — hostile attachments never touch the client);
-//! this module only produces text, never executes content.
-
 use std::path::Path;
 
-/// Extract plain text from a document for FTS indexing.
-/// Returns "" for unsupported/binary files — never fails the upload.
 pub fn extract_text(path: &Path) -> String {
     let ext = path
         .extension()
@@ -21,14 +11,12 @@ pub fn extract_text(path: &Path) -> String {
         | "py" | "js" | "ts" | "html" | "css" => std::fs::read_to_string(path).unwrap_or_default(),
         "pdf" => extract_pdf(path),
         "docx" => extract_docx(path),
-        // Scans/images → OCR when tesseract is available.
         "png" | "jpg" | "jpeg" | "tiff" | "tif" | "bmp" | "webp" => ocr_image(path),
         _ => String::new(),
     }
 }
 
 fn extract_pdf(path: &Path) -> String {
-    // lopdf is already a server dependency (declared for the PDF pipeline).
     match lopdf::Document::load(path) {
         Ok(doc) => {
             let pages = doc.get_pages();
@@ -49,7 +37,6 @@ fn extract_pdf(path: &Path) -> String {
 }
 
 fn extract_docx(path: &Path) -> String {
-    // DOCX is a zip of XML; pull text runs from word/document.xml.
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(_) => return String::new(),
@@ -70,13 +57,10 @@ fn extract_docx(path: &Path) -> String {
     extract_xml_text(&xml)
 }
 
-/// Crude but dependency-free XML text extraction: concatenate `<w:t>` /
-/// `<w:t xml:space="preserve">` element bodies with paragraph breaks.
 pub fn extract_xml_text(xml: &str) -> String {
     let mut out = String::new();
     let mut rest = xml;
     while let Some(start) = rest.find("<w:t") {
-        // Skip the tag up to '>'.
         let after_open = match rest[start..].find('>') {
             Some(i) => start + i + 1,
             None => break,
@@ -88,7 +72,6 @@ pub fn extract_xml_text(xml: &str) -> String {
         out.push_str(&rest[after_open..close]);
         rest = &rest[close + 6..];
     }
-    // Paragraph breaks.
     out.replace("</w:p>", "\n")
 }
 
@@ -160,7 +143,6 @@ mod tests {
 
     #[test]
     fn docx_roundtrip_through_zip() {
-        // Build a minimal docx in-memory (zip with word/document.xml).
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.docx");
         let file = std::fs::File::create(&path).unwrap();

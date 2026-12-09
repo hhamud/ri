@@ -1,7 +1,3 @@
-//! Session management for ri coding agent
-//!
-//! Implements the Pi-style session tree architecture over the SQLite-backed
-//! session store, supporting branching, compaction, and context restoration.
 use crate::message::EntryKind;
 
 pub use crate::message::MessageRole;
@@ -9,12 +5,6 @@ use crate::tool::{ArtifactEvidence, ToolPresentation};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-// Filename for the most-recent-session cache file.
-// ============================================================================
-// Session Entry Types
-// ============================================================================
-
-/// LLM Chat message wrapper
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessageWrapper {
     pub role: MessageRole,
@@ -103,7 +93,6 @@ impl ChatMessageWrapper {
     }
 }
 
-/// Tool call wrapper
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallWrapper {
     pub id: String,
@@ -111,7 +100,6 @@ pub struct ToolCallWrapper {
     pub arguments: String,
 }
 
-/// Message entry (user/assistant/tool)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum MessageEntry {
@@ -140,7 +128,6 @@ impl MessageEntry {
     }
 }
 
-/// Thinking level change entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThinkingLevelChangeEntry {
     #[serde(rename = "type")]
@@ -169,7 +156,6 @@ impl ThinkingLevelChangeEntry {
     }
 }
 
-/// Model change entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelChangeEntry {
     #[serde(rename = "type")]
@@ -201,7 +187,6 @@ impl ModelChangeEntry {
     }
 }
 
-/// Agent change entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentChangeEntry {
     #[serde(rename = "type")]
@@ -230,7 +215,6 @@ impl AgentChangeEntry {
     }
 }
 
-/// Compaction entry (for long sessions)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompactionEntry {
     #[serde(rename = "type")]
@@ -240,11 +224,6 @@ pub struct CompactionEntry {
     pub parent_id: String,
     pub timestamp: DateTime<Utc>,
     pub summary: String,
-    /// Last entry folded into `summary`.
-    ///
-    /// The branch keeps every entry; prompts are rebuilt from this compaction
-    /// entry onward (its children), which is exactly the range written after
-    /// the boundary. Named `firstKeptEntryId` on the wire for compatibility.
     #[serde(rename = "firstKeptEntryId")]
     pub first_kept_entry_id: String,
     #[serde(rename = "tokensBefore")]
@@ -271,7 +250,6 @@ impl CompactionEntry {
     }
 }
 
-/// Label entry (bookmarking)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LabelEntry {
     #[serde(rename = "type")]
@@ -304,7 +282,6 @@ impl LabelEntry {
     }
 }
 
-/// Session info entry (user-defined name)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionInfoEntry {
     #[serde(rename = "type")]
@@ -329,7 +306,6 @@ impl SessionInfoEntry {
     }
 }
 
-/// Branch summary entry - records that a branch was explored
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BranchSummaryEntry {
     #[serde(rename = "type")]
@@ -365,7 +341,6 @@ impl BranchSummaryEntry {
     }
 }
 
-/// Any session entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 #[allow(clippy::large_enum_variant)]
@@ -447,30 +422,22 @@ impl MessageEntry {
     }
 }
 
-/// Session context for LLM
 #[derive(Debug, Clone)]
 pub struct SessionContext {
     pub messages: Vec<ChatMessageWrapper>,
     pub entry_ids: Vec<String>,
-    /// Parallel to `messages`: RFC3339 timestamp of when each entry was
-    /// originally created, so history replay can preserve the original time
-    /// instead of having the client re-stamp with `Date.now()`.
     pub timestamps: Vec<String>,
     pub thinking_level: String,
     pub model: Option<ModelInfo>,
     pub panel_state: PanelState,
 }
 
-/// Persisted panel state for session isolation (artifact, PDF, browser)
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PanelState {
-    /// Current artifact being viewed/edited
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifact: Option<ArtifactState>,
-    /// Current PDF panel with filled fields
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdf_panel: Option<PdfPanelState>,
-    /// Current browser panel URL + title
     #[serde(skip_serializing_if = "Option::is_none")]
     pub browser_panel: Option<BrowserPanelState>,
 }
@@ -493,7 +460,6 @@ pub struct PdfPanelState {
 pub struct PdfFieldState {
     pub name: String,
     pub value: String,
-    /// AcroForm field type. Optional for panel states saved by older clients.
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub r#type: Option<String>,
 }
@@ -504,7 +470,6 @@ pub struct BrowserPanelState {
     pub title: String,
 }
 
-/// A single version snapshot of an artifact, stored in the DB for undo/redo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtifactVersion {
     pub id: i64,
@@ -520,7 +485,6 @@ pub struct ModelInfo {
     pub model_id: String,
 }
 
-/// Session info for listing
 #[derive(Debug, Clone)]
 pub struct SessionInfo {
     pub path: String,
@@ -533,7 +497,3 @@ pub struct SessionInfo {
     pub message_count: usize,
     pub first_message: String,
 }
-
-// ============================================================================
-// Session Manager
-// ============================================================================

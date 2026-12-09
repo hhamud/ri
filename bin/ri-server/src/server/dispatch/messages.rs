@@ -1,5 +1,3 @@
-//! Message dispatch handlers — edit, remove, and fetch entry content.
-
 use super::super::db::provider::ProvidersRepository;
 use super::super::types::{ActiveModelState, ActiveProfileState};
 use super::super::{broadcast_to_session, send_processing_status};
@@ -125,12 +123,6 @@ pub(crate) async fn handle_edit_message(
 
                 send_processing_status(ctx.tx, session_for_edit.get_session_id(), true, 0);
 
-                // Resolve the active provider's context window from the
-                // cached model catalog (populated by get_models/
-                // refresh_models). A provider that publishes no window leaves
-                // it unknown (0), which disables the local ceiling and lets the
-                // provider reject a request that genuinely does not fit — the
-                // same rule the session engine applies.
                 let cached_cw: Option<u32> = ctx
                     .db
                     .as_ref()
@@ -150,10 +142,7 @@ pub(crate) async fn handle_edit_message(
                 let http_client_clone = ctx.http_client.clone();
                 let api_key_clone = ctx.api_key.clone();
                 let tx_for_status = ctx.tx.clone();
-                // `DispatchCtx` borrows the store; the spawned task needs it owned.
                 let usage_store = (*ctx.usage_store).clone();
-                // A provider that names its context window in a rejection stores
-                // it on the model's catalog row, so later turns fold under it.
                 let event_db = ctx.db.clone();
                 let status_session_id = session_for_edit.get_session_id().to_string();
 
@@ -309,9 +298,6 @@ pub(crate) async fn handle_edit_message(
                                     provider,
                                     session_id,
                                 } => {
-                                    // Same rule as the session engine: the
-                                    // engine that spent the tokens records
-                                    // them, not the socket on the way out.
                                     usage_store
                                         .record_interaction(
                                             session_id
@@ -465,7 +451,6 @@ pub(crate) async fn handle_edit_message(
                         }
                     });
 
-                    // Create a temporary engine for processing the edit
                     let edit_engine =
                         Engine::with_client(tool_registry, model_config, http_client_clone);
                     let result = edit_engine

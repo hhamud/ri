@@ -1,6 +1,3 @@
-//! The `/skills` picker's state: what opens it, what closes it, and what a
-//! selection stages.
-
 use super::*;
 use crate::skills::Skill;
 use crate::state::SkillPalette;

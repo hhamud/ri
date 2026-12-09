@@ -1,11 +1,3 @@
-//! End-to-end contract for session worktrees (specs/session-worktrees.md).
-//!
-//! Unlike the handler-level contracts in `ri_server::server::dispatch::session_in_workspace`,
-//! this test boots the shipped `ri-server` binary against an empty temporary
-//! database, connects over a real WebSocket with the SDK client, and observes a
-//! real Git repository on disk. Native Git is the oracle: every assertion about
-//! a checkout is checked with `git` itself, not with the server's own view.
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -18,8 +10,6 @@ use ri_server::server::db::config::ConfigRepository;
 use ri_server::server::db::Database;
 
 const TOKEN: &str = "session-worktree-e2e";
-
-// ── Native Git as the oracle ──────────────────────────────────────────────
 
 fn require_loopback(test: &str) -> bool {
     match std::net::TcpListener::bind("127.0.0.1:0") {
@@ -53,8 +43,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// A committed Git project registered as a workspace. The path contains a
-/// space on purpose: worktree provisioning must not depend on shell quoting.
 fn repo_fixture(base: &Path) -> PathBuf {
     let repo = base.join("project with spaces");
     std::fs::create_dir_all(repo.join("src")).unwrap();
@@ -67,8 +55,6 @@ fn repo_fixture(base: &Path) -> PathBuf {
     git(&repo, &["commit", "-m", "initial"]);
     repo.canonicalize().unwrap()
 }
-
-// ── The real server process ──────────────────────────────────────────────
 
 struct RiServer {
     child: Child,
@@ -83,8 +69,6 @@ impl RiServer {
             let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             probe.local_addr().unwrap().port()
         };
-        // Seed the bind address and auth token before the server boots: the
-        // defaults would collide with a locally running ri-server.
         {
             let db = Database::open(&db_path).await.expect("open e2e database");
             db.save_config(&ServerConfig {
@@ -146,8 +130,6 @@ impl Drop for RiServer {
         let _ = self.child.wait();
     }
 }
-
-// ── Protocol helpers ─────────────────────────────────────────────────────
 
 fn summarise(message: &ServerMessage) -> String {
     format!("{message:?}").chars().take(160).collect()
@@ -218,9 +200,6 @@ async fn new_session(client: &mut AppChannel, workspace_id: &str) -> String {
     }
 }
 
-/// Archive or unarchive a session. `Some(reason)` is the retention notice the
-/// server pushes (as a toast, not as a chat error) when it deliberately kept
-/// the checkout.
 async fn set_archived(client: &mut AppChannel, session_id: &str, archived: bool) -> Option<String> {
     drain(client);
     let action = if archived {
@@ -236,7 +215,6 @@ async fn set_archived(client: &mut AppChannel, session_id: &str, archived: bool)
         .send(ClientMessage::WorkspaceAction { action })
         .await
         .unwrap();
-    // The notice is pushed before the list reply, so collect it on the way.
     let mut notice = None;
     loop {
         match await_matching(client, "archive reply", |_| true).await {
@@ -279,9 +257,6 @@ async fn archived_flag(client: &mut AppChannel, workspace_id: &str, session_id: 
         .is_archived
 }
 
-/// A direct tool call resolves the session's execution directory before it
-/// looks the tool up, so the reply reports which directory the server would
-/// run in — including its refusals.
 async fn run_tool_reply(client: &mut AppChannel) -> String {
     drain(client);
     client
@@ -311,7 +286,6 @@ async fn session_worktree_lifecycle_end_to_end() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let repo = repo_fixture(tmp.path());
-    // Uncommitted work in the original checkout must not reach the session.
     std::fs::write(repo.join("src/file.txt"), "dirty in the original\n").unwrap();
     let original_head = git(&repo, &["rev-parse", "HEAD"]);
 
@@ -320,7 +294,6 @@ async fn session_worktree_lifecycle_end_to_end() {
         .await
         .expect("connect to ri-server");
 
-    // R1 — a registered Git checkout is a workspace.
     let workspace = register_workspace(&mut client, &repo, "e2e project").await;
     assert_eq!(PathBuf::from(&workspace.root_dir), repo);
     assert!(
@@ -328,7 +301,6 @@ async fn session_worktree_lifecycle_end_to_end() {
         "a fresh workspace has no sessions"
     );
 
-    // R1 — a new session runs in its own worktree at the registered HEAD.
     let session_id = new_session(&mut client, &workspace.id).await;
     let branch = format!("ri/session-{session_id}");
     let checkout = repo.join(".git").join("ri-worktrees").join(&session_id);
@@ -355,22 +327,18 @@ async fn session_worktree_lifecycle_end_to_end() {
         "the original checkout keeps its uncommitted work"
     );
 
-    // R2 — execution resolves through the persisted checkout (the refusal here
-    // is the missing cage tool, not a missing or archived directory).
     let live = run_tool_reply(&mut client).await;
     assert!(
         !live.contains("worktree is missing") && !live.contains("archived"),
         "a live session must resolve its managed checkout: {live}"
     );
 
-    // Session work lands on the session branch.
     std::fs::write(checkout.join("session.txt"), "session commit\n").unwrap();
     git(&checkout, &["add", "session.txt"]);
     git(&checkout, &["commit", "-m", "session work"]);
     let session_commit = git(&checkout, &["rev-parse", "HEAD"]);
     assert_ne!(session_commit, original_head);
 
-    // R3 — archiving a clean session removes the checkout, keeps the branch.
     assert_eq!(set_archived(&mut client, &session_id, true).await, None);
     assert!(!checkout.exists(), "a clean checkout is removed on archive");
     assert_eq!(
@@ -383,18 +351,15 @@ async fn session_worktree_lifecycle_end_to_end() {
         "the removed checkout is no longer a registered worktree"
     );
     assert!(archived_flag(&mut client, &workspace.id, &session_id).await);
-    // Repeated archive is safe.
     assert_eq!(set_archived(&mut client, &session_id, true).await, None);
     assert!(archived_flag(&mut client, &workspace.id, &session_id).await);
 
-    // R7 — a new execution after archive fails closed.
     let after_archive = run_tool_reply(&mut client).await;
     assert!(
         after_archive.contains("archived"),
         "an archived session must refuse execution: {after_archive}"
     );
 
-    // R5 — unarchive recreates the checkout from the retained branch.
     assert_eq!(set_archived(&mut client, &session_id, false).await, None);
     assert!(
         checkout.is_dir(),
@@ -412,7 +377,6 @@ async fn session_worktree_lifecycle_end_to_end() {
     );
     assert!(!archived_flag(&mut client, &workspace.id, &session_id).await);
 
-    // R4 — a dirty checkout is retained, with a visible notice.
     std::fs::write(checkout.join("untracked.txt"), "keep me\n").unwrap();
     let notice = set_archived(&mut client, &session_id, true)
         .await
@@ -424,7 +388,6 @@ async fn session_worktree_lifecycle_end_to_end() {
     assert!(checkout.is_dir(), "a dirty checkout survives the archive");
     assert!(archived_flag(&mut client, &workspace.id, &session_id).await);
 
-    // R5 — unarchive reuses the retained checkout unchanged.
     assert_eq!(set_archived(&mut client, &session_id, false).await, None);
     assert_eq!(
         std::fs::read_to_string(checkout.join("untracked.txt")).unwrap(),
@@ -432,7 +395,6 @@ async fn session_worktree_lifecycle_end_to_end() {
     );
     assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), session_commit);
 
-    // R1/R3 — the original checkout never moved through any of this.
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original_head);
     assert_eq!(
         std::fs::read_to_string(repo.join("src/file.txt")).unwrap(),
@@ -440,9 +402,6 @@ async fn session_worktree_lifecycle_end_to_end() {
     );
 }
 
-/// R1 — sessions fork the latest commit of the repository's default branch.
-/// A registered checkout that has not pulled still gets a current session,
-/// and the checkout itself is never moved or dirtied.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn session_worktree_forks_latest_default_branch() {
     let tmp = tempfile::tempdir().unwrap();
@@ -468,8 +427,6 @@ async fn session_worktree_forks_latest_default_branch() {
     );
     let registered = registered.canonicalize().unwrap();
 
-    // Advance origin/main from a second clone. The registered checkout stays
-    // on the old commit, the way an un-pulled desktop checkout does.
     let author = tmp.path().join("author");
     git(
         tmp.path(),
@@ -525,8 +482,6 @@ async fn session_worktree_forks_latest_default_branch() {
     );
 }
 
-/// R6 — a repository without an initial commit cannot host a session, and the
-/// refusal leaves the workspace and the current session untouched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unborn_repository_refuses_session_creation() {
     if !require_loopback("unborn_repository_refuses_session_creation") {
@@ -581,7 +536,6 @@ async fn unborn_repository_refuses_session_creation() {
             .is_empty(),
         "no session is published for the refused project"
     );
-    // The refusal did not disturb the healthy session or its checkout.
     assert!(checkout.is_dir());
     assert_eq!(list_sessions(&mut client, &live.id).await.len(), 1);
 }

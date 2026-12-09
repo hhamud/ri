@@ -5,8 +5,6 @@ use crate::theme::{FONT_MONO, FONT_SANS};
 use gpui::WeakEntity;
 
 impl RiApp {
-    /// The rows the search dialog lists, in the order it lists them. One
-    /// definition, because the keyboard moves through exactly what is drawn.
     pub(super) fn session_search_hits(
         &self,
         query: &str,
@@ -27,7 +25,6 @@ impl RiApp {
             .collect()
     }
 
-    /// ↑/↓ in the search field move the dialog's highlight, not the caret.
     pub(super) fn search_highlight_taken(
         &mut self,
         delta: i32,
@@ -47,7 +44,6 @@ impl RiApp {
         KeyHandled::Owner
     }
 
-    /// Enter opens the highlighted row while the dialog is up.
     pub(super) fn open_highlighted_search_hit(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.search_open {
             return false;
@@ -123,8 +119,6 @@ impl RiApp {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(self.search.clone())
                     .child(
-                        // What the list is filtered by, and how many rows it found:
-                        // a name-only list left the reader guessing both.
                         div()
                             .id("search-context")
                             .debug_selector(|| "search-context".into())
@@ -213,9 +207,6 @@ impl RiApp {
                                             } else {
                                                 session.name
                                             })
-                                            // The workspace and the age of the last
-                                            // message: two ways to tell apart sessions
-                                            // that share a name.
                                             .child(
                                                 div()
                                                     .font_family(crate::theme::FONT_MONO)
@@ -241,8 +232,6 @@ impl RiApp {
                             } else {
                                 Some("Try a workspace name, or clear the search.".to_string())
                             },
-                            // A search that found nothing is not an empty
-                            // account: the way out is the search itself.
                             (!query.is_empty()).then(|| {
                                 let entity = empty_entity.clone();
                                 EmptyAction {
@@ -255,8 +244,6 @@ impl RiApp {
                             }),
                         ))
                     })
-                    // The keys the dialog answers to, where the reader is already
-                    // looking.
                     .child(
                         div()
                             .id("search-footer")
@@ -442,8 +429,6 @@ impl RiApp {
             .flex()
             .items_center()
             .justify_center()
-            // Same dim as delete-all. `theme.background` is the opaque
-            // page fill, so using it here covers the shell completely.
             .bg(gpui::rgba(0x00000088))
             .child(
                 div()
@@ -601,8 +586,6 @@ impl RiApp {
             )
     }
 
-    /// The two-step SSH workspace modal: the command first, then the folder on
-    /// the machine that command reaches.
     pub(super) fn ssh_picker_modal(
         &self,
         theme: Theme,
@@ -671,7 +654,6 @@ impl RiApp {
                                     ),
                             ),
                     )
-                    // ── Step one: the command ──────────────────────────────
                     .when(step_one, |el| {
                         el.child(
                             div()
@@ -684,7 +666,6 @@ impl RiApp {
                         )
                         .child(self.ssh_command_input.clone())
                     })
-                    // ── Step two: the folder ───────────────────────────────
                     .when(!step_one, |el| {
                         el.child(
                             div()
@@ -1019,15 +1000,7 @@ impl RiApp {
             )
     }
 
-    /// Transient messages, bottom-right above the composer.
-    ///
-    /// Above the composer rather than the header: the header's own controls are
-    /// the thing a notice used to cover, and the message should not sit where the
-    /// reader is looking for a menu. Three at a time, errors first, the rest
-    /// counted.
     pub(super) fn toasts(&self, theme: Theme, on_dismiss: StrHandler) -> impl IntoElement {
-        // Errors first, then the newest information: a confirmation from a
-        // minute ago is worth less than the one just added.
         let mut toasts: Vec<_> = self
             .state
             .toasts
@@ -1048,9 +1021,6 @@ impl RiApp {
         div()
             .id("toast-stack")
             .debug_selector(|| "toast-stack".into())
-            // Positioned by the caller, inside the transcript's own frame, so the
-            // stack can never be laid out over the composer: its anchor is the
-            // composer's top edge.
             .w(px(320.))
             .flex()
             .flex_col()
@@ -1070,9 +1040,6 @@ impl RiApp {
                         let id = toast.id.clone();
                         move || format!("toast-{id}")
                     })
-                    // A screen reader announces a status politely and an error
-                    // assertively, which is the difference between "Copied" and
-                    // "Download failed".
                     .role(match toast.tone {
                         ToastTone::Error => gpui::Role::Alert,
                         _ => gpui::Role::Status,

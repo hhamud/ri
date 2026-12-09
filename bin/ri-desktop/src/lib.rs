@@ -1,8 +1,3 @@
-//! Native GPUI desktop client for RI.
-//!
-//! Application code lives in focused modules so state, transport, and views
-//! can be tested independently of the window loop.
-
 pub mod actions;
 pub mod app;
 pub mod callbacks;
@@ -25,7 +20,6 @@ pub use theme::{Theme, ThemeId};
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    /// Returns false only when the host explicitly denies loopback sockets.
     pub(crate) fn require_loopback(test: &str) -> bool {
         match std::net::TcpListener::bind("127.0.0.1:0") {
             Ok(listener) => {

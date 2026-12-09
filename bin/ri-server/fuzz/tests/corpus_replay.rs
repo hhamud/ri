@@ -25,8 +25,6 @@ fn replay_corpora() {
     }
     println!("replayed {total} corpus files");
     if total == 0 {
-        // Exercise built-in seeds on a clean checkout too, without writing
-        // generated corpus files into the source tree.
         let seed: [(&str, &[u8]); 3] = [
             (
                 "docx.xml",

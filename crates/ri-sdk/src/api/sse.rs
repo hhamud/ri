@@ -1,15 +1,7 @@
-//! Bounded, byte-aware Server-Sent Events framing shared by provider clients.
-//!
-//! UTF-8 is decoded only after a complete line. Events end at a blank line;
-//! multiple `data` fields are joined with newlines. EOF inside an event is an
-//! error rather than a successful partial response. `[DONE]` terminates the
-//! stream; keepalives and non-data fields do not produce empty messages.
-
 use futures::{Stream, StreamExt};
 use tokio::io::AsyncRead;
 use tokio_util::codec::{FramedRead, LinesCodec};
 
-/// Maximum line and assembled event size, excluding the line terminator.
 pub const MAX_EVENT_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -22,9 +14,6 @@ pub enum SseError {
     TruncatedEvent,
 }
 
-/// Decode complete data events. Any framing error terminates the decoder.
-///
-/// Memory retained by this decoder is bounded independently of read chunk sizes.
 pub fn decode<R>(reader: R) -> impl Stream<Item = Result<String, SseError>> + Send
 where
     R: AsyncRead + Unpin + Send,

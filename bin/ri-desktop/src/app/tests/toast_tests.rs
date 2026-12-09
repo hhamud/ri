@@ -1,6 +1,3 @@
-//! Notices are toasts: they stack, they sit above the composer, an error waits
-//! for the reader, and a dismissal takes exactly one of them away.
-
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::super::{RiApp, bind_app_keys};
@@ -37,8 +34,6 @@ fn push(desktop: &Desktop, cx: &mut VisualTestContext, tone: ToastTone, message:
     cx.run_until_parked();
 }
 
-/// A successful copy is a toast above the composer, not a popover under the
-/// header, and the reader can clear it.
 #[gpui::test]
 fn a_toast_appears_above_the_composer_and_dismisses(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -68,8 +63,6 @@ fn a_toast_appears_above_the_composer_and_dismisses(cx: &mut TestAppContext) {
     );
 }
 
-/// Three are shown; the rest are counted. An error sorts ahead of older
-/// information, because it is the one that needs the reader.
 #[gpui::test]
 fn the_stack_caps_at_three_and_keeps_the_error(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

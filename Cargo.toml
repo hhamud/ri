@@ -11,6 +11,9 @@ members = [
     "bin/ri-cage-worker",
     "bin/ri-server",
     "bin/ri-desktop",
+
+    # Development tooling
+    "tools/ri-coments",
 ]
 exclude = ["crates/ri-cage-ebpf"]
 resolver = "2"
@@ -75,6 +78,10 @@ regex = "1"
 rustc-hash = "2"
 tokio-util = "0.7"
 zstd = "0.13"
+
+# Source tooling (tools/ri-coments): exact Rust tokenization, so comments inside
+# string literals, raw strings and char literals are never mistaken for comments.
+rustc_lexer = "0.1"
 
 # Workspace crates
 ri-sdk = { path = "crates/ri-sdk" }

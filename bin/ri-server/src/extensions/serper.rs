@@ -1,9 +1,3 @@
-//! `web_search` — Google results through Serper.
-//!
-//! The API key is a server setting, so it never enters a caged session's
-//! environment: the model reaches the web without ever holding the credential.
-//! Requests originate from the server process (like the browser panel) and are
-//! therefore not governed by the session network posture.
 use crate::server::db::{config::ConfigRepository, Database};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -12,30 +6,23 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Serper's organic-results endpoint.
 const ENDPOINT: &str = "https://google.serper.dev/search";
 const MAX_RESULTS: u32 = 100;
 const DEFAULT_RESULTS: u32 = 10;
 const MAX_QUERY_CHARS: usize = 512;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
-/// Enough to diagnose a bad response without flooding the transcript.
 const MAX_BODY_CHARS: usize = 2_000;
 
 const NOT_CONFIGURED: &str = "Web search is not configured. Add a Serper API key in \
      Settings → General → Web search.";
 
-/// One search's round trip: the HTTP status and the raw body.
 type Reply = std::result::Result<(u16, String), String>;
 
-/// The transport boundary, kept behind a trait so the request can be observed
-/// without a socket. Everything above it — the stored key, the body, the
-/// failure messages — is the real code path.
 #[async_trait]
 trait Search: Send + Sync {
     async fn search(&self, key: &str, body: &str) -> Reply;
 }
 
-/// The real transport: one POST to Serper, key in a header.
 struct SerperHttp {
     client: reqwest::Client,
     endpoint: String,
@@ -76,8 +63,6 @@ impl SerperExtension {
         }
     }
 
-    /// The stored key, or `None` when unset or blank. Read per call so a key
-    /// saved from the settings page takes effect without a restart.
     async fn api_key(&self) -> std::result::Result<Option<String>, sqlx::Error> {
         let config = self.db.load_config().await?;
         Ok(config
@@ -90,20 +75,15 @@ impl SerperExtension {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// What to search for.
     query: String,
-    /// How many results to return, 1-100. Defaults to 10.
     #[serde(default)]
     num: Option<u32>,
-    /// Two-letter country code for geo-targeting, e.g. "us" or "de".
     #[serde(default)]
     gl: Option<String>,
-    /// Two-letter interface language, e.g. "en" or "de".
     #[serde(default)]
     hl: Option<String>,
 }
 
-/// Arguments that passed validation, ready to serialize.
 #[derive(Debug, PartialEq, Eq)]
 struct Query {
     query: String,
@@ -162,8 +142,6 @@ struct Request<'a> {
     hl: Option<&'a str>,
 }
 
-/// Serper's envelope. Every field is optional: the panes Serper populates vary
-/// by query, and a missing pane must not fail the call.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Response {
@@ -259,8 +237,6 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
-/// Flatten Serper's panes into one shape the model can read directly. Results
-/// without a link are dropped: they cannot be cited or followed.
 fn output(query: &str, response: Response) -> Output {
     let results = response
         .organic
@@ -322,8 +298,6 @@ fn truncate(text: &str) -> String {
     format!("{cut}…")
 }
 
-/// Map a failure onto something the model can act on: a bad key is the user's
-/// to fix, so say where.
 fn failure(status: u16, body: &str) -> String {
     match status {
         401 | 403 => {
@@ -342,7 +316,6 @@ impl Extension for SerperExtension {
     fn is_available(&self) -> bool {
         true
     }
-    /// A search is a read-only external lookup, so a batch of them may share.
     fn parallel_safe(&self, _args: &ToolArguments) -> bool {
         true
     }
@@ -531,17 +504,12 @@ mod tests {
     }
 }
 
-/// Cover for the parts the unit tests cannot reach: the key is read from the
-/// database on every call, and the request that leaves the server carries it in
-/// a header argument rather than in the body the model can see.
 #[cfg(test)]
 mod behaviour {
     use super::*;
     use std::sync::Mutex;
     use tempfile::TempDir;
 
-    /// The request body as it went out. Typed so a stray field fails the test
-    /// rather than being ignored.
     #[derive(Debug, Deserialize)]
     struct Sent {
         q: String,
@@ -556,7 +524,6 @@ mod behaviour {
         }
     }
 
-    /// The result the model receives, read back off the wire.
     #[derive(Debug, Deserialize)]
     struct ReplyBody {
         query: String,
@@ -578,7 +545,6 @@ mod behaviour {
         body: String,
     }
 
-    /// Stands in for the network: records what would have been sent.
     struct Fake {
         reply: Reply,
         seen: Mutex<Vec<Call>>,
@@ -603,7 +569,6 @@ mod behaviour {
             self.seen.lock().unwrap().is_empty()
         }
 
-        /// The single call that was made, so a test cannot pass on call two.
         fn call(&self) -> Call {
             let seen = self.seen.lock().unwrap();
             assert_eq!(seen.len(), 1, "expected exactly one search");
@@ -654,8 +619,6 @@ mod behaviour {
 
     #[tokio::test]
     async fn the_tool_is_advertised_before_a_key_exists() {
-        // Listed unconditionally, so the model can discover it; the missing-key
-        // error is what tells the user where to set it.
         let (_dir, db) = database().await;
         let tool = SerperExtension::new(
             db,
@@ -727,7 +690,6 @@ mod behaviour {
         let (_dir, db) = database().await;
         let tool = tool(Arc::clone(&db), &fake);
 
-        // No key yet: the same tool instance refuses, and nothing is sent.
         let refused = tool
             .execute(args(r#"{"query":"rust"}"#), &ctx())
             .await

@@ -10,20 +10,15 @@ use gpui::deferred;
 use ri_sdk::protocol::{WorkspaceFileData, WorkspaceSummary};
 use std::rc::Rc;
 
-/// Row actions for one file. All take the file's path.
 struct FileRowHandlers {
     on_view: StrHandler,
     on_download: StrHandler,
     on_copy_path: StrHandler,
-    /// Ask before deleting: the confirmation is what deletes.
     on_request_delete: StrHandler,
-    /// Open or close this row's menu.
     on_menu: StrHandler,
-    /// A press away from this row's menu: put it away.
     on_press_away: OutsidePress,
 }
 
-/// The handlers the row's menu needs.
 struct FileMenuHandlers {
     on_view: StrHandler,
     on_download: StrHandler,
@@ -31,8 +26,6 @@ struct FileMenuHandlers {
     on_request_delete: StrHandler,
 }
 
-/// The order the pane draws in. A comparator over the list already in hand, so
-/// changing the order never asks the server for anything.
 pub(super) fn sorted_files(
     mut files: Vec<WorkspaceFileData>,
     sort: FileSort,
@@ -43,8 +36,6 @@ pub(super) fn sorted_files(
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
             .then_with(|| a.path.cmp(&b.path)),
-        // Newest first: a file the server has no timestamp for sorts last
-        // rather than pretending to be new.
         FileSort::Newest => b
             .updated_at
             .cmp(&a.updated_at)
@@ -57,8 +48,6 @@ pub(super) fn sorted_files(
     files
 }
 
-/// The type glyph in a tinted tile. The glyph carries the type on its own: the
-/// tile's tint is never the only thing that says what a file is.
 fn file_tile(theme: Theme, kind: FileKind) -> impl IntoElement {
     div()
         .size(px(28.))
@@ -71,8 +60,6 @@ fn file_tile(theme: Theme, kind: FileKind) -> impl IntoElement {
         .child(icon_at(kind.icon(), ICON_SM).text_color(theme.muted_foreground))
 }
 
-/// `PNG · 248 KB · 2h ago`, dropping the stamp when the server did not send one
-/// rather than inventing an age.
 fn file_meta(name: &str, mime: &str, size: u64, updated_at: &str) -> String {
     let word = file_type_word(name, mime);
     let when = relative_when(updated_at);
@@ -83,7 +70,6 @@ fn file_meta(name: &str, mime: &str, size: u64, updated_at: &str) -> String {
     }
 }
 
-/// The row menu: the harmless actions first, then the one that ends the file.
 fn file_menu(
     theme: Theme,
     frost: Frost,
@@ -138,7 +124,6 @@ fn file_menu(
         ))
 }
 
-/// The row menu is narrower than a picker: it carries labels, not context.
 const FILE_MENU_WIDTH: f32 = 176.;
 pub(super) fn file_list(
     theme: Theme,
@@ -155,8 +140,6 @@ pub(super) fn file_list(
         .cloned()
         .collect();
     let selected_path = state.file_preview.as_ref().map(|p| p.path.clone());
-    // One quoted form of the filter, so the empty state names exactly what the
-    // reader typed.
     let trimmed = query.trim().to_string();
     div()
         .id("file-list")
@@ -253,12 +236,6 @@ pub(super) fn file_list(
         }))
 }
 
-/// One file row: a type glyph in a tinted tile, the name, and
-/// `PNG · 248 KB · 2h ago`.
-///
-/// The row itself opens the preview. Download and the row's `⋯` menu wait for a
-/// hover or a focus, so the row stays two lines at 280px and the destructive
-/// item is never the neighbour of a harmless one.
 fn file_row(
     theme: Theme,
     frost: Frost,
@@ -353,12 +330,6 @@ fn file_row(
                 ),
         )
         .child(
-            // The actions never take part in the row's two-line layout: they
-            // sit over its right edge, so a narrow column cannot wrap them into
-            // a third line.
-            // The row's actions and the menu they open are one anchor: the
-            // `⋯` toggles it, a press on the menu uses it, and a press
-            // anywhere else puts it away.
             click_away(menu_open, on_press_away)
                 .relative()
                 .flex_shrink_0()
@@ -435,8 +406,6 @@ mod tests {
         files.iter().map(|file| file.name.as_str()).collect()
     }
 
-    /// Three orders over the same list: an answer each, and the same answer
-    /// twice — a comparator that is not stable would move a row on every frame.
     #[test]
     fn the_three_orders_agree_with_themselves() {
         let files = vec![
@@ -466,8 +435,6 @@ mod tests {
         }
     }
 
-    /// A file the server sent no timestamp for sorts last rather than first: an
-    /// absent date is not a new one.
     #[test]
     fn a_file_with_no_timestamp_does_not_claim_to_be_new() {
         let files = vec![
@@ -480,7 +447,6 @@ mod tests {
         );
     }
 
-    /// Line two is one line: type, size, and the age when the server sent one.
     #[test]
     fn the_metadata_line_names_the_type_the_size_and_the_age() {
         assert_eq!(

@@ -1,16 +1,3 @@
-//! The Limits page: subscriptions, rolling windows and API credit.
-//!
-//! Every number here is RI's own count of what it sent, summed over the two
-//! windows providers meter subscriptions in — and only subscriptions have them.
-//! An API key is billed by the token and a local model is not billed at all, so
-//! those cards carry no meter and say "per token" instead: the server decides
-//! which windows a plan has (`PlanKind::windows`), and an empty list is drawn as
-//! nothing rather than as a window at zero. A percentage appears only against a
-//! ceiling the user set; without one there is no denominator, and the page says
-//! so rather than drawing a bar that looks measured. That rule is why the view
-//! takes [`UsageWindow`] values and not pre-baked percentages: the distinction
-//! between "0% used" and "not metered" has to survive all the way to the pixel.
-
 use std::rc::Rc;
 
 use gpui::{
@@ -24,25 +11,17 @@ use crate::components::{ICON_MD, ICON_XS, Icon, icon_at};
 use crate::state::{AppState, CeilingTarget};
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 
-/// Where the ceiling sits on a meter's track. The track runs past it so the
-/// last stretch reads as overshoot, and a spent window has somewhere to go.
 const CEILING_MARK: f32 = 0.85;
 
-/// Every Limits control takes the same two shapes. Named, because the bare
-/// `Rc<dyn Fn(…)>` trips clippy's `type_complexity` at each field.
 pub type LimitsAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-/// An action addressed to one window of one provider, as a meter is.
 pub type WindowAction = Rc<dyn Fn(String, LimitWindow, &ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct LimitsHandlers {
     pub on_back: LimitsAction,
     pub on_refresh: LimitsAction,
-    /// Open the ceiling editor on one window.
     pub on_edit: WindowAction,
-    /// Store the number in the editor.
     pub on_save: LimitsAction,
-    /// Drop the ceiling for the window being edited.
     pub on_clear: LimitsAction,
     pub on_cancel: LimitsAction,
     pub on_open_usage: LimitsAction,
@@ -54,15 +33,11 @@ pub fn limits_page(
     ceiling_input: impl IntoElement,
     handlers: LimitsHandlers,
 ) -> impl IntoElement {
-    // One editor is open at a time, and it is the only consumer of this field,
-    // so the element is moved into whichever meter owns the target.
     let ceiling_input = std::rc::Rc::new(std::cell::RefCell::new(Some(
         ceiling_input.into_any_element(),
     )));
     let now = chrono::Local::now().timestamp();
     let snapshot = state.limits.clone();
-    // Credit is a separate query and arrives with its own reply; a provider that
-    // reports a balance gets it on its card, and one that does not says nothing.
     let balances: &[ri_sdk::protocol::ProviderBalance] = state
         .usage
         .as_ref()
@@ -205,7 +180,6 @@ fn header(theme: Theme, state: &AppState, now: i64, handlers: &LimitsHandlers) -
         )
 }
 
-/// Four numbers answering "am I about to be blocked, and when does it lift".
 fn summary(theme: Theme, plans: &[PlanLimits], state: &AppState, now: i64) -> impl IntoElement {
     let metered: Vec<&PlanLimits> = plans
         .iter()
@@ -236,8 +210,6 @@ fn summary(theme: Theme, plans: &[PlanLimits], state: &AppState, now: i64) -> im
         .filter(|w| w.window == LimitWindow::FiveHour)
         .map(|w| w.used_tokens)
         .sum();
-    // Only a plan with a five-hour window contributes to that number, so only
-    // those are named in its subtitle.
     let five_hour_plans = plans
         .iter()
         .filter(|p| p.windows.iter().any(|w| w.window == LimitWindow::FiveHour))
@@ -466,8 +438,6 @@ fn plan_card(
                 .child(div().ml_auto().child(status_chip(theme, plan.status))),
         )
         .when(plan.windows.is_empty(), |el| {
-            // Nothing to meter, so nothing is drawn: an empty meter row would
-            // read as a window at zero.
             let selector = format!("limits-nowindow-{}", plan.provider);
             el.child(
                 div()
@@ -481,9 +451,6 @@ fn plan_card(
         .child(
             div()
                 .flex()
-                // Two meters side by side when there is room, stacked when there
-                // is not: at shell widths below their minimum they would else
-                // overflow the card.
                 .flex_wrap()
                 .gap_4()
                 .children(plan.windows.iter().map(|window| {
@@ -679,8 +646,6 @@ fn track(
         .relative()
         .when(has_ceiling, |el| {
             el.child(
-                // The fill stops at the ceiling mark; past it, the mark is what
-                // the eye measures against.
                 div()
                     .absolute()
                     .left_0()
@@ -701,7 +666,6 @@ fn track(
             )
         })
         .when(!has_ceiling, |el| {
-            // Dashed: counted, but with nothing to measure against.
             el.border_1().border_dashed().border_color(theme.border)
         })
 }
@@ -822,8 +786,6 @@ fn status_chip(theme: Theme, status: PlanStatus) -> impl IntoElement {
         PlanStatus::Reached | PlanStatus::SignedOut | PlanStatus::CredentialMissing => {
             theme.destructive
         }
-        // Neither has a headroom to report, so neither gets a colour that
-        // implies one.
         PlanStatus::NoData | PlanStatus::PerToken => theme.faint,
     };
     div()
@@ -869,13 +831,10 @@ fn section_title(theme: Theme, title: &'static str, sub: &'static str) -> impl I
         )
 }
 
-/// One row per window: the ceiling, what RI counted, and when it clears.
 fn table(theme: Theme, plans: &[PlanLimits], now: i64) -> impl IntoElement {
     div()
         .id("limits-table")
         .debug_selector(|| "limits-table".into())
-        // Five columns with fixed widths need more room than a narrow shell has;
-        // scrolling keeps every column readable instead of clipping "Clears".
         .overflow_x_scroll()
         .rounded_lg()
         .border_1()
@@ -911,8 +870,6 @@ fn table(theme: Theme, plans: &[PlanLimits], now: i64) -> impl IntoElement {
         )
         .children(plans.iter().flat_map(|plan| {
             if plan.windows.is_empty() {
-                // A plan with no window still gets a row: dropping it would read
-                // as a provider RI had forgotten.
                 vec![windowless_row(theme, plan).into_any_element()].into_iter()
             } else {
                 plan.windows
@@ -924,8 +881,6 @@ fn table(theme: Theme, plans: &[PlanLimits], now: i64) -> impl IntoElement {
         }))
 }
 
-/// One row per window: the provider and window, the ceiling, what RI counted,
-/// where the number came from, and when it clears.
 fn window_row(theme: Theme, plan: &PlanLimits, window: &UsageWindow, now: i64) -> impl IntoElement {
     div()
         .px_3()
@@ -992,8 +947,6 @@ fn window_row(theme: Theme, plan: &PlanLimits, window: &UsageWindow, now: i64) -
         )
 }
 
-/// The row for a plan that has no window at all: the columns that would hold a
-/// ceiling, a count and a reset have nothing to hold.
 fn windowless_row(theme: Theme, plan: &PlanLimits) -> impl IntoElement {
     let dash = |width: Option<f32>, text: &'static str| {
         div()
@@ -1061,8 +1014,6 @@ fn notes(theme: Theme) -> impl IntoElement {
         ))
 }
 
-/// The letter a card leads with: the provider's own initial, so a glance down
-/// the column is enough to find one.
 fn glyph(provider: &str) -> String {
     provider
         .chars()
@@ -1071,7 +1022,6 @@ fn glyph(provider: &str) -> String {
         .unwrap_or_else(|| "·".to_string())
 }
 
-/// The balance a provider reported for itself, matched by provider name.
 fn balance_for<'a>(
     balances: &'a [ri_sdk::protocol::ProviderBalance],
     provider: &str,
@@ -1079,8 +1029,6 @@ fn balance_for<'a>(
     balances.iter().find(|balance| balance.provider == provider)
 }
 
-/// Sum provider-reported balances, but only when they share a currency: adding
-/// dollars to DeepSek's CNY would produce a number that is true in no currency.
 fn credit_total(balances: &[ri_sdk::protocol::ProviderBalance]) -> Option<String> {
     let currency = balances.first()?.currency.as_str();
     if !balances.iter().all(|b| b.currency == currency) {
@@ -1088,14 +1036,11 @@ fn credit_total(balances: &[ri_sdk::protocol::ProviderBalance]) -> Option<String
     }
     let mut total = 0.0_f64;
     for balance in balances {
-        // A balance the provider formats oddly is left out rather than counted
-        // as zero, which would understate the credit.
         total += balance.balance.trim().parse::<f64>().ok()?;
     }
     Some(format!("{total:.2} {currency}"))
 }
 
-/// What a window counted, in the units the ceiling is set in.
 fn counted_label(window: &UsageWindow) -> String {
     match (window.requests, window.used_tokens) {
         (0, _) => "nothing counted yet".to_string(),
@@ -1103,9 +1048,6 @@ fn counted_label(window: &UsageWindow) -> String {
     }
 }
 
-// ── formatting ──────────────────────────────────────────────────────────
-
-/// Token counts in the shortest form that keeps two significant figures.
 pub fn tokens_label(tokens: u64) -> String {
     let fmt = |value: f64, suffix: &str| {
         let text = if value >= 100.0 {
@@ -1123,12 +1065,10 @@ pub fn tokens_label(tokens: u64) -> String {
     }
 }
 
-/// Used share as a whole percentage.
 pub fn percent_label(ratio: f32) -> String {
     format!("{:.0}%", (f64::from(ratio) * 100.0).clamp(0.0, 100.0))
 }
 
-/// Time until a window clears. Rounds down: "18m" never means 18m59s left.
 pub fn countdown_label(secs: i64) -> String {
     if secs <= 0 {
         return "now".to_string();
@@ -1145,8 +1085,6 @@ pub fn countdown_label(secs: i64) -> String {
     }
 }
 
-/// A clock time in local terms: the hour today, the weekday beyond it. The
-/// countdown beside it covers the "how long" question; this answers "when".
 pub fn clock_label(at: i64, now: i64) -> String {
     use chrono::{Local, TimeZone};
     let Some(stamp) = Local.timestamp_opt(at, 0).single() else {
@@ -1162,7 +1100,6 @@ pub fn clock_label(at: i64, now: i64) -> String {
     }
 }
 
-/// "how stale is this snapshot", in the page's own words.
 pub fn age_label(secs: i64) -> String {
     match secs {
         ..=1 => "just now".to_string(),
@@ -1173,10 +1110,6 @@ pub fn age_label(secs: i64) -> String {
     }
 }
 
-/// Parse a ceiling the way a person types one: `1.5m`, `750k`, `120000`.
-///
-/// Empty clears the ceiling, which is why this returns `Option`. Anything else
-/// has to be a positive count; the error text is what the editor shows.
 pub fn parse_ceiling(text: &str) -> Result<Option<u64>, String> {
     let trimmed = text.trim().replace(['_', ',', ' '], "");
     if trimmed.is_empty() {
@@ -1200,23 +1133,12 @@ pub fn parse_ceiling(text: &str) -> Result<Option<u64>, String> {
     if tokens < 1.0 {
         return Err("a ceiling has to be at least one token".to_string());
     }
-    // 1e12 tokens is beyond any plan; refusing it catches a fat-fingered exponent
-    // before it is stored and quietly disables the meter.
     if tokens > 1e12 {
         return Err("that is more tokens than any plan allows".to_string());
     }
     Ok(Some(tokens as u64))
 }
 
-// ── the composer ring ───────────────────────────────────────────────────
-
-/// A 30px ring showing one window's share of its ceiling.
-///
-/// The ring is drawn, not styled: GPUI has no arc primitive and no element
-/// rotation, so this is a stroked polyline on a canvas, the same technique the
-/// work-log spinner uses. A window with no ceiling has no share to draw, so the
-/// ring renders nothing at all: an empty circle would read either as "0% used"
-/// or as a broken control, and neither is true.
 pub fn limit_ring(theme: Theme, window: Option<&UsageWindow>) -> AnyElement {
     const SIZE: f32 = 30.0;
     const STROKE: f32 = 2.5;
@@ -1286,7 +1208,6 @@ pub fn limit_ring(theme: Theme, window: Option<&UsageWindow>) -> AnyElement {
         .into_any_element()
 }
 
-/// Points along an arc, as a fraction of a turn measured from 12 o'clock.
 fn ring_points(center: Point<Pixels>, radius: f32, from: f32, to: f32) -> Vec<Point<Pixels>> {
     const STEPS: usize = 32;
     let span = (to - from).max(0.0);
@@ -1332,7 +1253,6 @@ mod tests {
 
     #[test]
     fn a_percentage_never_reads_zero_when_nothing_was_measured() {
-        // The distinction the page rests on: `None` is not 0%.
         assert!(
             window(LimitWindow::FiveHour, 0, None)
                 .used_ratio()
@@ -1408,15 +1328,12 @@ mod tests {
         assert!(balance_for(&balances, "anthropic").is_none());
         assert_eq!(credit_total(&balances).as_deref(), Some("151.50 USD"));
 
-        // Two currencies cannot be added into one number, so the summary shows
-        // nothing rather than a total that is true in neither.
         let mixed = vec![
             balance("deepseek", "120.50", "USD"),
             balance("zai", "31.00", "CNY"),
         ];
         assert_eq!(credit_total(&mixed), None);
 
-        // A single unreadable balance is not counted as zero.
         let odd = vec![balance("deepseek", "n/a", "USD")];
         assert_eq!(credit_total(&odd), None);
         assert_eq!(credit_total(&[]), None);
@@ -1424,8 +1341,6 @@ mod tests {
 
     #[test]
     fn the_ring_track_closes_on_a_full_turn() {
-        // A quarter turn of 32 segments is sampled as several points, and a full
-        // turn closes back on itself.
         let center = Point::new(px(15.), px(15.));
         let quarter = ring_points(center, 12.0, 0.0, 0.25);
         assert!(quarter.len() > 2);

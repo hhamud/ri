@@ -9,7 +9,6 @@ pub enum DiffKind {
     Removed,
 }
 
-/// Old and new word segments, each tagged with what changed.
 pub type WordSides = (Vec<(String, DiffKind)>, Vec<(String, DiffKind)>);
 
 fn join_words(src: &str) -> String {
@@ -67,7 +66,6 @@ pub fn compute_word_diff(old: &str, new: &str) -> WordSides {
     (old_segs, new_segs)
 }
 
-/// How a file changed, as the strip's status letter names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffStatus {
     Added,
@@ -78,7 +76,6 @@ pub enum DiffStatus {
 }
 
 impl DiffStatus {
-    /// The single letter `ri-web`'s file list shows next to a path.
     pub fn letter(self) -> &'static str {
         match self {
             DiffStatus::Added => "A",
@@ -90,19 +87,14 @@ impl DiffStatus {
     }
 }
 
-/// One row of a hunk, with the number it carries on each side.
 #[derive(Debug, Clone)]
 pub struct DiffLine {
     pub old: Option<usize>,
     pub new: Option<usize>,
     pub kind: DiffKind,
-    /// The raw line, sign included, so the code column reads like the diff.
     pub content: SharedString,
 }
 
-/// A changed row that differs only in whitespace: a `+` or `-` whose text is
-/// blank. A context row is never counted — it is not a change, and hiding it
-/// would misplace the two line numbers around it.
 pub fn is_whitespace_only(line: &DiffLine) -> bool {
     line.kind != DiffKind::Same
         && line
@@ -113,17 +105,13 @@ pub fn is_whitespace_only(line: &DiffLine) -> bool {
 
 #[derive(Debug, Clone)]
 pub struct DiffHunk {
-    /// The `@@ ... @@` line, shown above its rows.
     pub header: SharedString,
-    /// Slice range into [`ParsedChangeset::lines`].
     pub lines: Range<usize>,
     pub additions: usize,
     pub deletions: usize,
 }
 
 impl DiffHunk {
-    /// The additions and deletions inside this hunk, for its own disclosure:
-    /// `+4 -4`. Precomputed while building the rows, so rendering is O(1).
     pub fn stats(&self) -> (usize, usize) {
         (self.additions, self.deletions)
     }
@@ -135,13 +123,9 @@ pub struct ParsedFile {
     pub status: DiffStatus,
     pub additions: usize,
     pub deletions: usize,
-    /// Slice range into [`ParsedChangeset::hunks`].
     pub hunks: Range<usize>,
 }
 
-/// A parsed unified diff stored in three flat contiguous buffers (`files`,
-/// `hunks`, `lines`) indexed by `Range<usize>`, eliminating 3-level nested
-/// `Vec` allocations and pointer chasing.
 #[derive(Debug, Clone, Default)]
 pub struct ParsedChangeset {
     pub files: Vec<ParsedFile>,
@@ -158,11 +142,6 @@ impl ParsedChangeset {
         &self.lines[hunk.lines.clone()]
     }
 
-    /// The rows a reader is shown, and how many the whitespace mode hid.
-    ///
-    /// Hiding is a rendering decision: the rows that come back are borrows of
-    /// the parsed hunk, so the patch, the counts and anything copied from it are
-    /// the same as before the toggle.
     pub fn hunk_visible<'a>(
         &'a self,
         hunk: &DiffHunk,
@@ -182,9 +161,6 @@ impl ParsedChangeset {
     }
 }
 
-/// The changeset's own arithmetic, summed from the parsed files rather than
-/// counted out of the raw patch: the tree rows, the strip and the header all
-/// read the same numbers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChangesetTotals {
     pub files: usize,
@@ -201,8 +177,6 @@ impl ChangesetTotals {
         }
     }
 
-    /// `3 files · +42 -17`. One file is spelled in the singular: `1 files`
-    /// reads like a bug.
     pub fn summary(&self) -> String {
         format!(
             "{} file{} · +{} -{}",
@@ -214,13 +188,10 @@ impl ChangesetTotals {
     }
 }
 
-/// `+42 -17`, the one spelling the tree rows and the strip share.
 pub fn counts_label(additions: usize, deletions: usize) -> String {
     format!("+{additions} -{deletions}")
 }
 
-/// `@@ -old,len +new,len @@` -> the two starting line numbers, so a hunk can
-/// number both sides of the change.
 pub fn hunk_starts(line: &str) -> Option<(usize, usize)> {
     let mut tokens = line.split_whitespace();
     if tokens.next()? != "@@" {
@@ -243,13 +214,6 @@ pub fn hunk_starts(line: &str) -> Option<(usize, usize)> {
     Some((old, new))
 }
 
-/// The numbers one diff row carries, and its sign.
-///
-/// The counters hold the number of the *next* line on each side, so a row is
-/// numbered *before* it advances: the first row under a hunk header is the
-/// hunk's start, not the start plus one. A `-` moves only the old side and a `+`
-/// only the new one, which is what keeps the two columns aligned across a hunk.
-/// Shared with the transcript's inline gutter, so both number a diff the same.
 pub fn diff_row_numbers(
     line: &str,
     old_ln: &mut usize,
@@ -285,8 +249,6 @@ fn clean_path(path: &str) -> &str {
 pub fn parse_unified_diff(diff: &str) -> ParsedChangeset {
     use diffy::patch_set::{ParseOptions, PatchSet};
 
-    // Detect git-diff headers upfront so bare unified diffs from the server
-    // parse on the first try instead of failing gitdiff() and re-parsing.
     let is_git = diff.starts_with("diff --git ") || diff.contains("\ndiff --git ");
     let (primary, fallback) = if is_git {
         (ParseOptions::gitdiff(), ParseOptions::unidiff())

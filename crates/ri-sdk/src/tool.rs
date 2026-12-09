@@ -1,5 +1,3 @@
-//! Tool presentation data shared by the engine, protocol, and clients.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,7 +45,6 @@ pub struct ArtifactEvidence {
     pub source_locator: Option<ArtifactEvidenceLocator>,
 }
 
-/// Security-relevant operation performed by a registered tool.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolOperation {
@@ -61,7 +58,6 @@ pub enum ToolOperation {
 }
 
 impl ToolOperation {
-    /// Classify a tool by its registered name.
     pub fn from_tool_name(tool_name: &str) -> ToolOperation {
         match tool_name {
             "read" | "ls" | "search" | "find" | "grep" | "inspect_pdf" | "extract_pdf"
@@ -78,7 +74,6 @@ impl ToolOperation {
     }
 }
 
-/// File/diff/evidence metadata attached to a tool call result.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolPresentation {
     pub file_path: Option<String>,

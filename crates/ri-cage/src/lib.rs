@@ -1,18 +1,9 @@
-//! ri-cage: eBPF session cage.
-//!
-//! The daemon (ripd) and SDK live here. Linux eBPF enforcement is feature-gated. An opt-in macOS sandbox runner
-//! is available separately; disabled backends never execute uncontained commands.
-
 pub mod client;
-/// Policy schema, merging, compilation, and capability grants.
 pub mod policy;
-/// Control-plane protocol between `ri-server` / `ripd` CLI and `ripd`.
 pub mod protocol;
-/// Persisted session registry (pure file logic, cross-platform).
 pub mod registry;
 #[cfg(unix)]
 pub mod takeover;
-/// Shared `moka`-backed persistent `ri-cage-worker` client and pool.
 pub mod worker_client;
 
 pub use protocol::{Request, Response, SessionStatus, CONTROL_SOCKET_ENV};
@@ -25,7 +16,6 @@ pub mod macos;
 
 #[cfg(not(all(target_os = "linux", feature = "linux-ebpf")))]
 pub mod daemon {
-    //! No-op daemon on non-Linux hosts; ri-cage enforcement is gateway-only.
     use std::path::PathBuf;
 
     pub fn unavailable() -> &'static str {
@@ -51,9 +41,6 @@ pub mod daemon {
 mod tests {
     use crate::protocol::*;
 
-    /// Seeded fuzz: hostile bytes fed to the protocol types must never
-    /// panic; junk must be rejected; anything accepted must re-serialize
-    /// losslessly (RI_FUZZ_ITERS, default 2_000).
     #[test]
     fn fuzz_protocol_hostile_input() {
         struct Rng(u64);
@@ -115,7 +102,6 @@ mod tests {
             }
             _ => panic!("wrong variant"),
         }
-        // Tagged enum must survive: {"cmd":"provision",...}
         assert!(json.contains("\"cmd\":\"provision\""), "{json}");
 
         let resp = Response::Spawn {
@@ -135,7 +121,6 @@ mod tests {
         assert!(json.contains(r#""cwd":"/tmp""#), "{json}");
         let back: Request = serde_json::from_str(&json).unwrap();
         assert!(matches!(back, Request::Spawn { cwd: Some(c), .. } if c == "/tmp"));
-        // Older clients (no cwd) must still deserialize.
         let legacy = serde_json::from_str::<Request>(
             r#"{"cmd":"spawn","session_id":"s","command":"pwd","timeout_secs":1}"#,
         )
@@ -236,9 +221,6 @@ mod tests {
         assert_eq!(back.policy.unwrap().n_paths, 2);
     }
 
-    /// Seeded fuzz: hostile policy TOML fed to the daemon's parser must
-    /// never panic; anything accepted must round-trip through the
-    /// compiler (or fail with a clean error, never a panic).
     #[test]
     fn fuzz_policy_toml_hostile_inputs() {
         struct Rng(u64);
@@ -257,8 +239,6 @@ mod tests {
             .and_then(|v| v.parse().ok())
             .unwrap_or(5_000);
         let mut rng = Rng(0x0704_C1C7);
-        // A valid prefix makes interesting cases reach the parser instead
-        // of failing on version checks every time.
         let prefix = "version = 1\ndefault_deny = true\n";
         for _ in 0..iters {
             let mut bytes: Vec<u8> = Vec::new();

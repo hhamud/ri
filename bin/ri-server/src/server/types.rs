@@ -21,7 +21,6 @@ pub(crate) struct ClientMessageContext<'a> {
     pub(crate) session_engines: Arc<RwLock<HashMap<String, SessionEngineHandle>>>,
     pub(crate) usage_store: crate::usage_tracking::UsageStore,
     pub(crate) cage_coordinator: Arc<crate::cage::CageCoordinator>,
-    /// If set, the edit handler stores a JoinHandle here so the interrupt path can abort it.
     pub(crate) edit_handle: Option<&'a mut Option<tokio::task::JoinHandle<()>>>,
 }
 

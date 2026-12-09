@@ -1,22 +1,3 @@
-//! Context compaction: folding finished work into summaries under budget
-//! pressure.
-//!
-//! Checklist-driven context compaction.
-//!
-//! When the agent's `execution_plan` reaches a checkpoint *and* the request is
-//! filling the window, the trail that produced the finished steps is folded into
-//! a durable summary: the finished work is described once, the raw tool trail is
-//! released, and the next request continues from
-//! `[system, summary, live round]`. A finished step alone does not fold — see
-//! [`ri_sdk::context::ContextConfig::step_fold_point`] — because folding a
-//! transcript that is nowhere near its window spends a request and buys nothing.
-//!
-//! This replaces the old `DropOld` strategy, which evicted the oldest messages
-//! regardless of what they contained and could still send a request the model
-//! rejected. A request the provider refuses anyway is not fatal: the refusal
-//! names the window the provider enforces, which
-//! [`budget::recover_from_overflow`] learns, folds under and retries.
-
 #![allow(clippy::module_inception)]
 
 pub mod budget;
@@ -27,23 +8,14 @@ use crate::api_types::{ChatCompletionRequest, ChatMessage};
 use anyhow::{Context, Result};
 use ri_sdk::execution::{ExecutionPlan, StepStatus};
 use serde::Deserialize;
-/// Tool whose step transitions drive compaction.
 pub const CHECKLIST_TOOL: &str = "execution_plan";
-/// Running compaction state for one prompt execution.
 #[derive(Debug, Default)]
 pub struct CompactionState {
-    /// Summary that replaces every folded step so far.
     pub summary: Option<String>,
-    /// Checklist most recently seen, used to spot the step that just finished.
     pub last_plan: Option<ExecutionPlan>,
-    /// How many times this turn folded itself.
     pub compactions: usize,
 }
 impl CompactionState {
-    /// Index of the first message that is not the summary slot.
-    ///
-    /// `messages[0]` is always the persona system prompt; a folded request
-    /// keeps the summary at `messages[1]`.
     pub fn summary_slot(&self) -> usize {
         if self.summary.is_some() {
             2
@@ -52,17 +24,12 @@ impl CompactionState {
         }
     }
 }
-/// Parse a checklist published through the `execution_plan` tool.
 pub fn plan_from_arguments(arguments: &str) -> Option<ExecutionPlan> {
     serde_json::from_str::<ExecutionPlan>(arguments)
         .ok()
         .filter(|plan| plan.validate().is_ok())
 }
 
-/// The most recent checklist published in `messages`, if any.
-///
-/// Seeds the "which step just finished?" comparison across turns: the plan
-/// itself lives in the transcript, so no extra session state is needed.
 pub fn latest_plan(messages: &[ChatMessage]) -> Option<ExecutionPlan> {
     messages.iter().rev().find_map(|message| {
         message.tool_calls.as_ref()?.iter().rev().find_map(|call| {
@@ -73,10 +40,6 @@ pub fn latest_plan(messages: &[ChatMessage]) -> Option<ExecutionPlan> {
     })
 }
 
-/// Titles that are complete in `next` but were not complete in `previous`.
-///
-/// Matched by title so a plan that inserts or reorders steps does not report
-/// every later step as newly finished.
 pub fn newly_completed(previous: Option<&ExecutionPlan>, next: &ExecutionPlan) -> Vec<String> {
     next.steps
         .iter()
@@ -93,12 +56,6 @@ pub fn newly_completed(previous: Option<&ExecutionPlan>, next: &ExecutionPlan) -
         .collect()
 }
 
-/// Render the slice being folded as a role-labelled transcript.
-///
-/// Nothing is truncated here. The summarizer decides what matters, so it sees
-/// the whole record; a slice larger than one request can carry is folded in
-/// successive passes (see [`chunk`]) and elided per message only where a single
-/// message alone is bigger than a pass ([`bounded_transcript`]).
 pub fn transcript(folded: &[ChatMessage]) -> String {
     let mut out = String::new();
     for message in folded {
@@ -136,28 +93,16 @@ pub fn transcript(folded: &[ChatMessage]) -> String {
     out
 }
 
-/// Render a pass for the summariser, bounded by `budget_tokens`.
-///
-/// [`transcript`] deliberately keeps everything, because the summariser decides
-/// what matters. A *single* message can still be larger than a whole pass — a
-/// runaway command result is exactly what this incident was — and a pass that
-/// cannot fit is a request the provider refuses, which recovers nothing at all.
-/// Such a message is elided to its share of the pass (head and tail kept, the
-/// cut stated in band) and everything else is still sent verbatim.
 pub fn bounded_transcript(
     messages: &[ChatMessage],
     budget_tokens: usize,
     estimator: &dyn ri_sdk::context::TokenEstimator,
 ) -> String {
-    // A budget of zero is a subtraction that underflowed, never "no ceiling":
-    // it elides everything but the marker instead of handing over everything.
     let budget_tokens = budget_tokens.max(1);
     let rendered = transcript(messages);
     if estimator.count_tokens(&rendered) <= budget_tokens {
         return rendered;
     }
-    // Give every message an equal share first, so one runaway result cannot
-    // crowd the others out of the pass.
     let share = (budget_tokens / messages.len().max(1)).max(1);
     let bounded: Vec<ChatMessage> = messages
         .iter()
@@ -171,18 +116,9 @@ pub fn bounded_transcript(
     if estimator.count_tokens(&rendered) <= budget_tokens {
         return rendered;
     }
-    // Still over: many mid-sized messages. Fall back to the rendered record
-    // itself, keeping its head (how the slice started) and its tail (its most
-    // recent state).
     crate::text::elide_to_tokens(estimator, &rendered, budget_tokens)
 }
 
-/// Longest one digest entry may be before it is elided.
-///
-/// The digest is a fallback for a failed summary, so it must be *smaller* than
-/// what it replaces. Quoting each fact in full made it as large as the slice it
-/// folded — a fold that recovered nothing — and it also swallowed the oversized
-/// tool result that caused the overflow in the first place.
 const DIGEST_ENTRY_CHARS: usize = 240;
 
 fn digest_entry(text: &str) -> String {
@@ -198,15 +134,6 @@ fn digest_entry(text: &str) -> String {
     format!("{}…", &text[..cut])
 }
 
-/// Deterministic summary used when the model cannot produce one.
-///
-/// Keeps the facts a continuing agent needs — the checklist, the previous
-/// summary, the commands and tool calls it ran, which of them failed, and its
-/// own last note — and keeps them *short*: every entry is an excerpt, so the
-/// digest is always smaller than the slice it replaces.
-///
-/// `previous` is carried forward so a failed summary merges with the one it
-/// continues instead of silently discarding every earlier step.
 pub fn digest(
     plan: Option<&ExecutionPlan>,
     previous: Option<&str>,
@@ -277,18 +204,6 @@ pub fn digest(
     out
 }
 
-/// One pass's worth of messages: everything that fits `budget_tokens`.
-///
-/// The window is the only ceiling on a fold. When a slice is larger than one
-/// request can carry, the caller folds it in successive passes rather than
-/// cutting content out of it, so this always returns at least one message and
-/// the fold always makes progress.
-///
-/// A single message bigger than the budget is returned alone: it is the only
-/// thing left, and dropping it would lose the very output being folded. The
-/// caller bounds *that* pass by eliding inside the message
-/// ([`bounded_transcript`]); `budget_tokens == 0` never means "no ceiling" —
-/// see [`ri_sdk::context::MIN_FOLD_PASS_TOKENS`].
 pub fn chunk<'a>(
     messages: &'a [ChatMessage],
     budget_tokens: usize,
@@ -305,10 +220,6 @@ pub fn chunk<'a>(
     messages
 }
 
-/// System message that carries a compaction summary into the next request.
-///
-/// The wrapper text is `prompts/compaction-summary.md`; `{summary}` is replaced
-/// at runtime, so the Markdown braces need no escaping.
 const SUMMARY_MESSAGE_TEMPLATE: &str = include_str!("../../../../prompts/compaction-summary.md");
 
 pub fn summary_message(summary: &str) -> ChatMessage {
@@ -322,14 +233,8 @@ pub fn summary_message(summary: &str) -> ChatMessage {
     }
 }
 
-/// Turns a folded transcript into the summary that replaces it.
-///
-/// A trait so the engine can be tested without a provider, and so a future
-/// summarizer (cheaper model, on-device) can be slotted in without touching
-/// the tool loop.
 pub use crate::summarizer::SliceSummarizer;
 
-/// Summarizer that asks the active chat model.
 pub struct ModelSummarizer {
     pub client: reqwest::Client,
     pub api_base: String,
@@ -352,10 +257,6 @@ impl SliceSummarizer for ModelSummarizer {
     }
 }
 
-/// Ask the model to summarize a folded slice.
-///
-/// `previous` is the summary the slice continues from, so summaries stay
-/// cumulative instead of losing older steps.
 async fn summarize_with_model(
     client: &reqwest::Client,
     api_base: &str,
@@ -416,8 +317,6 @@ async fn summarize_with_model(
     if let Some(key) = api_key.filter(|k| !k.is_empty()) {
         request = request.header("Authorization", format!("Bearer {key}"));
     }
-    // Compaction must never stall a turn: a slow or wedged provider falls back
-    // to the deterministic digest.
     let response = request
         .timeout(std::time::Duration::from_secs(60))
         .send()
@@ -482,9 +381,6 @@ fn message_text(message: &ChatMessage) -> String {
         })
 }
 
-/// Shorten a provider error body so a rejection stays readable in a log line.
-///
-/// Diagnostics only: this never touches what a fold reads or writes.
 fn error_excerpt(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();

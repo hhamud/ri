@@ -1,6 +1,3 @@
-//! The server's only wire protocol: typed JSON-RPC for the desktop, the
-//! automation workflows, and the tests.
-
 mod connection;
 mod methods;
 mod runs;
@@ -37,7 +34,6 @@ impl Runtime {
         )
         .execute(db.pool())
         .await?;
-        // Do not load every historical output into memory during startup.
         sqlx::query(
             "UPDATE rpc_runs SET state_json = ?
             WHERE json_extract(state_json, '$.status') IN ('queued', 'running', 'cancelling')",

@@ -1,14 +1,9 @@
-//! Host-side helpers for locating and spawning persistent `ri-cage-worker`
-//! processes backed by the shared `moka` [`WorkerPool`] in `ri-cage`.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
 pub use ri_cage::worker_client::{SpawnedWorkerIo, WorkerPool};
 
-/// Locate the `ri-cage-worker` binary across desktop bundle, dev `target/`,
-/// `cargo test` (`target/debug/deps/`), explicit env override, and `PATH`.
 pub fn resolve_worker_binary() -> Result<PathBuf> {
     if let Some(env_path) = std::env::var_os("RI_CAGE_WORKER_BIN") {
         let p = PathBuf::from(env_path);
@@ -23,7 +18,6 @@ pub fn resolve_worker_binary() -> Result<PathBuf> {
             if sibling.is_file() {
                 return Ok(std::fs::canonicalize(&sibling).unwrap_or(sibling));
             }
-            // Test binaries run from `target/<profile>/deps/`; check parent dir.
             if let Some(parent) = dir.parent() {
                 let target_bin = parent.join("ri-cage-worker");
                 if target_bin.is_file() {

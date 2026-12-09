@@ -1,12 +1,3 @@
-//! Per-engine-session cage handles.
-//!
-//! The cage is provisioned lazily the first time a tool runs in a session,
-//! with a policy derived from the session workspace directory.
-//! When a later prompt uses a different workspace, the policy is
-//! hot-swapped via push-policy — the session cgroup and audit trail persist
-//! for the lifetime of the engine session. Deprovisioning happens when the
-//! engine session is deleted.
-
 use anyhow::{Context, Result};
 use ri_sdk::extension::ToolResult;
 use std::collections::{HashMap, HashSet};
@@ -30,8 +21,6 @@ pub(crate) struct CageSession {
     config: CageConfig,
     uid: u32,
     gid: u32,
-    /// Guard serializes provision/push/spawn per session so concurrent tool
-    /// calls cannot race policy updates against each other.
     state: Mutex<CageState>,
 }
 
@@ -42,24 +31,16 @@ struct CageState {
 
 #[derive(Clone, Copy)]
 enum Backend {
-    #[allow(dead_code)] // constructed on platforms without linux-ebpf/macos-sandbox
+    #[allow(dead_code)]
     Disabled,
     Socket,
     #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
     Macos,
 }
 
-/// What the compiled containment backend can enforce. A request it cannot
-/// enforce must never reach policy compilation as a claim: the compiler
-/// rejects the whole policy and every tool call in the session fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BackendCapabilities {
-    /// Per-address network filtering: public/private classification, CIDR
-    /// allowlists and scoped DNS. The native macOS backend scopes egress by
-    /// destination port only, so it enforces `public` as web egress but cannot
-    /// honour an address allowlist.
     address_filter: bool,
-    /// Loopback connections to listeners the same session created.
     session_loopback: bool,
 }
 
@@ -73,8 +54,6 @@ impl Backend {
         }
     }
 
-    /// `None` when no containment backend is compiled in: no policy is ever
-    /// built, so there is nothing to narrow and settings stay inert.
     fn capabilities(self) -> Option<BackendCapabilities> {
         match self {
             Backend::Disabled => None,
@@ -95,20 +74,11 @@ impl Backend {
     }
 }
 
-/// Narrow a requested cage configuration to what the compiled backend can
-/// enforce. Every downgrade here is in the safe direction (deny more), so a
-/// session keeps working instead of failing on a policy the backend must
-/// reject; the stored settings are left untouched and remain visible.
 fn narrow_to_capabilities(backend: Backend, config: &mut CageConfig) {
     let Some(caps) = backend.capabilities() else {
         return;
     };
     if !caps.address_filter {
-        // Without address filtering `public` is still enforceable as web egress
-        // (destination ports 443/80 plus name resolution), so it is never
-        // narrowed. A CIDR allowlist cannot be expressed at all: granting the
-        // web scope in its place would widen what was asked for, so it reduces
-        // to hermetic.
         if config.net_mode == "allowlist" {
             log::warn!(
                 "{} cannot filter by address; an allowlist posture runs with hermetic networking",
@@ -116,8 +86,6 @@ fn narrow_to_capabilities(backend: Backend, config: &mut CageConfig) {
             );
             config.apply_net_posture("hermetic", Vec::new());
         } else if config.net_mode == "deny" && !config.net_dns.is_empty() {
-            // DNS exceptions only narrow a filtered posture this backend cannot
-            // express; web egress already reaches the resolver.
             log::warn!(
                 "{} cannot grant DNS exceptions inside a hermetic posture; the resolver list is dropped",
                 backend.name()
@@ -167,8 +135,6 @@ fn session_extra_fs_rules(policy: &SessionAccessPolicy) -> Vec<ri_cage::policy::
         .collect()
 }
 
-/// Append a JSONL audit record to `<audit_dir>/host-access.jsonl` whenever a
-/// command runs in `FullHost` mode so the Audit view records every host action.
 fn append_host_audit_record(
     audit_dir: &std::path::Path,
     session_id: &str,
@@ -218,12 +184,8 @@ fn append_host_audit_record(
 pub struct CageCoordinator {
     worktree_rules: RwLock<HashMap<String, (PathBuf, Vec<ri_cage::policy::schema::FsRule>)>>,
     session_policies: RwLock<HashMap<String, SessionAccessPolicy>>,
-    /// Sessions whose scratch dirs and gh token staging have already been initialized.
     initialized_sessions: RwLock<HashSet<String>>,
-    /// Bounded, TTL-evicting pool of persistent in-cage file & search workers
-    /// shared across sessions and subagents with identical workspace/policy keys.
     workers: super::worker::WorkerPool,
-    /// Optional out-of-cage CoW reflink + delta undo tracker.
     undo: std::sync::OnceLock<Arc<super::undo::UndoTracker>>,
     backend: Backend,
     #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
@@ -272,9 +234,6 @@ impl CageCoordinator {
         self.undo.get()
     }
 
-    /// Ensure session scratch directories and gh login token staging are ready,
-    /// caching per-session initialization so repeated tool calls skip redundant
-    /// filesystem/keychain work.
     async fn ensure_session_scratch_ready(
         &self,
         session_id: &str,
@@ -319,8 +278,6 @@ impl CageCoordinator {
         );
     }
 
-    /// A child shares exactly its parent's workspace grants, never a broader
-    /// repository or host path. The caller supplies fresh server-generated IDs.
     pub(crate) async fn inherit_subagent_worktree(&self, parent: &str, child: &str) {
         let mut rules = self.worktree_rules.write().await;
         if let Some(grants) = rules.get(parent).cloned() {
@@ -328,9 +285,6 @@ impl CageCoordinator {
         }
     }
 
-    /// Subagents inherit `Custom` rules, and inherit `FullHost` ONLY when the
-    /// parent explicitly opted in via `subagents_inherit`. Otherwise they run
-    /// in `Workspace` mode.
     pub(crate) async fn inherit_subagent_access(&self, parent: &str, child: &str) {
         let parent_policy = self.effective_session_access(parent).await;
         let child_policy = match parent_policy.mode {
@@ -345,8 +299,6 @@ impl CageCoordinator {
             .insert(child.to_string(), child_policy);
     }
 
-    /// Validate and store a session's execution access policy.
-    /// Rejects `FullHost` when the server-level gate `allow_unrestricted_host` is off.
     pub async fn set_session_access(
         &self,
         session_id: &str,
@@ -371,13 +323,8 @@ impl CageCoordinator {
                 policies.insert(session_id.to_string(), normalized.clone());
             }
         }
-        // Invalidate cached Seatbelt profile so the next shell call recompiles.
-        // Pooled workers are keyed by blake3(mode, workspace, policy, bin), so
-        // policy changes automatically route to the matching worker.
         #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
         self.native.invalidate_session(session_id);
-        // Invalidate cached workspace on Linux CageSession so the next spawn
-        // pushes the updated Custom rules.
         if let Some(handle) = self.sessions.read().await.get(session_id).cloned() {
             let mut state = handle.state.lock().await;
             state.workspace = None;
@@ -385,8 +332,6 @@ impl CageCoordinator {
         Ok(normalized)
     }
 
-    /// Hydrate a persisted policy from the database into memory, auto-reverting
-    /// expired timed scopes or disallowed `FullHost` policies to `Workspace`.
     pub async fn hydrate_session_access(
         &self,
         session_id: &str,
@@ -409,8 +354,6 @@ impl CageCoordinator {
         effective
     }
 
-    /// Effective policy for `session_id`, automatically reverting expired timed
-    /// `FullHost` policies (or if `allow_unrestricted_host` was turned off) to `Workspace`.
     pub async fn effective_session_access(&self, session_id: &str) -> SessionAccessPolicy {
         let current = self
             .session_policies
@@ -429,9 +372,6 @@ impl CageCoordinator {
         current
     }
 
-    /// Called at the end of a turn. If the session was in `SingleTurn` FullHost
-    /// mode (or an expired `Timed` scope), reverts it to `Workspace` and returns
-    /// the new policy so the caller can persist and broadcast the relock.
     pub async fn on_turn_finished(&self, session_id: &str) -> Option<SessionAccessPolicy> {
         let relocked = {
             let mut policies = self.session_policies.write().await;
@@ -455,8 +395,6 @@ impl CageCoordinator {
         }
     }
 
-    /// Synchronously mark all live pooled workers serving `workspace` dirty so
-    /// their next `Find`/`Grep` awaits an ordered `Sync` before searching.
     pub(crate) fn mark_workspace_workers_dirty(&self, workspace: &std::path::Path) {
         let canon = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
         self.workers.mark_workspace_dirty(&canon);
@@ -526,9 +464,6 @@ impl CageCoordinator {
         }
     }
 
-    /// The Git filesystem rules a managed session worktree needs. Empty for
-    /// sessions that do not run in one (legacy sessions, non-Git projects, the
-    /// unregistered General cwd) — their policy stays exactly as it was.
     async fn worktree_grants(&self, session_id: &str) -> Vec<ri_cage::policy::schema::FsRule> {
         self.worktree_rules
             .read()
@@ -551,8 +486,6 @@ impl CageCoordinator {
         self.backend.name()
     }
 
-    /// Whether the compiled backend can grant loopback access scoped to one
-    /// session's own listeners.
     pub fn supports_session_loopback(&self) -> bool {
         self.backend.enforces_session_loopback()
     }
@@ -561,7 +494,6 @@ impl CageCoordinator {
     pub(crate) fn test_socket(config: CageConfig) -> Self {
         Self {
             backend: Backend::Socket,
-            // Keep the requested Linux settings when this helper runs on macOS.
             config: RwLock::new(config.clone()),
             ..Self::new(config)
         }
@@ -573,16 +505,12 @@ impl CageCoordinator {
         narrow_to_capabilities(self.backend, &mut config);
     }
 
-    /// Apply the stored development settings to the live coordinator so new
-    /// sessions use them without a restart.
     pub async fn set_cage_settings(&self, connect_loopback: bool) {
         let mut config = self.config.write().await;
         config.apply_cage_settings(connect_loopback);
         narrow_to_capabilities(self.backend, &mut config);
     }
 
-    /// Apply every editable policy default. Running sessions keep the policy
-    /// they were provisioned with; sessions created afterwards see the change.
     pub async fn set_cage_policy(&self, settings: &CagePolicySettings) {
         let mut config = self.config.write().await;
         config.apply_policy_settings(settings);
@@ -663,8 +591,6 @@ impl CageCoordinator {
                     biased;
                     result = self.run_caged_tool(session_id, workspace, command, timeout_secs, "bash") => result,
                     _ = cancel.cancelled() => {
-                        // Dropping this run future kills its own ProcessGroup;
-                        // do not kill unrelated jobs in the same session.
                         Ok(ToolResult::error("Tool execution cancelled by user"))
                     }
                 }
@@ -672,18 +598,10 @@ impl CageCoordinator {
             Backend::Disabled => anyhow::bail!("cage backend unavailable"),
         };
         self.record_bash_after(session_id, command, before).await;
-        // Mark any live pooled worker on this workspace dirty so the next
-        // Find/Grep awaits an ordered Sync before searching.
         self.mark_workspace_workers_dirty(workspace);
         res
     }
 
-    /// Execute a command directly on the host machine for a session that has
-    /// explicitly opted into `SessionAccessMode::FullHost`.
-    ///
-    /// Always checks the server-level `allow_unrestricted_host` gate, writes an
-    /// audit record to `<audit_dir>/host-access.jsonl`, and enforces process-group
-    /// cancellation and timeout.
     pub async fn run_host_unrestricted_cancellable(
         &self,
         session_id: &str,
@@ -763,15 +681,6 @@ impl CageCoordinator {
         res
     }
 
-    /// Execute a fast native file or search operation inside a pooled
-    /// persistent caged `ri-cage-worker` process, preserving the exact OS
-    /// sandbox boundary (macOS Seatbelt, Linux eBPF `ripd`, or opted-in
-    /// FullHost / Credential Guard).
-    ///
-    /// On macOS/host, workers are keyed by a `blake3` digest of
-    /// `(mode, workspace, effective_worker_policy, worker_bin)` so sessions and
-    /// parallel subagents sharing the same workspace & policy reuse one warm
-    /// worker and one trigram index.
     pub async fn run_worker_op(
         &self,
         session_id: &str,
@@ -988,9 +897,6 @@ impl CageCoordinator {
                     &config,
                     &extra_rules,
                 )?;
-                // A session in a managed worktree needs its Git administration
-                // and the shared repository metadata inside the sandbox, exactly
-                // as the eBPF policy does.
                 policy.fs.extend(self.worktree_grants(session_id).await);
                 match self
                     .native
@@ -1044,9 +950,6 @@ impl CageCoordinator {
         }
     }
 
-    /// Reclaim disposable tool caches after the caller has stopped execution
-    /// and archived the session. Also works after a server restart, when no
-    /// in-memory cage handle remains.
     pub(crate) async fn cleanup_scratch(&self, session_id: &str) -> Result<()> {
         anyhow::ensure!(
             !session_id.is_empty()
@@ -1076,8 +979,6 @@ impl CageCoordinator {
     }
 }
 
-/// Convert a zero-copy `ArchivedResponseFrame` directly into a `ToolResult`
-/// without deserializing an intermediate `WorkerResponse`.
 fn render_archived_worker_response(
     tool_name: &str,
     frame: &ri_cage_abi::worker::ArchivedResponseFrame,
@@ -1110,8 +1011,6 @@ fn render_archived_worker_response(
     }
 }
 
-/// Convert a `WorkerResponse` into a `ToolResult` with presentation metadata
-/// and sandbox-deny annotation matching `render_spawn_result`.
 fn render_worker_response(
     tool_name: &str,
     resp: ri_cage_abi::worker::WorkerResponse,
@@ -1155,12 +1054,6 @@ fn render_worker_error(tool_name: &str, raw_err: String) -> ToolResult {
     ToolResult::error(msg)
 }
 
-/// Stage the host GitHub login into the session scratch when the shared gh
-/// config cannot carry it: macOS stores the login in the login keychain, which
-/// the cage denies, and leaves `hosts.yml` with metadata only. Both backends
-/// stage at the same point — after the scratch exists, before the policy is
-/// compiled. Best effort by design: without a host login, caged GitHub
-/// operations stay unauthenticated exactly as before.
 fn stage_host_login(session_id: &str, config: &CageConfig) {
     let scratch = config.scratch_dir.join(session_id);
     if let Some(token) = super::gh::ensure_session_token(&scratch, &config.gh_config_dir) {
@@ -1171,12 +1064,6 @@ fn stage_host_login(session_id: &str, config: &CageConfig) {
     }
 }
 
-/// Run a command in the session's cage (bash attribution).
-///
-/// - First use: provision with a policy built from `workspace`.
-/// - Workspace changed: push the new policy.
-/// - Failures fail closed — the tool result reports the error; there is no
-///   uncontained fallback.
 async fn run_caged_tool_inner(
     coordinator: &CageCoordinator,
     session_id: &str,
@@ -1276,8 +1163,6 @@ async fn run_caged_worker_linux(
     else {
         return Ok(ToolResult::error("Tool execution cancelled by user"));
     };
-    // Release `session.state` before RPC so concurrent worker calls (`read`,
-    // `find`, `grep`) multiplex in parallel over the persistent in-cage worker.
     drop(state_guard);
     if cancel.is_cancelled() {
         return Ok(ToolResult::error("Tool execution cancelled by user"));
@@ -1314,14 +1199,10 @@ async fn run_caged_tool_inner_cancellable(
     tool: &str,
     cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<ToolResult> {
-    // Canonicalize once: path-rule resolution, the workspace-equality check
-    // below, and the spawn cwd must all agree on the same path spelling.
     let workspace = std::fs::canonicalize(workspace)
         .with_context(|| format!("cage workspace missing: {}", workspace.display()))?;
 
     let session = coordinator.session_handle(session_id).await;
-    // Hold `session.state` across `bash` execution so cancelling a long command
-    // guarantees process-tree cleanup completes before a replacement command starts.
     let Some(_state_guard) = ensure_linux_session_provisioned(
         coordinator,
         &session,
@@ -1347,7 +1228,6 @@ async fn run_caged_tool_inner_cancellable(
                 command: command.to_string(),
                 timeout_secs,
                 cwd: Some(workspace.display().to_string()),
-                // Tool attribution for the audit trail (bash-first §6.4).
                 tool: Some(tool.to_string()),
             },
             cancel,
@@ -1377,7 +1257,6 @@ async fn run_caged_tool_inner_cancellable(
     }
 }
 
-/// Map a ripd spawn response to a ToolResult (pure, fuzzable).
 pub(crate) fn render_spawn_result(
     exit_code: Option<i32>,
     stdout: &str,
@@ -1400,11 +1279,8 @@ pub(crate) fn render_spawn_result(
         }
     };
     if exit_code == Some(0) {
-        // Successful stdout stays clean — stderr is not mixed in.
         ToolResult::success(stdout)
     } else {
-        // Deny surfacing: EPERM output is annotated so the model sees the
-        // policy block, not just a bare failure.
         let output = combined(stdout, stderr);
         let denied = output.contains("not permitted")
             || output.contains("Permission denied")
@@ -1555,8 +1431,6 @@ async fn run_unix_unrestricted_cancellable(
     }
 }
 
-/// Return the ri-cage session id used for an engine session (engine
-/// session ids are UUIDs; used verbatim).
 #[allow(dead_code)]
 pub fn cage_session_id(engine_session_id: &str) -> String {
     engine_session_id.to_string()
@@ -1573,8 +1447,6 @@ mod tests {
 
     #[tokio::test]
     async fn deprovision_unknown_session_is_a_noop() {
-        // Must not panic when the session was never provisioned. The socket
-        // points nowhere: deprovisioning an unknown session touches no daemon.
         let scratch = tempfile::tempdir().unwrap();
         let coordinator = CageCoordinator::new(CageConfig {
             socket: std::env::temp_dir().join("ri-cage-missing-dep.sock"),
@@ -1637,8 +1509,6 @@ mod native_tests {
         let coordinator = CageCoordinator::new(CageConfig {
             scratch_dir: root.path().join("scratch"),
             net_mode: "deny".into(),
-            // The Seatbelt backend cannot enforce this; the coordinator must
-            // narrow it instead of building a policy the compiler rejects.
             connect_loopback: true,
             ..Default::default()
         });
@@ -1663,8 +1533,6 @@ mod native_tests {
         assert!(!denial.contains("keep-me"));
         assert_eq!(std::fs::read_to_string(&secret).unwrap(), "keep-me");
 
-        // `public` is enforceable on this backend as web egress, so it is not
-        // narrowed: the next command must still run.
         coordinator.set_net_posture("public", Vec::new()).await;
         let config = coordinator.config().await;
         assert_eq!(config.net_mode, "allow_public");
@@ -1695,8 +1563,6 @@ mod native_tests {
         coordinator.deprovision("native-test").await;
     }
 
-    /// Capability narrowing is pure state; it must hold even where Seatbelt
-    /// cannot activate, so the failure cannot reappear on another host.
     #[tokio::test]
     async fn unenforceable_network_and_loopback_requests_are_reduced() {
         let dir = tempfile::tempdir().unwrap();
@@ -1709,15 +1575,11 @@ mod native_tests {
             ..Default::default()
         });
         assert!(!coordinator.supports_session_loopback());
-        // Web egress can honour a public posture; loopback cannot be attributed
-        // to a session, so it is dropped.
         let config = coordinator.config().await;
         assert_eq!(config.net_mode, "allow_public");
         assert_eq!(config.net_allowlist, vec!["1.1.1.1".to_string()]);
         assert!(!config.connect_loopback);
 
-        // An address allowlist cannot be expressed, and granting the web scope
-        // instead would widen the request: it reduces to hermetic.
         coordinator
             .set_net_posture("allowlist", vec!["8.8.8.8".into()])
             .await;
@@ -1728,7 +1590,6 @@ mod native_tests {
         assert!(config.net_dns.is_empty());
         assert!(!config.connect_loopback);
 
-        // DNS exceptions only narrow a filtered posture; hermetic keeps none.
         let hermetic = CageCoordinator::new(CageConfig {
             scratch_dir: dir.path().join("hermetic"),
             net_mode: "deny".into(),
@@ -1740,9 +1601,6 @@ mod native_tests {
         assert!(config.net_dns.is_empty());
     }
 
-    /// A login the shared config cannot carry — macOS keeps it in the login
-    /// keychain, which the cage denies — must still authenticate caged GitHub
-    /// operations. Live check: needs a host `gh` and a host login.
     #[tokio::test]
     async fn caged_gh_uses_the_host_login_when_the_config_exposes_no_token() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -1761,7 +1619,6 @@ mod native_tests {
         std::fs::create_dir(&workspace).unwrap();
         let gh_config_dir = root.path().join("gh-config");
         std::fs::create_dir(&gh_config_dir).unwrap();
-        // The keychain shape: account metadata, no token anywhere in the file.
         std::fs::write(
             gh_config_dir.join("hosts.yml"),
             "github.com:\n    user: octocat\n    git_protocol: ssh\n    users:\n        octocat:\n",
@@ -1773,8 +1630,6 @@ mod native_tests {
             ..Default::default()
         };
         let coordinator = CageCoordinator::new(config.clone());
-        // The bash extension prepends this prefix to every caged command; use
-        // the same function so the test drives the real environment.
         let command = format!(
             "{}printf '%s\\n%s' \"$GH_TOKEN\" \"$GH_CONFIG_DIR\"",
             crate::extensions::bash::bash_env_prefix("gh-login", &config)
@@ -1797,8 +1652,6 @@ mod native_tests {
             "the caged GH_TOKEN must be the host login"
         );
         let scratch = config.scratch_dir.join("gh-login");
-        // A keychain-backed login is unusable from the shared config: the cage
-        // reads the session config, which makes it a normal file-backed login.
         let session_config = crate::cage::gh::session_config_dir(&scratch);
         assert_eq!(
             config_dir_seen,
@@ -1821,8 +1674,6 @@ mod native_tests {
         coordinator.deprovision("gh-login").await;
     }
 
-    /// A file-backed login (the Linux shape) authenticates from the shared
-    /// config, so nothing is staged and no token enters the caged environment.
     #[tokio::test]
     async fn caged_gh_keeps_the_shared_config_when_it_exposes_a_token() {
         if std::env::var_os("GH_TOKEN").is_some() {
@@ -1864,10 +1715,6 @@ mod native_tests {
         coordinator.deprovision("gh-shared").await;
     }
 
-    /// The reported workflow: an agent in a macOS session has to download and
-    /// compile a new dependency. Web egress is what makes `cargo` reach
-    /// crates.io; without it the fetch fails before compilation starts.
-    /// Ignored by default because it needs host network access.
     #[tokio::test]
     #[ignore = "needs host network access to fetch crates"]
     async fn caged_cargo_downloads_and_builds_a_new_dependency() {
@@ -2022,7 +1869,6 @@ mod session_access_tests {
             open.effective_session_access("s1").await.mode,
             SessionAccessMode::Workspace
         );
-        // Second turn finished is a no-op.
         assert!(open.on_turn_finished("s1").await.is_none());
     }
 
@@ -2032,7 +1878,6 @@ mod session_access_tests {
             allow_unrestricted_host: true,
             ..Default::default()
         });
-        // Reject already-expired policy on set_session_access.
         assert!(cage
             .set_session_access(
                 "s-exp",
@@ -2041,7 +1886,6 @@ mod session_access_tests {
             .await
             .is_err());
 
-        // Hydrating an already-expired persisted policy reverts to Workspace.
         let hydrated = cage
             .hydrate_session_access(
                 "s-exp",
@@ -2062,7 +1906,6 @@ mod session_access_tests {
             ..Default::default()
         });
 
-        // Default FullHost has subagents_inherit = false -> child stays Workspace.
         cage.set_session_access(
             "p-no-inherit",
             SessionAccessPolicy::full_host(HostAccessScope::Session, true),
@@ -2076,7 +1919,6 @@ mod session_access_tests {
             SessionAccessMode::Workspace
         );
 
-        // FullHost with subagents_inherit = true -> child inherits FullHost.
         let mut inherit_policy = SessionAccessPolicy::full_host(HostAccessScope::Session, true);
         inherit_policy.subagents_inherit = true;
         cage.set_session_access("p-inherit", inherit_policy)
@@ -2088,7 +1930,6 @@ mod session_access_tests {
             SessionAccessMode::FullHost
         );
 
-        // Custom mode is inherited by children.
         let custom = SessionAccessPolicy {
             mode: SessionAccessMode::Custom,
             extra_fs_rules: vec![CageFsRule {
@@ -2134,7 +1975,6 @@ mod session_access_tests {
             return;
         }
 
-        // 1. Custom mode grants read access to `extra`, while protected_paths remain denied.
         let custom = SessionAccessPolicy {
             mode: SessionAccessMode::Custom,
             extra_fs_rules: vec![CageFsRule {
@@ -2169,7 +2009,6 @@ mod session_access_tests {
             .unwrap();
         assert!(!blocked.is_success(), "protected path must remain denied");
 
-        // 2. FullHost guarded runs outside workspace, blocks protected_paths, and writes JSONL audit.
         let cancel = tokio_util::sync::CancellationToken::new();
         let host_ok = cage
             .run_host_unrestricted_cancellable("s-host", &extra, "cat hello.txt", 5, true, &cancel)

@@ -2,16 +2,11 @@ use super::rich::highlight_code;
 use super::*;
 use ri_sdk::protocol::PromptMode;
 
-/// `code_block` re-tokenizes every code block on every frame. This measures
-/// what that costs, so the second per-frame full-history expense can be
-/// judged on evidence rather than suspected.
-/// Run with: `cargo test -p ri-desktop --release highlight_perf -- --nocapture`
 #[test]
 fn highlight_perf_report() {
     use std::time::Instant;
 
     let palette = SyntaxPalette::for_theme(&Theme::get(crate::theme::ThemeId::Nord));
-    // A representative fenced block: ~40 lines of Rust.
     let block: String = (0..40)
             .map(|i| format!("fn handler_{i}(value: usize) -> usize {{\n    let scaled = value * {i};\n    scaled + 1\n}}\n"))
             .collect();
@@ -30,7 +25,6 @@ fn highlight_perf_report() {
     }
     let per_block_spans = t_spans.elapsed().as_secs_f64() * 1000.0 / 200.0;
 
-    // A code-heavy history: 32 such blocks on screen.
     println!(
         "\n  code block ({:.1} KB of Rust): {per_block:.3} ms/tokenize (spans: {per_block_spans:.3} ms)",
         block.len() as f64 / 1024.0
@@ -60,9 +54,6 @@ fn queued_arrows_match_electron_modes() {
     assert_eq!(queued_arrow(&PromptMode::FollowUp), "↳");
 }
 
-/// The reasoning defect was that the entire chain of thought went into the
-/// transcript as one `Thinking: {…}` line. The collapsed form must therefore
-/// be bounded no matter how long the chain is.
 #[test]
 fn a_long_chain_of_thought_collapses_to_one_bounded_line() {
     let chain = "The frame cost is linear in message count, not in what is visible. ".repeat(500);
@@ -83,22 +74,15 @@ fn a_long_chain_of_thought_collapses_to_one_bounded_line() {
     );
 }
 
-/// Short reasoning should come through intact rather than being padded or
-/// mangled — the preview is a convenience, not a transformation.
 #[test]
 fn short_reasoning_is_preserved_verbatim() {
     assert_eq!(
         reasoning_preview("Frame cost is linear."),
         "Frame cost is linear."
     );
-    // Runs of whitespace collapse to single spaces, so multi-line reasoning
-    // still reads as one line.
     assert_eq!(reasoning_preview("one\n\n  two\tthree"), "one two three");
 }
 
-/// The `+++`/`---` file headers are not changes. Counting them would report
-/// every changed file as both gaining and losing a line, which is the sort of
-/// wrong-but-plausible number that survives review.
 #[test]
 fn diff_stat_ignores_file_headers() {
     let diff = "--- a/src/app.rs\n+++ b/src/app.rs\n@@ -1,3 +1,4 @@\n context\n-removed\n+added\n+added too";
@@ -106,8 +90,6 @@ fn diff_stat_ignores_file_headers() {
     assert_eq!(diff_stat(""), (0, 0));
 }
 
-/// The gutter numbers both sides of a change from the hunk headers, so a
-/// misparse would misnumber every line below it and look fine doing it.
 #[test]
 fn hunk_starts_reads_both_columns() {
     assert_eq!(hunk_starts("@@ -1,4 +1,5 @@"), Some((1, 1)));
@@ -115,24 +97,17 @@ fn hunk_starts_reads_both_columns() {
         hunk_starts("@@ -40,3 +41,4 @@ fn tool_panel() {"),
         Some((40, 41))
     );
-    // A hunk that only adds lines starts the old side past the end.
     assert_eq!(hunk_starts("@@ -12 +12,3 @@"), Some((12, 12)));
     assert_eq!(hunk_starts("not a hunk"), None);
 }
 
-/// The first row under a hunk header carries the hunk's *start* number. The
-/// fixture is the mockup's own hunk, whose first row is 1786 on both sides -
-/// numbering after advancing would print 1787 there and be off by one for the
-/// whole hunk, which reads as a plausible diff rather than a broken one.
 #[test]
 fn hunk_rows_are_numbered_before_they_advance() {
     let (mut old, mut new) = hunk_starts("@@ -1786,22 +1786,30 @@ impl RiApp").unwrap();
     assert_eq!((old, new), (1786, 1786));
-    // A context line numbers both sides and moves both.
     let (o, n, sign) = diff_row_numbers(" fn transcript_at", &mut old, &mut new);
     assert_eq!((o, n, sign), (Some(1786), Some(1786), ""));
     assert_eq!((old, new), (1787, 1787));
-    // A removal numbers the old side only, so the new column stays put.
     let (o, n, sign) = diff_row_numbers(
         "-    let messages = &self.state.messages;",
         &mut old,
@@ -140,13 +115,9 @@ fn hunk_rows_are_numbered_before_they_advance() {
     );
     assert_eq!((o, n, sign), (Some(1787), None, "-"));
     assert_eq!((old, new), (1788, 1787));
-    // An addition numbers the new side only, which is how a hunk that only
-    // adds lines stays aligned with the old column.
     let (o, n, sign) = diff_row_numbers("+    // a comment", &mut old, &mut new);
     assert_eq!((o, n, sign), (None, Some(1787), "+"));
     assert_eq!((old, new), (1788, 1788));
-    // A hunk that only adds lines starts the old side at zero and must not
-    // number the first added line 1 twice over.
     let (mut old, mut new) = hunk_starts("@@ -0,0 +1,6 @@").unwrap();
     assert_eq!(
         diff_row_numbers("+def main():", &mut old, &mut new).1,
@@ -158,9 +129,6 @@ fn hunk_rows_are_numbered_before_they_advance() {
     );
 }
 
-/// An annotation is a user message in the model but not a turn, so it must
-/// not draw the rule that opens one - that would cut the transcript at a
-/// place where nothing was said.
 #[test]
 fn annotations_do_not_open_a_turn() {
     let user = msg("u1", MessageRole::User);
@@ -176,8 +144,6 @@ fn annotations_do_not_open_a_turn() {
     );
 }
 
-/// A message with everything unset, so a fixture only states what it means.
-/// `Message` has no `Default` — twenty-two fields, most of them optional.
 fn msg(id: &str, role: MessageRole) -> Message {
     Message {
         id: id.into(),
@@ -217,8 +183,6 @@ fn tool(id: &str, path: Option<&str>, diff: Option<&str>, ms: Option<u64>) -> Me
     message
 }
 
-/// The summary line is the entire point of collapsing a run, so it has to be
-/// right about all four numbers.
 #[test]
 fn a_run_summarises_its_calls() {
     let run = vec![
@@ -234,8 +198,6 @@ fn a_run_summarises_its_calls() {
     let summary = run_summary(&run);
 
     assert_eq!(summary.actions, 3);
-    // One *distinct* path reported changed lines, though app.rs appears twice.
-    // The third call read a file and reported no diff, so it claims no change.
     assert_eq!(summary.files, 1);
     assert_eq!(summary.added, 3);
     assert_eq!(summary.removed, 1);
@@ -302,10 +264,6 @@ fn a_plain_answer_is_not_a_work_log() {
     assert_eq!(truncate("héllo world", 4), "héll…");
 }
 
-/// A closed work log hides its machinery and nothing else. A tool call folds
-/// away; a row with no prose of its own folds away. Prose the model wrote
-/// before calling a tool stays on the page — hiding it erased a streamed answer
-/// the moment the model kept working.
 #[test]
 fn a_closed_log_folds_machinery_but_never_prose() {
     let body = TurnPlace {
@@ -353,8 +311,6 @@ fn a_click_overrides_a_live_or_failed_work_log() {
     assert!(!work_log_open(true, true, true), "an explicit close wins");
 }
 
-/// The work-log ring spins only while a call is in flight. A failure keeps the
-/// log open (`run_forced_open`) but must not read as live work.
 #[test]
 fn only_a_running_call_spins_the_work_log() {
     let mut call = tool("t", None, None, None);
@@ -401,8 +357,6 @@ fn turns_number_user_prompts_and_collapse_the_work_between_them() {
     );
 }
 
-/// "Now let me search" is said in order to call a tool. It belongs in the
-/// work log. The reply after the calls is the answer.
 #[test]
 fn an_aside_before_a_tool_joins_the_work_log() {
     let user = msg("u", MessageRole::User);
@@ -424,9 +378,6 @@ fn an_aside_before_a_tool_joins_the_work_log() {
     assert!(!places[1].work_head);
 }
 
-/// Thoughts interleave with the calls. A thought that follows a tool call stays
-/// machinery in the same turn, so it draws where it happened. Hoisting the
-/// turn's last thought to the head put it *above* the call it followed.
 #[test]
 fn a_thought_after_a_tool_call_stays_in_place() {
     let user = msg("u", MessageRole::User);
@@ -440,8 +391,6 @@ fn a_thought_after_a_tool_call_stays_in_place() {
     answer.content = "done".into();
 
     let places = turn_places(&[user, first, call, second, answer]);
-    // One turn. The first thought heads the log; the second stays inside it,
-    // between the call and the answer, rather than being folded onto the head.
     assert_eq!(places[1].number, 1);
     assert!(places[1].work_head);
     assert_eq!(places[3].number, 1);
@@ -450,8 +399,6 @@ fn a_thought_after_a_tool_call_stays_in_place() {
     assert!(!places[4].work_head, "the answer is not work");
 }
 
-/// `grep … >/dev/null` is a command. The last path segment is `null`, which
-/// is not the name of a file the call edited.
 #[test]
 fn a_shell_redirect_is_not_the_step_title() {
     let mut message = msg("t", MessageRole::Tool);
@@ -468,8 +415,6 @@ fn a_shell_redirect_is_not_the_step_title() {
     assert_eq!(note, "+1 −1");
 }
 
-/// Zeros must not appear as claims. "0 files changed" reads as a fact when the
-/// truth is that the calls did not report one.
 #[test]
 fn a_summary_omits_what_did_not_happen() {
     assert_eq!(
@@ -482,9 +427,6 @@ fn a_summary_omits_what_did_not_happen() {
     );
 }
 
-/// A `read` answers with the path it read and no diff. Taking that path as a
-/// change drew a "Files changed" panel under an answer that edited nothing, one
-/// row per file read with `+0 −0` beside it.
 #[test]
 fn a_read_is_not_a_changed_file() {
     let run = vec![
@@ -500,8 +442,6 @@ fn a_read_is_not_a_changed_file() {
     assert!(files.is_empty(), "nothing to list under the answer");
     assert!(excerpt.is_none(), "no diff to show");
 
-    // The work log's own totals agree: two calls, no change. The head is the
-    // thought that opened the turn, so it aggregates the two calls beneath it.
     let mut call_one = run[0].clone();
     let mut call_two = run[1].clone();
     call_one.tool_name = Some("read".into());
@@ -516,7 +456,6 @@ fn a_read_is_not_a_changed_file() {
     assert_eq!(head.summary.files, 0, "two reads are not two files changed");
 }
 
-/// A write of identical content changes no line, so it reports no change.
 #[test]
 fn a_diff_without_changed_lines_is_not_a_change() {
     let run = vec![tool("w", Some("src/app.rs"), Some("{}"), None)];
@@ -524,7 +463,6 @@ fn a_diff_without_changed_lines_is_not_a_change() {
     assert!(run_files(&run).0.is_empty());
 }
 
-/// `+0 −0` is not a statement about anything, and a new file loses no lines.
 #[test]
 fn counts_state_only_the_side_that_happened() {
     assert_eq!(count_pair(0, 0), "");
@@ -536,8 +474,6 @@ fn counts_state_only_the_side_that_happened() {
     assert_eq!(count_sides(0, 0), (None, None));
 }
 
-/// A failure footer states the change it measured, and says "no files changed"
-/// only when the call reported no diff at all.
 #[test]
 fn a_failed_call_states_the_change_it_measured() {
     assert_eq!(
@@ -552,8 +488,6 @@ fn a_failed_call_states_the_change_it_measured() {
         super::tools::failure_footer("boom", Some((3, 0))),
         "Failed · +3"
     );
-    // A binary diff has lines on neither side; the verdict stands alone rather
-    // than printing `+0 −0` or denying that a file changed.
     assert_eq!(super::tools::failure_footer("boom", Some((0, 0))), "Failed");
 }
 
@@ -584,7 +518,6 @@ fn cached_markdown_reuses_rc_and_keeps_streaming_separate() {
     );
     assert!(is_markdown_cached(sample));
 
-    // Streaming slot should not pollute the finalized cache.
     let live_sample = "## Streaming draft\n\npartial token...";
     let s1 = cached_markdown(live_sample, true);
     let s2 = cached_markdown(live_sample, true);
@@ -608,7 +541,6 @@ fn precomputed_carried_run_and_turn_work_index_match_turn_structure() {
     let places = turn_places(&messages);
     let work = turn_work_index(&messages, &places);
 
-    // Carried run from tool `t1` reaches the final answer `a2` in O(1).
     let carried = runs
         .carried_meta_at(3)
         .expect("answer should carry preceding tool run");
@@ -616,7 +548,6 @@ fn precomputed_carried_run_and_turn_work_index_match_turn_structure() {
     assert_eq!(carried.files[0].path, "src/lib.rs");
     assert!(runs.tail_carried_meta().is_some());
 
-    // Work head is the aside at index 1 and aggregates error/summary/preview.
     let head = work.head_at(1).expect("aside heads the turn work log");
     assert!(head.errored);
     assert!(!head.running);
@@ -644,7 +575,6 @@ pub fn sum_squares(values: &[i64]) -> i64 {\n\
 | Parse | O(N) | O(1) |\n\
 | Refcount | Atomic | Local Rc |\n";
 
-    // Cold parse (owned CachedMarkdown produced on Tokio blocking pool)
     let cold_iters = 1000usize;
     let t0 = std::time::Instant::now();
     let mut blocks = 0usize;
@@ -654,7 +584,6 @@ pub fn sum_squares(values: &[i64]) -> i64 {\n\
     }
     let cold_elapsed = t0.elapsed();
 
-    // Warm UI-thread Rc LRU hit
     let _ = cached_markdown(sample, false);
     let warm_iters = 100_000usize;
     let t1 = std::time::Instant::now();

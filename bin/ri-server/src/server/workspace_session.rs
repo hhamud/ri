@@ -1,5 +1,3 @@
-//! Workspace session creation shared by the desktop and RPC adapters.
-
 use super::{db::Database, session_hub::SessionHub};
 use ri_session::SessionManager;
 use std::{
@@ -11,16 +9,12 @@ use std::{
 pub(crate) enum CreateError {
     #[error("workspace not found")]
     NotFound,
-    /// Archived or SSH-backed workspaces: a request the caller can understand.
     #[error("{0}")]
     Unavailable(String),
-    /// The workspace checkout could not be prepared; the request was refused.
     #[error("create session worktree: {0:#}")]
     Worktree(anyhow::Error),
-    /// Reading the workspace from storage failed.
     #[error("get workspace: {0}")]
     Load(anyhow::Error),
-    /// Writing the session or its worktree failed.
     #[error("create session: {0:#}")]
     Persist(anyhow::Error),
 }

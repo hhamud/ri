@@ -1,8 +1,3 @@
-//! WebSocket transport wrapping `ri-sdk::Client` on a dedicated Tokio runtime.
-//!
-//! Events are delivered in order over `async_channel`. The GPUI UI thread
-//! consumes them and applies `handle_server_message` + `apply_action`.
-
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 #[cfg(test)]
@@ -17,10 +12,6 @@ use crate::platform::config::{BootstrapConfig, resolved_backend};
 use crate::platform::credentials::CredentialStore;
 use crate::state::ConnectionStatus;
 
-/// Process-wide multi-thread work-stealing Tokio runtime shared by WebSocket
-/// transport, HTTP requests, and heavy background jobs (diff parsing, Markdown
-/// pre-warming, file ingestion) so we never spawn throwaway OS threads or
-/// per-request `new_current_thread` runtimes.
 pub fn shared_tokio_handle() -> &'static tokio::runtime::Handle {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME
@@ -34,8 +25,6 @@ pub fn shared_tokio_handle() -> &'static tokio::runtime::Handle {
         .handle()
 }
 
-/// Process-wide HTTP client reusing TLS sessions and keep-alive connections
-/// across file previews and downloads.
 pub fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(reqwest::Client::new)
@@ -44,13 +33,11 @@ pub fn shared_http_client() -> &'static reqwest::Client {
 #[derive(Debug, Clone)]
 pub enum TransportEvent {
     Status(ConnectionStatus),
-    /// Boxed: `ServerMessage` is large, and every event is cloned per delivery.
     Message(Box<ServerMessage>),
     Error(String),
 }
 
 impl TransportEvent {
-    /// Delivery-shaped constructor so callers need not box by hand.
     pub fn message(message: ServerMessage) -> Self {
         Self::Message(Box::new(message))
     }
@@ -60,7 +47,6 @@ impl TransportEvent {
 pub struct TransportHandle {
     commands: Sender<TransportCommand>,
     pub events: Receiver<TransportEvent>,
-    /// Test transport records `send` on this thread. Production leaves it off.
     #[cfg(test)]
     recorded: Arc<Mutex<Vec<ClientMessage>>>,
     #[cfg(test)]
@@ -89,8 +75,6 @@ impl TransportHandle {
         }
     }
 
-    /// In-memory transport. `send` is recorded immediately and no socket is opened.
-    /// Events are injected through the returned sender into the app event pump.
     #[cfg(test)]
     pub fn scripted() -> (Self, Sender<TransportEvent>) {
         let (ev_tx, ev_rx) = async_channel::unbounded();
@@ -168,9 +152,6 @@ fn is_coalesceable_refresh(msg: &ClientMessage) -> bool {
 
 fn enqueue_pending(pending: &mut VecDeque<ClientMessage>, msg: ClientMessage) {
     if is_coalesceable_refresh(&msg) {
-        // Keep only the latest copy at the back so read-after-write ordering
-        // across any intervening mutation is preserved without piling up
-        // redundant refreshes under backpressure.
         let kind = std::mem::discriminant(&msg);
         pending.retain(|queued| std::mem::discriminant(queued) != kind);
     }
@@ -189,8 +170,6 @@ async fn run_loop(
     let mut connecting = false;
     let mut retry_at = tokio::time::Instant::now();
 
-    /// Drop the connection. Queued commands belong to it and are never
-    /// replayed on the next one.
     fn detach(client: &mut Option<AppChannel>, pending_sends: &mut VecDeque<ClientMessage>) {
         *client = None;
         pending_sends.clear();
@@ -239,8 +218,6 @@ async fn run_loop(
             }, if connecting => {
                 match result {
                     Ok(new_client) => {
-                        // The attach is queued first, so every command the UI
-                        // sends afterwards is ordered behind it.
                         pending_sends.clear();
                         if let Some(session_id) = attach_session.clone() {
                             pending_sends.push_back(ClientMessage::AttachSession {
@@ -361,15 +338,12 @@ mod tests {
         let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let backend = format!("http://{}", gateway.local_addr().unwrap());
         let server = tokio::spawn(async move {
-            // Unrelated processes probe open ports; only a WebSocket client
-            // is ours.
             let mut ws = loop {
                 let (socket, _) = gateway.accept().await.unwrap();
                 if let Ok(ws) = tokio_tungstenite::accept_async(socket).await {
                     break ws;
                 }
             };
-            // A connection only counts once the protocol handshake completes.
             use futures::SinkExt;
             use ri_sdk::protocol::rpc::*;
             let frame = futures::StreamExt::next(&mut ws).await.unwrap().unwrap();
@@ -417,10 +391,6 @@ mod tests {
             .unwrap();
     }
 
-    /// The turn ends on a machine that is not this one. Everything the window
-    /// knows about the finish arrives as one server message over the socket, so
-    /// this drives the production transport against a gateway process on the
-    /// far side of a real WebSocket and reads the completion back out.
     #[tokio::test]
     async fn a_completion_sent_by_the_gateway_reaches_the_window() {
         use futures::{SinkExt, StreamExt};
@@ -435,15 +405,12 @@ mod tests {
         let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let backend = format!("http://{}", gateway.local_addr().unwrap());
         let server = tokio::spawn(async move {
-            // Unrelated processes probe open ports; only a WebSocket client
-            // is ours.
             let mut ws = loop {
                 let (socket, _) = gateway.accept().await.unwrap();
                 if let Ok(ws) = tokio_tungstenite::accept_async(socket).await {
                     break ws;
                 }
             };
-            // Handshake, then send the completion as an application event.
             let initialized = ws.next().await.unwrap().unwrap().into_text().unwrap();
             use ri_sdk::protocol::rpc::*;
             let request: Request = serde_json::from_str(&initialized).unwrap();
@@ -479,7 +446,6 @@ mod tests {
             ws.send(Message::Text(serde_json::to_string(&notification).unwrap()))
                 .await
                 .unwrap();
-            // Hold the socket open until the client has read the message.
             let _ = tokio::time::timeout(Duration::from_secs(5), ws.next()).await;
         });
 

@@ -1,5 +1,3 @@
-//! Paint and hit-testing for one line of selectable transcript text.
-
 use gpui::{
     App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox,
     HitboxBehavior, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point,
@@ -13,8 +11,6 @@ impl Element for SelectableText {
     type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
-        // Lines of one block share a selection id. The element id has to be
-        // unique or GPUI pairs the wrong line with this frame's state.
         Some(ElementId::NamedInteger(self.id.clone(), self.origin as u64))
     }
 
@@ -35,8 +31,6 @@ impl Element for SelectableText {
             self.origin,
             self.source.len(),
         );
-        // An empty line has no runs. Highlighting it builds an empty run list,
-        // which the shaper rejects.
         self.styled = if self.source.is_empty() {
             StyledText::new("")
         } else if self.spans.is_empty() && selected.is_none() {
@@ -176,8 +170,6 @@ fn hit_index(layout: &TextLayout, position: Point<gpui::Pixels>) -> usize {
     }
 }
 
-/// Map a window point into the block. `None` when the point is on another line
-/// of the same block, so that line's element owns the update.
 fn index_in_block(
     layout: &TextLayout,
     origin: usize,
@@ -187,8 +179,6 @@ fn index_in_block(
 ) -> Option<usize> {
     let bounds = layout.bounds();
     let inside_y = position.y >= bounds.top() && position.y <= bounds.bottom();
-    // A sliced line must not claim points above or below it. One element that
-    // owns the whole block snaps a drag that leaves the paragraph to an edge.
     if !inside_y && !whole {
         return None;
     }

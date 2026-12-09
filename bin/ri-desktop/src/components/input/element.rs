@@ -1,7 +1,5 @@
 use super::*;
 
-/// The shaped text a plain-text prepaint needs: buffer, placeholder and the runs
-/// that came out of style resolution.
 struct PlainText<'a> {
     content: &'a SharedString,
     display_text: &'a SharedString,
@@ -12,15 +10,11 @@ struct PlainText<'a> {
 pub(super) struct TextElement {
     pub(super) input: Entity<TextInput>,
     pub(super) compact: bool,
-    /// Composer field. The 48px box stays the hit target; the line is centered in it.
     pub(super) plain: bool,
 }
 
-/// Width of the caret quad. The mask clips anything past the field, so the
-/// caret needs this much room even when its x is exactly the field width.
 pub(super) const CARET_WIDTH: f32 = 2.;
 
-/// Horizontal scroll that keeps the caret inside the visible field.
 pub(crate) fn input_scroll(cursor_x: Pixels, view_width: Pixels) -> Pixels {
     let limit = view_width - px(CARET_WIDTH);
     if cursor_x > limit {
@@ -30,24 +24,18 @@ pub(crate) fn input_scroll(cursor_x: Pixels, view_width: Pixels) -> Pixels {
     }
 }
 
-/// Content x → x inside the field after scroll.
 pub(crate) fn view_x_for_content(content_x: Pixels, scroll: Pixels) -> Pixels {
     content_x - scroll
 }
 
-/// Field-local x → x in the shaped line.
 pub(crate) fn content_x_for_view(view_x: Pixels, scroll: Pixels) -> Pixels {
     view_x + scroll
 }
 
-/// Compact fields are one text line. Bordered fields keep the original 48px box.
-/// A plain composer starts at that height and grows with wrapped lines.
 pub(crate) fn line_box_height(compact: bool) -> Pixels {
     if compact { px(20.) } else { px(PLAIN_MIN_H) }
 }
 
-/// One soft-wrapped paragraph. `start` is the UTF-8 offset of this paragraph
-/// in the full buffer. The shaped text does not include the trailing `\n`.
 pub(super) struct PlainLayout {
     pub(super) lines: Vec<WrappedLine>,
     pub(super) starts: Vec<usize>,
@@ -56,11 +44,9 @@ pub(super) struct PlainLayout {
 pub(super) struct PrepaintState {
     line: Option<ShapedLine>,
     plain: Option<PlainLayout>,
-    /// Placeholder glyphs when the plain composer is empty. Not used for hits.
     placeholder: Option<WrappedLine>,
     cursor: Option<gpui::PaintQuad>,
     selection: Vec<gpui::PaintQuad>,
-    /// Horizontal scroll so the caret stays inside a one-line field.
     scroll: Pixels,
     scroll_y: Pixels,
     center: Pixels,
@@ -119,8 +105,6 @@ impl Element for TextElement {
                 input.theme.muted_foreground.into(),
             )
         } else {
-            // The field sets `text_color`, but this element shapes its own runs.
-            // Use the theme foreground so typed text is not the default black.
             (content.clone(), input.theme.foreground.into())
         };
         let run = TextRun {
@@ -193,8 +177,6 @@ impl Element for TextElement {
             .shape_line(display_text, font_size, runs.as_slice(), None);
         let cursor_x = line.x_for_index(cursor);
         let scroll = input_scroll(cursor_x, bounds.size.width);
-        // The composer box is 48px so it can take a newline. The glyphs are one
-        // line, centered in that box, or they sit on the ceiling above the icons.
         let line_height = if self.compact {
             bounds.size.height
         } else {
@@ -309,8 +291,6 @@ impl Element for TextElement {
                     origin_y += wrapped.size(line_height).height;
                 }
             } else if let Some(line) = line.as_ref() {
-                // Non-compact keeps the original line height. The 48px box is the
-                // hit target; painting with that height shifts the composer baseline.
                 let origin_y = bounds.origin.y;
                 let _ = line.paint(
                     point(bounds.origin.x - scroll, origin_y),
@@ -363,7 +343,6 @@ impl TextElement {
         let line_height = window.line_height();
         let wrap_width = bounds.size.width;
         let empty = content.is_empty();
-        // Shape the buffer, not the placeholder, so hit tests stay on real bytes.
         let layout = shape_plain(window, content, font_size, runs, wrap_width);
         let placeholder = if empty {
             shape_plain_line(window, display_text, font_size, runs, wrap_width)
@@ -372,8 +351,6 @@ impl TextElement {
         };
         let content_h = plain_content_height(&layout, line_height).max(line_height);
         let desired_h = plain_box_height(content_h);
-        // `bounds` is this frame's box. Centering uses that height; the next
-        // frame picks up `desired_h` when the text grew.
         let center = if content_h < bounds.size.height {
             (bounds.size.height - content_h) / 2.
         } else {

@@ -1,5 +1,3 @@
-//! WebSocket integration tests
-
 use ri_sdk::protocol::{
     ClientMessage, ServerMessage, TaskEventKind, TaskEventPayload, TaskSnapshotPayload,
     TaskSummaryPayload, TokenUsage,
@@ -7,16 +5,12 @@ use ri_sdk::protocol::{
 use std::time::Duration;
 use tokio::time::timeout;
 
-/// Test WebSocket connection establishment
 #[tokio::test]
 async fn test_websocket_connection() {
-    // This would connect to a test server in a real implementation
-    // For now, we verify the message types are correct
     let auth_msg = ClientMessage::Authenticate {
         token: "test-token".to_string(),
     };
 
-    // Serialize and deserialize
     let json = serde_json::to_string(&auth_msg).expect("Failed to serialize");
     let deserialized: ClientMessage = serde_json::from_str(&json).expect("Failed to deserialize");
 
@@ -28,7 +22,6 @@ async fn test_websocket_connection() {
     }
 }
 
-/// Test message serialization round-trip
 #[tokio::test]
 async fn test_message_roundtrip() {
     let messages = vec![
@@ -54,7 +47,6 @@ async fn test_message_roundtrip() {
     }
 }
 
-/// Test server message serialization
 #[tokio::test]
 async fn test_server_message_roundtrip() {
     let messages = vec![
@@ -140,11 +132,8 @@ async fn test_server_message_roundtrip() {
     }
 }
 
-/// Test ping/pong handling
 #[tokio::test]
 async fn test_websocket_ping_pong() {
-    // In a real test, this would verify WebSocket ping/pong frames
-    // For unit testing, we verify the timeout mechanism works
     let result = timeout(Duration::from_millis(100), async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         "completed"
@@ -155,7 +144,6 @@ async fn test_websocket_ping_pong() {
     assert_eq!(result.unwrap(), "completed");
 }
 
-/// Test reconnection logic
 #[tokio::test]
 async fn test_reconnection_config() {
     use ri_sdk::error::ReconnectConfig;
@@ -170,7 +158,6 @@ async fn test_reconnection_config() {
     assert_eq!(config.max_attempts, 0);
 }
 
-/// Test connection state transitions
 #[tokio::test]
 async fn test_connection_state() {
     use ri_sdk::error::ConnectionState;
@@ -184,7 +171,6 @@ async fn test_connection_state() {
     assert_eq!(ConnectionState::Connecting.display(), "Connecting...");
 }
 
-/// Test error handling in WebSocket context
 #[tokio::test]
 async fn test_websocket_error_handling() {
     use ri_sdk::error::format_api_key_error;

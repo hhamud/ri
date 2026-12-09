@@ -1,6 +1,3 @@
-//! Browser routing is session-local, independent of which conversation is visible.
-//! Only sessions known to this authenticated desktop connection may allocate views.
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Denial {
     MissingSession,

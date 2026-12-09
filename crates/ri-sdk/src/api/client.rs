@@ -1,5 +1,3 @@
-//! HTTP client for local or OpenAI-compatible chat providers
-
 use super::models::*;
 use anyhow::Result;
 use futures::StreamExt;
@@ -8,7 +6,6 @@ use reqwest::Client as HttpClient;
 use std::pin::Pin;
 use std::time::Duration;
 
-/// API client
 #[derive(Debug, Clone)]
 pub struct Client {
     api_key: Option<String>,
@@ -17,7 +14,6 @@ pub struct Client {
     model: String,
 }
 
-/// Builder for API client
 #[derive(Debug, Clone)]
 pub struct ClientBuilder {
     api_key: Option<String>,
@@ -76,7 +72,6 @@ impl ClientBuilder {
         let timeout = self.timeout.unwrap_or(Duration::from_secs(120));
 
         let builder = crate::transport::provider_client(timeout);
-        // Sandboxed tests cannot query macOS SystemConfiguration.
         #[cfg(test)]
         let builder = builder.no_proxy();
         let http_client = builder.build()?;
@@ -91,17 +86,14 @@ impl ClientBuilder {
 }
 
 impl Client {
-    /// Create a new client with API key from environment
     pub fn from_env() -> Result<Self> {
         ClientBuilder::new().build()
     }
 
-    /// Create a new client builder
     pub fn builder() -> ClientBuilder {
         ClientBuilder::new()
     }
 
-    /// Stream chat completion with automatic retry on transient failures
     pub async fn stream_chat_completion(
         &self,
         messages: Vec<ChatMessage>,
@@ -115,7 +107,6 @@ impl Client {
         .await
     }
 
-    /// Stream chat completion with configurable retry behavior
     pub async fn stream_chat_completion_with_retry(
         &self,
         messages: Vec<ChatMessage>,
@@ -144,7 +135,6 @@ impl Client {
             request.tools.as_ref().map_or(0, Vec::len)
         );
 
-        // Use retry logic for the initial connection
         let response = crate::error::with_retry(&retry_config, || async {
             let mut request_builder = self
                 .http_client
@@ -175,8 +165,6 @@ impl Client {
             .bytes_stream()
             .map(|chunk| chunk.map_err(std::io::Error::other));
         let events = super::sse::decode(tokio_util::io::StreamReader::new(input));
-        // One transport read can contain zero or many events. Parse each event
-        // independently, and stop on failure rather than synthesizing a delta.
         let mapped = futures::stream::try_unfold(Box::pin(events), |mut events| async move {
             loop {
                 let Some(event) = events.next().await else {
@@ -197,7 +185,6 @@ impl Client {
         Ok(Box::pin(mapped))
     }
 
-    /// Run a non-streaming chat completion and return the assistant content.
     pub async fn chat_completion(&self, messages: Vec<ChatMessage>) -> Result<String> {
         let request = ChatCompletionRequest {
             model: self.model.clone(),
@@ -237,12 +224,10 @@ impl Client {
         Ok(content)
     }
 
-    /// Get model name
     pub fn model(&self) -> &str {
         &self.model
     }
 
-    /// List available models from the configured provider.
     pub async fn list_models(&self) -> Result<Vec<ModelDescriptor>> {
         let response = self
             .http_client
@@ -285,7 +270,6 @@ mod tests {
 
     #[test]
     fn test_client_builder_with_api_key() {
-        // Build with explicit key
         let client = ClientBuilder::new().with_api_key("test-key").build();
 
         assert!(client.is_ok());

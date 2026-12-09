@@ -1,7 +1,3 @@
-//! The web_search key as the client sees it: set, clear, and read back over the
-//! wire. The setting is stored server-side, so the important assertions are that
-//! the reply reports presence as a bool and never carries the key itself.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,7 +17,6 @@ use crate::server::types::{ActiveModelState, ActiveProfileState, ClientMessageCo
 const KEY: &str = "sk-serper-live-123";
 
 struct World {
-    /// Keeps the temporary database directory alive.
     _dir: TempDir,
     db: Arc<Database>,
     cwd: PathBuf,
@@ -49,7 +44,6 @@ impl World {
         Self::open_in(dir, &path).await
     }
 
-    /// A second world over an existing database, as a restarted server.
     async fn open_at(path: &Path) -> Self {
         Self::open_in(TempDir::new().expect("temp dir"), path).await
     }
@@ -110,8 +104,6 @@ impl World {
             &mut self.current_session,
         )
         .await;
-        // Settings messages are connection-independent, so the dispatcher runs
-        // them on their own task: the reply arrives asynchronously.
         let reply = tokio::time::timeout(std::time::Duration::from_secs(5), self.rx.recv())
             .await
             .expect("dispatch replied")
@@ -125,7 +117,6 @@ impl World {
         replies
     }
 
-    /// Decode a message exactly as a client would send it, then dispatch it.
     async fn send_json(&mut self, wire: &str) -> Vec<ServerMessage> {
         let msg: ClientMessage = serde_json::from_str(wire).expect("client message decodes");
         self.send(msg).await
@@ -137,7 +128,6 @@ impl World {
     }
 }
 
-/// The one `server_config` reply a request produces, as a bool.
 fn configured(replies: &[ServerMessage]) -> bool {
     assert_eq!(replies.len(), 1, "expected one reply: {replies:?}");
     match &replies[0] {
@@ -148,7 +138,6 @@ fn configured(replies: &[ServerMessage]) -> bool {
     }
 }
 
-/// The wire form, so a reply that echoed the key would show up here.
 fn wire(replies: &[ServerMessage]) -> String {
     serde_json::to_string(replies).expect("replies serialize")
 }
@@ -169,7 +158,6 @@ async fn setting_the_key_reports_presence_and_stores_the_secret() {
     );
     assert_eq!(world.stored_key().await.as_deref(), Some(KEY));
 
-    // A later read reports the same thing without re-reading the secret.
     let replies = world.send(ClientMessage::GetServerConfig).await;
     assert!(configured(&replies));
     assert!(!wire(&replies).contains(KEY));
@@ -202,7 +190,6 @@ async fn clearing_needs_no_payload_on_the_wire() {
         })
         .await;
 
-    // The settings page clears the key by sending an empty payload.
     let replies = world
         .send_json(r#"{"type":"set_serper_key","payload":{}}"#)
         .await;
@@ -220,7 +207,6 @@ async fn a_blank_key_is_stored_as_absent() {
         })
         .await;
 
-    // A whitespace-only field is the user pressing Save with nothing typed.
     let replies = world
         .send(ClientMessage::SetSerperKey {
             api_key: Some("   ".to_owned()),
@@ -249,8 +235,6 @@ async fn the_key_survives_a_restart() {
         assert!(configured(&replies));
     }
 
-    // A fresh server process reading the same database: no key was handed to
-    // it, yet web_search is configured.
     let mut restarted = World::open_at(&path).await;
     assert!(!wire(&restarted.send(ClientMessage::GetServerConfig).await).contains(KEY));
     assert!(configured(

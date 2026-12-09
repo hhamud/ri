@@ -1,5 +1,3 @@
-//! Tests for simplified Extension trait
-
 use async_trait::async_trait;
 use ri_sdk::extension::*;
 use ri_sdk::registry::ToolRegistry;
@@ -75,8 +73,6 @@ fn test_registry_with_extensions() {
     assert_eq!(registry.count(), 1);
     assert!(registry.has("test"));
 }
-
-// ==================== Test Extension ====================
 
 struct TestExtension;
 

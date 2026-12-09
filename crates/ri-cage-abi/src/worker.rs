@@ -1,19 +1,9 @@
-//! Zero-copy `rkyv` wire protocol between `ri-server-host` / `ripd` and the
-//! persistent in-cage worker (`ri-cage-worker`).
-//!
-//! Messages are framed on stdin/stdout as `[u32 little-endian payload length]`
-//! followed by the `rkyv` archived bytes so multiple in-flight requests can be
-//! multiplexed concurrently by `id` with zero JSON escaping or text parsing.
-
 use rkyv::rancor::Error as RkyvError;
 use rkyv::util::AlignedVec;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 
-/// Hard cap on a single wire frame (256 MiB) so a corrupted length prefix can
-/// never trigger an unbounded allocation on either side of the pipe.
 pub const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
 
-/// A single request frame sent from host to worker.
 #[derive(Debug, Clone, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkerRequest {
@@ -22,7 +12,6 @@ pub struct WorkerRequest {
     pub op: WorkerOp,
 }
 
-/// One file read specification for batch `Read` calls.
 #[derive(Debug, Clone, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReadFileSpec {
@@ -33,7 +22,6 @@ pub struct ReadFileSpec {
     pub limit: Option<usize>,
 }
 
-/// One search-and-replace hunk for single or multi-hunk `Edit` calls.
 #[derive(Debug, Clone, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EditHunk {
@@ -43,12 +31,10 @@ pub struct EditHunk {
     pub replace_all: bool,
 }
 
-/// How `grep` interprets the search pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum GrepSearchMode {
-    /// Automatic: plain literal unless regex metacharacters are present.
     #[default]
     Auto,
     Literal,
@@ -56,7 +42,6 @@ pub enum GrepSearchMode {
     Fuzzy,
 }
 
-/// Case-sensitivity mode for `grep`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -67,22 +52,16 @@ pub enum GrepCaseMode {
     Insensitive,
 }
 
-/// Output mode for `find`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum FindMode {
-    /// Return matching file paths (default).
     #[default]
     Files,
-    /// Return directory entries / subdirectory listing (respects `depth`).
     Dirs,
-    /// Aggregate per-directory file counts, exact line counts, and byte sizes
-    /// directly from the in-RAM index (sorted by line count descending).
     Stats,
 }
 
-/// Output presentation format for `grep`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -93,16 +72,12 @@ pub enum GrepOutputMode {
     Count,
 }
 
-/// Operation payload executed inside the caged worker.
 #[derive(Debug, Clone, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "op", rename_all = "snake_case"))]
 pub enum WorkerOp {
-    /// Lightweight liveness probe.
     Ping,
 
-    /// Read a single file (or a batch of files) with optional 1-indexed
-    /// `offset` and `limit`, returning full untruncated content.
     Read {
         #[cfg_attr(feature = "serde", serde(default))]
         path: Option<String>,
@@ -114,11 +89,11 @@ pub enum WorkerOp {
         files: Option<Vec<ReadFileSpec>>,
     },
 
-    /// Create or overwrite a file atomically, returning a unified diff.
-    Write { path: String, content: String },
+    Write {
+        path: String,
+        content: String,
+    },
 
-    /// Apply a single replacement or an atomic multi-hunk edit, returning a
-    /// unified diff.
     Edit {
         path: String,
         #[cfg_attr(feature = "serde", serde(default))]
@@ -131,8 +106,6 @@ pub enum WorkerOp {
         edits: Option<Vec<EditHunk>>,
     },
 
-    /// Fast fuzzy / glob / regex file finder, directory lister, and in-RAM
-    /// file/line/byte aggregator.
     Find {
         #[cfg_attr(feature = "serde", serde(default))]
         query: Option<String>,
@@ -154,8 +127,6 @@ pub enum WorkerOp {
         max_results: Option<usize>,
     },
 
-    /// Fast bigram-prefiltered mmap-cached content search powered by
-    /// `fff-search` (`grep` and `multi_grep`).
     Grep {
         #[cfg_attr(feature = "serde", serde(default))]
         query: Option<String>,
@@ -183,8 +154,6 @@ pub enum WorkerOp {
         max_results: Option<usize>,
     },
 
-    /// Refresh the `fff-search` index and invalidate stale cache entries
-    /// (called after `bash` commands finish mutating the workspace).
     Sync {
         #[cfg_attr(feature = "serde", serde(default))]
         paths: Option<Vec<String>>,
@@ -193,7 +162,6 @@ pub enum WorkerOp {
     },
 }
 
-/// Optional UI presentation metadata returned by file-mutating operations.
 #[derive(Debug, Clone, Default, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkerPresentation {
@@ -203,7 +171,6 @@ pub struct WorkerPresentation {
     pub diff: Option<String>,
 }
 
-/// A single response frame sent from worker back to host.
 #[derive(Debug, Clone, Archive, RkyvSerialize, RkyvDeserialize)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkerResponse {
@@ -252,7 +219,6 @@ impl WorkerResponse {
     }
 }
 
-/// Encode a `WorkerRequest` into a 16-byte-aligned `rkyv` payload.
 pub fn encode_request(req: &WorkerRequest) -> Result<AlignedVec, String> {
     let bytes =
         rkyv::to_bytes::<RkyvError>(req).map_err(|e| format!("rkyv encode request: {e}"))?;
@@ -265,7 +231,6 @@ pub fn encode_request(req: &WorkerRequest) -> Result<AlignedVec, String> {
     Ok(bytes)
 }
 
-/// Encode a `WorkerResponse` into a 16-byte-aligned `rkyv` payload.
 pub fn encode_response(resp: &WorkerResponse) -> Result<AlignedVec, String> {
     let bytes =
         rkyv::to_bytes::<RkyvError>(resp).map_err(|e| format!("rkyv encode response: {e}"))?;
@@ -278,8 +243,6 @@ pub fn encode_response(resp: &WorkerResponse) -> Result<AlignedVec, String> {
     Ok(bytes)
 }
 
-/// Allocate a zeroed 16-byte-aligned buffer of `len` bytes for reading a wire
-/// frame directly from an OS pipe with zero extra alignment copies.
 pub fn alloc_aligned_frame(len: usize) -> Result<AlignedVec, String> {
     if len == 0 || len > MAX_FRAME_BYTES {
         return Err(format!(
@@ -291,11 +254,6 @@ pub fn alloc_aligned_frame(len: usize) -> Result<AlignedVec, String> {
     Ok(buf)
 }
 
-/// An owned, bytecheck-validated `rkyv` request frame.
-///
-/// The underlying 16-byte-aligned buffer is validated exactly once on
-/// construction via `rkyv::access` and never mutated afterward, so callers can
-/// inspect [`ArchivedWorkerRequest`] zero-copy in O(1).
 pub struct ArchivedRequestFrame {
     buf: AlignedVec,
 }
@@ -308,9 +266,6 @@ impl ArchivedRequestFrame {
     }
 
     pub fn archived(&self) -> &ArchivedWorkerRequest {
-        // SAFETY: `self.buf` passed `rkyv::access::<ArchivedWorkerRequest, _>`
-        // in `from_aligned_vec` and is private/immutable for the lifetime of
-        // `self`.
         unsafe { rkyv::access_unchecked::<ArchivedWorkerRequest>(&self.buf) }
     }
 
@@ -324,12 +279,6 @@ impl ArchivedRequestFrame {
     }
 }
 
-/// An owned, bytecheck-validated `rkyv` response frame.
-///
-/// The underlying 16-byte-aligned buffer is validated once when read from the
-/// worker's stdout pipe and passed directly to the waiting caller so `id`,
-/// `ok`, `output`, `error`, and `presentation` can be read zero-copy without
-/// intermediate deserialization.
 pub struct ArchivedResponseFrame {
     buf: AlignedVec,
 }
@@ -354,9 +303,6 @@ impl ArchivedResponseFrame {
     }
 
     pub fn archived(&self) -> &ArchivedWorkerResponse {
-        // SAFETY: `self.buf` passed `rkyv::access::<ArchivedWorkerResponse, _>`
-        // in `from_aligned_vec` and is private/immutable for the lifetime of
-        // `self`.
         unsafe { rkyv::access_unchecked::<ArchivedWorkerResponse>(&self.buf) }
     }
 

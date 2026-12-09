@@ -1,13 +1,6 @@
-//! Policy merging with precedence:
-//! `global default < profile policy < session overrides < tool grants`.
-//! Most-specific wins; explicit deny (FsMode::none) always wins; grants are
-//! validated against the session ceiling separately (see `grant`).
-
 use crate::policy::schema::{FsMode, FsRule, SessionPolicyDoc};
 use std::collections::HashMap;
 
-/// Merge `lower` policies into a base policy in precedence order
-/// (each later element overrides earlier ones).
 pub fn merge_policies(docs: &[SessionPolicyDoc]) -> SessionPolicyDoc {
     let mut out = SessionPolicyDoc::default();
     for doc in docs {
@@ -21,14 +14,13 @@ fn overlay(base: &mut SessionPolicyDoc, over: &SessionPolicyDoc) {
         base.session = Some(session.clone());
     }
     base.default_deny = over.default_deny;
-    // fs: overlay by path (most-specific doc wins); explicit deny always wins.
     let mut by_path: HashMap<String, FsRule> =
         base.fs.drain(..).map(|r| (r.path.clone(), r)).collect();
     for rule in &over.fs {
         match by_path.get_mut(&rule.path) {
             Some(existing) => {
                 if existing.mode.is_none() {
-                    continue; // explicit deny beats everything
+                    continue;
                 }
                 *existing = rule.clone();
             }
@@ -46,7 +38,6 @@ fn overlay(base: &mut SessionPolicyDoc, over: &SessionPolicyDoc) {
     base.stateful = over.stateful.clone();
 }
 
-/// Deduplicate and canonicalize fs rules; returns (rules, first_error).
 pub fn canonicalize_fs(rules: &[FsRule]) -> Vec<FsRule> {
     let mut seen: HashMap<String, FsMode> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
@@ -55,7 +46,7 @@ pub fn canonicalize_fs(rules: &[FsRule]) -> Vec<FsRule> {
         match seen.get_mut(&path) {
             Some(m) => {
                 if m.is_none() {
-                    continue; // deny already pinned
+                    continue;
                 }
                 if r.mode.is_none() {
                     *m = FsMode::none();
@@ -117,7 +108,7 @@ mod tests {
                 FsRule {
                     path: "/usr".into(),
                     mode: FsMode::none(),
-                }, // deny wins
+                },
             ],
             ..Default::default()
         };
@@ -137,9 +128,6 @@ mod tests {
 
     #[test]
     fn overlay_replaces_whole_sections_from_higher_precedence() {
-        // Section-level semantics: a higher-precedence doc replaces the
-        // whole section (predictable, easy to reason about). Layers that
-        // want to keep lower sections must restate them.
         let profile = SessionPolicyDoc {
             net: NetPolicy {
                 mode: NetMode::AllowPublic,
@@ -160,7 +148,6 @@ mod tests {
         };
         let merged = merge_policies(&[profile, session]);
         assert_eq!(merged.net.mode, NetMode::DenyAll);
-        // session doc's exec (default) replaced the profile's
         assert_eq!(merged.exec.mode, ExecMode::AllowDirs);
         assert!(merged.exec.dirs.is_empty());
     }

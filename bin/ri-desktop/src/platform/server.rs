@@ -1,8 +1,3 @@
-//! Runs the local server inside the desktop process on its own Tokio runtime.
-//!
-//! Remote gateways and already-running local servers are connected to as-is.
-//! An embedded server shares the app's lifetime and cannot outlive its process.
-
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -15,7 +10,6 @@ use tokio::task::JoinHandle;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Split a backend URL into `host:port` for a connect probe.
 fn backend_address(backend: &str) -> Option<String> {
     let url = url::Url::parse(backend.trim()).ok()?;
     let host = url.host_str()?;
@@ -48,9 +42,6 @@ pub fn port_is_open(backend: &str) -> bool {
         .any(|socket| TcpStream::connect_timeout(&socket, Duration::from_millis(400)).is_ok())
 }
 
-/// Keep a local HTTP endpoint available for the lifetime of the desktop.
-/// Existing servers remain external, but if one goes away this app can start
-/// its own embedded server. Shutdown runs outside the GUI and Tokio threads.
 pub struct LocalServerHost {
     stop: std::sync::mpsc::Sender<()>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -62,7 +53,6 @@ impl LocalServerHost {
             return Ok(None);
         }
         let mut owned = LocalServer::ensure(backend, data_dir)?;
-        // A pre-existing TLS server can be used, but this app cannot replace it.
         if owned.is_none() && url::Url::parse(backend)?.scheme() != "http" {
             return Ok(None);
         }
@@ -112,7 +102,6 @@ impl Drop for LocalServerHost {
     }
 }
 
-/// The server and runtime owned by this desktop instance.
 pub struct LocalServer {
     runtime: Option<Runtime>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -121,8 +110,6 @@ pub struct LocalServer {
 }
 
 impl LocalServer {
-    /// Start an embedded server for a free local endpoint. A remote or already
-    /// listening endpoint belongs to its existing server, not to this app.
     pub fn ensure(backend: &str, data_dir: &Path) -> Result<Option<Self>> {
         if !is_local_backend(backend) {
             tracing::info!("remote backend {backend}: connecting without a local server");
@@ -157,8 +144,6 @@ impl LocalServer {
         let (shutdown, task) = runtime
             .block_on(async {
                 tokio::time::timeout(READY_TIMEOUT, async {
-                    // Bind the configured endpoint, even when the stored standalone
-                    // server address differs. The saved database setting is unchanged.
                     let listener = tokio::net::TcpListener::bind(&address)
                         .await
                         .with_context(|| format!("bind local server {address}"))?;
@@ -367,7 +352,6 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 404"), "{response}");
         drop(server);
         assert!(!port_is_open(&backend));
-        // The same database and endpoint can be reused after quitting.
         let mut restarted = LocalServer::ensure(&backend, dir.path()).unwrap().unwrap();
         restarted.stop();
         restarted.stop();

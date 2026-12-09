@@ -1,5 +1,3 @@
-//! Server helper functions — session history, providers, profiles.
-
 use ri_sdk::{
     api::ClientBuilder as ApiClientBuilder,
     protocol::{HistoryEntry, ServerMessage, ToolCallInfo},

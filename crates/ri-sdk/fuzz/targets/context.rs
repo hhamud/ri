@@ -28,7 +28,6 @@ pub fn context(data: &[u8]) {
         let role = ROLES[data[i % data.len()] as usize % ROLES.len()];
         history.push(ChatMessageWrapper::new(role, Some(content)));
     }
-    // Accounting must never panic and must scale with the history it sees.
     let estimator = ByteCount;
     let cost = count_history_tokens(&estimator, &history);
     let tiny = ContextConfig::with_context_window(64);

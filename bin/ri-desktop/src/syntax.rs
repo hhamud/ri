@@ -1,10 +1,3 @@
-//! Shared, language-aware syntax highlighting engine for code blocks, file
-//! previews, diff panels, inline diff excerpts, and tool outputs.
-//!
-//! Zero `Vec<Vec<T>>`: all line ranges and coalesced token spans are stored in
-//! flat contiguous `Vec` buffers and cached in a UI-thread `Rc` LRU (zero
-//! per-frame re-lexing and zero atomic refcount / write-buffer flushes).
-
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -44,7 +37,6 @@ pub enum Language {
 }
 
 impl Language {
-    /// Detect programming language from a file path or filename.
     pub fn from_path(path: &str) -> Option<Self> {
         let base = path.rsplit(['/', '\\']).next().unwrap_or(path).trim();
         if base.is_empty() {
@@ -62,7 +54,6 @@ impl Language {
         Self::from_ext(ext)
     }
 
-    /// Detect programming language from a Markdown fence language tag or file extension.
     pub fn from_fence(tag: &str) -> Option<Self> {
         let clean = tag
             .split(|c: char| c.is_ascii_whitespace() || c == ',' || c == '{')
@@ -168,20 +159,14 @@ impl TokenKind {
     }
 }
 
-/// Multi-line lexical state carried across consecutive lines of a file or block.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LexerState {
-    /// Nesting depth of `/* ... */` (supports nested Rust block comments) or `<!-- ... -->`.
     pub block_comment_depth: u8,
-    /// Active multi-line string delimiter: `b'"'` / `b'\''` (Python triple-quoted) or `b'`'` (JS/TS/Go).
     pub multiline_string: u8,
-    /// Whether `Terminal` mode is currently inside an embedded `git diff` section.
     pub in_diff: bool,
-    /// Target file language discovered from `diff --git a/... b/...` or supplied externally.
     pub diff_lang: Option<Language>,
 }
 
-/// Flat, theme-independent syntax-highlighted document.
 pub struct CachedHighlight {
     pub source: SharedString,
     pub lang: Language,
@@ -279,7 +264,6 @@ thread_local! {
     static HIGHLIGHT_CACHE: RefCell<HighlightCache> = const { RefCell::new(HighlightCache::new()) };
 }
 
-/// Fetch or build a flat `Rc<CachedHighlight>` on the UI thread.
 pub fn cached_highlight(
     text: &str,
     lang: Language,
@@ -319,7 +303,6 @@ pub fn cached_highlight(
     })
 }
 
-/// Build an owned `CachedHighlight` (safe to run on any thread).
 pub fn highlight_document(
     source: SharedString,
     lang: Language,
@@ -369,7 +352,6 @@ pub fn highlight_document(
     }
 }
 
-/// Highlight a single line into `Vec<(Range<usize>, HighlightStyle)>` for `gpui::StyledText`.
 pub fn highlight_line_styles(
     line: &str,
     lang: Language,
@@ -394,7 +376,6 @@ pub fn highlight_line_styles(
     out
 }
 
-/// Highlight a single line into `Vec<(Range<usize>, Hsla)>` for `SelectableText::color_spans`.
 pub fn highlight_line_hsla(
     line: &str,
     lang: Language,
@@ -413,7 +394,6 @@ pub fn highlight_line_hsla(
     out
 }
 
-/// Resolve a slice of flat `(start, end, TokenKind)` spans into `HighlightStyle` runs.
 pub fn resolve_styles(
     spans: &[(u32, u32, TokenKind)],
     palette: SyntaxPalette,
@@ -431,7 +411,6 @@ pub fn resolve_styles(
     out
 }
 
-/// Resolve a slice of flat `(start, end, TokenKind)` spans into `Hsla` runs.
 pub fn resolve_hsla(
     spans: &[(u32, u32, TokenKind)],
     palette: SyntaxPalette,
@@ -467,8 +446,6 @@ fn push_span(
     out.push((s, e, kind));
 }
 
-/// Detect leading `read`-tool line-number prefixes like `  42 | code`,
-/// `    42\tcode`, `  42→code`, or `42: code`, returning the byte end of the gutter.
 pub fn line_number_gutter_end(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -531,8 +508,6 @@ fn scan_line_with_optional_gutter(
     }
 }
 
-/// Scan a single line (no `\n`) in `lang`, updating multi-line `state` and
-/// appending non-overlapping, sorted `(start, end, TokenKind)` spans.
 pub fn scan_line(
     line: &str,
     lang: Language,
@@ -568,8 +543,6 @@ pub fn scan_line(
 fn next_char_step(s: &str, i: usize) -> usize {
     match s.as_bytes().get(i) {
         Some(&b) if b < 0x80 => 1,
-        // `get`, not indexing: an offset in the middle of a codepoint (a scanner
-        // bug, or text truncated mid-char) must never panic the UI thread.
         Some(_) => s
             .get(i..)
             .and_then(|rest| rest.chars().next())
@@ -578,9 +551,6 @@ fn next_char_step(s: &str, i: usize) -> usize {
     }
 }
 
-/// Skip the escape sequence starting at `i` (a backslash) and return the offset
-/// just past the escaped character. That character is a whole codepoint, not one
-/// byte: after `"\…"` the scanner must not sit inside `…`.
 #[inline]
 fn skip_escape(s: &str, i: usize) -> usize {
     let mut j = i + 1;
@@ -608,15 +578,6 @@ fn is_ident_cont(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Continue or close a C-style `/* ... */` block comment (nested when `nested == true`).
-///
-/// `span_start` is where the comment token begins on this line — `i` for a `/*`
-/// opened here, `0` for a continuation line, where the whole line is comment —
-/// and `body_start` is where scanning resumes (just past the opening `/*`, or
-/// `0` when the comment was already open). Deriving the span start from the
-/// call site is what stops a comment that closes on its own line from reaching
-/// back and rewriting the previous line's span.
-/// Returns the byte offset after the consumed comment portion.
 fn consume_block_comment(
     line: &str,
     span_start: usize,
@@ -673,8 +634,6 @@ fn scan_number(bytes: &[u8], start: usize) -> usize {
     let mut end = start + 1;
     while end < len {
         let c = bytes[end];
-        // Exponent markers, suffixes and unit names are part of the literal, and
-        // so is the fractional part: `1.5` is one token, `1..2` is not.
         let fraction = c == b'.' && end + 1 < len && bytes[end + 1].is_ascii_digit();
         if c.is_ascii_alphanumeric() || c == b'_' || fraction {
             end += 1;
@@ -684,10 +643,6 @@ fn scan_number(bytes: &[u8], start: usize) -> usize {
     }
     end
 }
-
-// ---------------------------------------------------------------------------
-// Rust
-// ---------------------------------------------------------------------------
 
 fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, TokenKind)>) {
     let bytes = line.as_bytes();
@@ -710,13 +665,11 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
     while i < len {
         let b = bytes[i];
 
-        // Line / doc comments `//`, `///`, `//!`
         if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
             push_span(out, line_base, i, len, TokenKind::Comment);
             break;
         }
 
-        // Block comments `/* ... */` (nested in Rust)
         if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
             state.block_comment_depth = 1;
             i = consume_block_comment(
@@ -731,7 +684,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             continue;
         }
 
-        // Attributes `#[...]` and `#![...]`
         if b == b'#' {
             let attr_start = i;
             let bracket = if i + 1 < len && bytes[i + 1] == b'[' {
@@ -773,7 +725,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             }
         }
 
-        // Raw strings: `r"..."`, `r#"..."#`, `br#"..."#`, `b"..."`
         if (b == b'r' || b == b'b') && i + 1 < len {
             let mut j = i + 1;
             if b == b'b' && j < len && bytes[j] == b'r' {
@@ -813,7 +764,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             }
         }
 
-        // Normal strings `"..."`
         if b == b'"' {
             let end = scan_quoted_string(line, i, b'"');
             push_span(out, line_base, i, end, TokenKind::String);
@@ -821,7 +771,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             continue;
         }
 
-        // Rust char literal vs lifetime `'a`, `'static`, `'_`!
         if b == b'\'' {
             if let Some(end) = match_rust_char_literal(line, i) {
                 push_span(out, line_base, i, end, TokenKind::String);
@@ -841,7 +790,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             continue;
         }
 
-        // Numbers
         if b.is_ascii_digit() {
             let end = scan_number(bytes, i);
             push_span(out, line_base, i, end, TokenKind::Number);
@@ -849,7 +797,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             continue;
         }
 
-        // Identifiers, keywords, types, macros (`foo!`), functions (`foo(`)
         if is_ident_start(b) {
             let mut end = i + 1;
             while end < len && is_ident_cont(bytes[end]) {
@@ -881,8 +828,6 @@ fn scan_rust_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
     }
 }
 
-/// Match Rust char literals `'a'`, `'\n'`, `'\x7f'`, `'\u{1234}'` without ever
-/// mistaking lifetimes like `'a` or `'static` for strings.
 fn match_rust_char_literal(line: &str, start: usize) -> Option<usize> {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -999,10 +944,6 @@ fn is_rust_type(w: &str) -> bool {
             | "Err"
     )
 }
-
-// ---------------------------------------------------------------------------
-// TypeScript / JavaScript
-// ---------------------------------------------------------------------------
 
 fn scan_js_ts_line(
     line: &str,
@@ -1220,10 +1161,6 @@ fn is_ts_type(w: &str) -> bool {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Python
-// ---------------------------------------------------------------------------
-
 fn scan_python_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, TokenKind)>) {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1264,7 +1201,6 @@ fn scan_python_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32,
             i = end;
             continue;
         }
-        // String with optional prefix (`f"`, `r'`, `b"`, `rf"`)
         let str_quote = if b == b'"' || b == b'\'' {
             Some((i, b))
         } else if matches!(b, b'f' | b'F' | b'r' | b'R' | b'b' | b'B' | b'u' | b'U')
@@ -1414,10 +1350,6 @@ fn is_python_type(w: &str) -> bool {
             | "Callable"
     )
 }
-
-// ---------------------------------------------------------------------------
-// Go
-// ---------------------------------------------------------------------------
 
 fn scan_go_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, TokenKind)>) {
     let bytes = line.as_bytes();
@@ -1577,10 +1509,6 @@ fn scan_go_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, Tok
     }
 }
 
-// ---------------------------------------------------------------------------
-// C / C++ / Java / Swift / Kotlin
-// ---------------------------------------------------------------------------
-
 fn scan_c_like_line(
     line: &str,
     lang: Language,
@@ -1604,7 +1532,6 @@ fn scan_c_like_line(
         );
     }
 
-    // C/C++ preprocessor `#include`, `#define`, `#ifdef`, `#pragma`
     if i == 0 && matches!(lang, Language::C | Language::Cpp) {
         let ws = bytes
             .iter()
@@ -1801,10 +1728,6 @@ fn is_c_like_type(w: &str) -> bool {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Shell / TOML / YAML / JSON / SQL / HTML / CSS / Markdown
-// ---------------------------------------------------------------------------
-
 fn scan_shell_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1932,7 +1855,6 @@ fn scan_toml_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
         return;
     }
     let mut i = ws;
-    // Key before `=`
     if let Some(eq_rel) = line[i..].find('=') {
         let eq = i + eq_rel;
         if !line[i..eq].contains(['"', '\'', '#']) {
@@ -2001,7 +1923,6 @@ fn scan_yaml_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
             i += 1;
         }
     }
-    // `key: value`
     if let Some(colon_rel) = line[i..].find(':') {
         let colon = i + colon_rel;
         if !line[i..colon].contains(['"', '\'', '#'])
@@ -2271,7 +2192,6 @@ fn scan_html_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
             }
             if j > name_start {
                 push_span(out, line_base, name_start, j, TokenKind::Tag);
-                // Scan tag attributes until `>`
                 while j < len && bytes[j] != b'>' {
                     if bytes[j] == b'"' || bytes[j] == b'\'' {
                         let end = scan_quoted_string(line, j, bytes[j]);
@@ -2424,10 +2344,6 @@ fn scan_markdown_line(line: &str, out: &mut Vec<(u32, u32, TokenKind)>) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Diff (language-aware!)
-// ---------------------------------------------------------------------------
-
 fn detect_diff_header_lang(line: &str) -> Option<Language> {
     if let Some(rest) = line.strip_prefix("diff --git ") {
         let b_path = rest.split_whitespace().last()?;
@@ -2468,8 +2384,6 @@ fn scan_diff_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
         push_span(out, line_base, 0, len, TokenKind::Comment);
         return;
     }
-    // If we know the target file's programming language, color the `+`/`-`
-    // prefix marker and syntax-highlight the actual code on the line!
     let Some(&first) = line.as_bytes().first() else {
         return;
     };
@@ -2504,10 +2418,6 @@ fn scan_diff_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u32, T
         push_span(out, line_base, 0, len, TokenKind::Deleted);
     }
 }
-
-// ---------------------------------------------------------------------------
-// Terminal / Compiler / Search output
-// ---------------------------------------------------------------------------
 
 fn match_file_location(line: &str, start: usize) -> Option<(usize, usize)> {
     let bytes = line.as_bytes();
@@ -2611,8 +2521,6 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
             TokenKind::Property,
         );
         push_span(out, line_base, path_end, loc_end, TokenKind::Number);
-        // If this is a grep/rg match on a known source file (`src/foo.rs:42:pub fn ...`),
-        // highlight the matched code in that file's programming language!
         let code_lang = if loc_end < len && bytes[loc_end] == b':' {
             Language::from_path(path)
                 .filter(|&l| !matches!(l, Language::Diff | Language::Terminal | Language::Plain))
@@ -2728,9 +2636,6 @@ fn scan_terminal_line(line: &str, state: &mut LexerState, out: &mut Vec<(u32, u3
                 i = end;
                 continue;
             }
-            // Part of a UUID, hash, or path token (e.g. `510cdd8a-a1ea-4792`):
-            // skip the contiguous alphanumeric/underscore chunk so we don't
-            // highlight embedded digits or hex letters.
             while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
@@ -2819,27 +2724,22 @@ pub fn borrow<'a>(items: &'a Vec<String>) -> Option<&'a str> {
         let doc = highlight_document(SharedString::from(src), Language::Rust, None, false);
         assert_valid(&doc);
 
-        // Line 0: `#[derive(Debug, Clone)]` must be Attribute, NOT Comment!
         let l0 = doc.line_spans(0);
         assert_eq!(l0[0].2, TokenKind::Attribute);
 
-        // Line 1: `'a` lifetime must be Tag, NOT unterminated String!
         let l1 = doc.line_spans(1);
         assert!(l1.iter().any(|&(_, _, k)| k == TokenKind::Tag));
         assert!(l1.iter().any(|&(_, _, k)| k == TokenKind::Type));
         assert!(!l1.iter().any(|&(_, _, k)| k == TokenKind::String));
 
-        // Line 2: nested block comment stays Comment across the whole line.
         let l2 = doc.line_spans(2);
         assert_eq!(l2.len(), 1);
         assert_eq!(l2[0].2, TokenKind::Comment);
 
-        // Line 3: `println!` macro is Attribute and `"count: {}"` is String.
         let l3 = doc.line_spans(3);
         assert!(l3.iter().any(|&(_, _, k)| k == TokenKind::Attribute));
         assert!(l3.iter().any(|&(_, _, k)| k == TokenKind::String));
 
-        // Line 4: `'\\n'` char literal is String.
         let l4 = doc.line_spans(4);
         assert!(l4.iter().any(|&(_, _, k)| k == TokenKind::String));
     }
@@ -2853,18 +2753,12 @@ diff --git a/src/lib.rs b/src/lib.rs
 +pub fn new() -> usize { 2 }";
         let doc = highlight_document(SharedString::from(diff), Language::Diff, None, false);
         assert_valid(&doc);
-        // Line 3 (`+pub fn new() -> usize { 2 }`) should have Rust Keyword + Type + Number spans!
         let added = doc.line_spans(3);
         assert!(added.iter().any(|&(_, _, k)| k == TokenKind::Keyword));
         assert!(added.iter().any(|&(_, _, k)| k == TokenKind::Type));
         assert!(added.iter().any(|&(_, _, k)| k == TokenKind::Number));
     }
 
-    /// A backslash escape followed by a non-ASCII char used to advance the
-    /// scanner by one *byte* instead of one char, leaving every later offset in
-    /// the middle of a codepoint: `thread 'main' panicked at syntax.rs:
-    /// start byte index 1312 is not a char boundary; it is inside '…'`.
-    /// Truncated output (`…` markers) makes `\` + `…` easy to hit in practice.
     #[test]
     fn escape_before_multibyte_char_stays_on_char_boundaries() {
         let cases: &[(Language, &str)] = &[
@@ -2904,7 +2798,6 @@ diff --git a/src/lib.rs b/src/lib.rs
                 );
                 assert_valid(&doc);
             }
-            // Also drive the incremental single-line entry points.
             let mut state = LexerState::default();
             let mut raw = Vec::new();
             scan_line(line, lang, &mut state, &mut raw);
@@ -2918,8 +2811,6 @@ diff --git a/src/lib.rs b/src/lib.rs
         }
     }
 
-    /// The scan must keep the whole escaped char inside the string span, and
-    /// stop exactly at the closing quote rather than one byte into it.
     #[test]
     fn escaped_multibyte_char_keeps_string_span_whole() {
         let line = "let s = \"a\\…b\";";
@@ -2935,8 +2826,6 @@ diff --git a/src/lib.rs b/src/lib.rs
         assert_eq!(&line[s..e], "\"a\\…b\"");
     }
 
-    /// `scan_line` is public and is fed empty lines by callers that do not
-    /// pre-filter them; it must not index `bytes[0]`.
     #[test]
     fn empty_line_is_a_no_op_for_every_language() {
         let all = [

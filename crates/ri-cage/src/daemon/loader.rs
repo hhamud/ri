@@ -1,5 +1,3 @@
-//! Load, attach, and pin the ri-cage eBPF programs and maps.
-
 use anyhow::{Context as _, Result};
 use aya::programs::links::{FdLink, PinnedLink};
 use aya::programs::lsm::LsmLink;
@@ -23,7 +21,6 @@ const LSM_HOOKS: &[&str] = &[
     "sb_mount",
     "bpf",
     "userns_create",
-    // mutation gates (create/delete/rename/setattr families)
     "inode_create",
     "inode_mknod",
     "inode_mkdir",
@@ -59,19 +56,12 @@ pub struct Loaded {
     pub paths: aya::maps::HashMap<aya::maps::MapData, InodeKey, u8>,
     pub nets: aya::maps::HashMap<aya::maps::MapData, NetKey, NetRule>,
     pub pid_cage: aya::maps::HashMap<aya::maps::MapData, u32, u64>,
-    /// Taken by `Daemon::init` and moved to the audit consumer thread.
     pub audit: Option<aya::maps::ring_buf::RingBuf<aya::maps::MapData>>,
 }
 
-/// Load mode for program links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkMode {
-    /// Reopen pinned links when they exist; attach + pin otherwise
-    /// (daemon restart keeps the existing enforcement alive).
     Reopen,
-    /// Always attach fresh programs and swap the pinned links
-    /// (`ripd reload`): old attachments are detached only after the new
-    /// ones are live, so enforcement never has a gap.
     Replace,
 }
 
@@ -88,10 +78,6 @@ pub fn load_with(mode: LinkMode) -> Result<Loaded> {
     )))
     .context("loading embedded eBPF object")?;
 
-    // Attach-or-reopen semantics: on first start we attach and pin links;
-    // on restart we reopen the pinned links (enforcement continues via the
-    // existing attachments). A failed attach with no pinned link to reopen
-    // is a hard error — a silently unenforced cage is worse than no cage.
     let _ = std::fs::create_dir_all(LINK_DIR);
     for hook in LSM_HOOKS {
         let pin = format!("{LINK_DIR}/{hook}");
@@ -113,11 +99,9 @@ pub fn load_with(mode: LinkMode) -> Result<Loaded> {
                 attach_lsm(prog, hook, &pin)?;
             }
             LinkMode::Replace => {
-                // Keep the old pinned link alive (fd held) until the new
-                // attachment is pinned — enforcement never lapses.
                 let old = PinnedLink::from_pin(pin.clone()).ok();
                 attach_lsm(prog, hook, &pin)?;
-                drop(old); // now redundant: detaches the old attachment
+                drop(old);
             }
         }
     }
@@ -182,7 +166,6 @@ pub fn load_with(mode: LinkMode) -> Result<Loaded> {
     })
 }
 
-/// Attach an LSM program and pin its link, replacing any existing pin.
 fn attach_lsm(prog: &mut Lsm, hook: &str, pin: &str) -> Result<()> {
     let link_id = prog
         .attach()
@@ -194,7 +177,6 @@ fn attach_lsm(prog: &mut Lsm, hook: &str, pin: &str) -> Result<()> {
     pin_link(fd_link, pin)
 }
 
-/// Attach a tracepoint program and pin its link, replacing any existing pin.
 fn attach_tracepoint(prog: &mut TracePoint, category: &str, name: &str, pin: &str) -> Result<()> {
     let link_id = prog
         .attach(category, name)
@@ -208,9 +190,6 @@ fn attach_tracepoint(prog: &mut TracePoint, category: &str, name: &str, pin: &st
     pin_link(fd_link, pin)
 }
 
-/// Pin a link at `pin`, replacing an existing pin file first (aya 0.14 has
-/// no BPF_F_REPLACE; the old attachment stays alive via its fd until the
-/// old holder drops it, so removing the name is safe).
 fn pin_link(fd_link: FdLink, pin: &str) -> Result<()> {
     if std::path::Path::new(pin).exists() {
         let _ = std::fs::remove_file(pin);
@@ -221,15 +200,11 @@ fn pin_link(fd_link: FdLink, pin: &str) -> Result<()> {
         .map(|_| ())
 }
 
-/// Best-effort teardown: unpin links so a later `ripd` start can re-attach.
-/// Programs attached by *other* live daemons are left untouched.
 pub fn unload(loaded: &mut Loaded) {
     let _ = std::fs::remove_dir_all(LINK_DIR);
     let _ = loaded.ebpf;
 }
 
-/// Raw tracepoints are not CO-RE-relocated. Refuse incompatible kernels before
-/// loading/attaching anything, rather than silently tracking command bytes as PIDs.
 fn verify_tracepoint_layouts() -> Result<()> {
     for (category, name, fields) in [
         ("sched", "sched_process_fork", &[("child_pid", 44, 4)][..]),

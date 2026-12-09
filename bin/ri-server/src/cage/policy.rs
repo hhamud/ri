@@ -1,81 +1,38 @@
-//! Profile → policy templates.
-//!
-//! The gateway composes a session policy from a template: the session
-//! workspace (read/write, no exec), the toolchain paths (read + exec), the
-//! system read-only surface (etc/proc/dev), and explicit sensitive-path
-//! denies. The same template is reused across sessions; only the workspace
-//! path and per-session limits vary. Deny beats default at every merge
-//! layer, so the sensitive-path denies hold even after grants widen.
-
 use ri_cage::policy::schema::{FsMode, FsRule};
 use ri_sdk::protocol::{CageFsRule, CagePolicySettings, SessionAccessPolicy};
 use std::path::{Path, PathBuf};
 
-/// Per-server cage configuration; deployment overrides are loaded at startup.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CageConfig {
     pub socket: PathBuf,
-    /// Shared GitHub CLI login, readable by caged tools but never writable.
     pub gh_config_dir: PathBuf,
-    /// Server-owned credential/database paths; tool policies cannot grant access.
     pub protected_paths: Vec<PathBuf>,
-    /// Extra filesystem rules from the permissions editor. Emitted before the
-    /// hard-coded and configured denies, so a deny always wins. Empty by
-    /// default; never grant access to a path the template already denies.
     #[serde(skip)]
     pub extra_fs_rules: Vec<FsRule>,
     pub audit_dir: PathBuf,
-    /// Base for per-session scratch directories. The template grants
-    /// `<scratch_dir>/<session>` (rw) instead of a blanket /tmp rule — a
-    /// shared-ancestor rule like /tmp would make every session's scratch
-    /// directory readable by every other session (inode rules match the
-    /// whole subtree).
     pub scratch_dir: PathBuf,
-    /// Network posture. Stored in the database, never in code.
     #[serde(skip)]
     pub net_mode: String,
-    /// Hosts an `allowlist` posture may reach. Stored in the database.
     #[serde(skip)]
     pub net_allowlist: Vec<String>,
-    /// DNS resolvers the sessions may use (allowlisted UDP 53 by the
-    /// policy compiler). Defaults to systemd-resolved's stub on the
-    /// gateway — sessions read the host's /etc/resolv.conf, which points
-    /// at 127.0.0.53, so that must be allowed for name resolution.
     pub net_dns: Vec<String>,
     pub exec_dirs: Vec<String>,
-    /// Automatically discovered shared toolchains: read/execute only. Their bin
-    /// directories are prepended to PATH; caches and build outputs stay per session.
-    /// Discovery searches home and standard installation directories.
     #[serde(skip)]
     pub toolchain_dirs: Vec<String>,
-    /// Whether a session may connect to TCP loopback listeners that it created
-    /// itself. Set through the server settings, not the environment.
-    /// Stored in the database and edited in Settings.
     #[serde(skip)]
     pub connect_loopback: bool,
-    /// Directory holding the uv/uvx binaries (read+exec, never writable by
-    /// sessions). Bash cells get it prepended to PATH so the model can
-    /// provision tools with uv/uvx.
     pub uv_bin_dir: String,
-    /// Aggregate process limit (Linux only; unsupported by the native macOS backend).
     pub pids_max: Option<u32>,
     pub default_timeout_secs: u64,
-    /// Server-level gate allowing individual sessions to opt into Full Computer (`full_host`) mode.
     #[serde(skip)]
     pub allow_unrestricted_host: bool,
-    /// Default state of Credential Guard when opening Full Computer mode.
     #[serde(skip)]
     pub default_credential_guard: bool,
-    /// Optional idle timeout in minutes for Full Computer sessions.
     #[serde(skip)]
     pub unrestricted_idle_timeout_mins: Option<u32>,
 }
 
-/// Split an administrator-entered list of absolute paths. The settings page
-/// stores lists as one comma- or newline-separated string (the same CSV form
-/// the other list-valued settings use), so this is the single parse point for
-/// values coming out of `server_config`.
 pub fn split_paths(value: &str) -> Vec<String> {
     value
         .split([',', '\n'])
@@ -85,19 +42,12 @@ pub fn split_paths(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Upper bound on the editor's own filesystem rules. The real limit is shared
-/// with the platform/toolchain template and is checked by
-/// [`validate_policy_rule_budget`] once the full configuration is known.
 pub const MAX_EXTRA_FS_RULES: usize = 32;
 
-/// Canonicalize a rule path without resolving symlinks, matching the compiler.
 pub fn canonical_rule_path(path: &str) -> String {
     ri_cage::policy::canonical_path(path)
 }
 
-/// Reject settings whose compiled filesystem template would exceed the daemon's
-/// per-session rule slots. The editor adds rules on top of the platform and
-/// toolchain template, so validating only the editor's own count is not enough.
 pub fn validate_policy_rule_budget(config: &CageConfig) -> Result<(), String> {
     let document = policy_toml("policy-check", 0, "/policy-check", config);
     let document: ri_cage::policy::schema::SessionPolicyDoc = toml::from_str(&document)
@@ -150,8 +100,6 @@ fn normalized_list(values: &[String], absolute: bool) -> Result<Vec<String>, Str
     Ok(out)
 }
 
-/// Validate and normalize the editor payload before it is stored. Returns a
-/// copy safe to persist; the caller applies it to the live coordinator.
 pub fn normalize_policy_settings(
     settings: &CagePolicySettings,
 ) -> Result<CagePolicySettings, String> {
@@ -207,7 +155,6 @@ pub fn normalize_policy_settings(
         }
         match fs_rules.iter_mut().find(|existing| existing.path == path) {
             Some(existing) => {
-                // Deny is a zero mode, so OR would erase it. Keep the deny.
                 if existing.is_deny() {
                     continue;
                 }
@@ -246,11 +193,8 @@ pub fn normalize_policy_settings(
     })
 }
 
-/// Maximum number of extra per-session filesystem rules in `Custom` access mode.
 pub const MAX_SESSION_EXTRA_FS_RULES: usize = 16;
 
-/// Expand a leading `~/` against the server user's home directory so users can
-/// enter `~/Desktop` or `~/Downloads` in the per-session access editor.
 fn expand_tilde(path: &str) -> String {
     if path == "~" {
         if let Some(home) = dirs_next::home_dir() {
@@ -264,7 +208,6 @@ fn expand_tilde(path: &str) -> String {
     path.to_string()
 }
 
-/// Validate and normalize a per-session `SessionAccessPolicy`.
 pub fn normalize_session_access_policy(
     policy: &SessionAccessPolicy,
 ) -> Result<SessionAccessPolicy, String> {
@@ -322,8 +265,6 @@ pub fn normalize_session_access_policy(
     })
 }
 
-/// Discover concrete installations, never a home or cache ancestor. Shared
-/// installations receive read/execute access through the usual policy rules.
 fn discover_toolchains() -> Vec<String> {
     let mut containers = Vec::new();
     if let Some(home) = dirs_next::home_dir() {
@@ -332,9 +273,6 @@ fn discover_toolchains() -> Vec<String> {
     }
     containers.push(PathBuf::from("/opt/ri/toolchains"));
     let mut roots = discover_toolchains_in(&containers, &[PathBuf::from("/usr/local/go")]);
-    // A Homebrew installation can contain hundreds of formulas. Grant its
-    // read-only package store and bin directory, not one rule per formula or
-    // the prefix containing host configuration and mutable caches.
     for prefix in [Path::new("/opt/homebrew"), Path::new("/usr/local")] {
         for root in homebrew_toolchain_dirs(prefix) {
             if !roots.contains(&root) {
@@ -351,8 +289,6 @@ fn homebrew_toolchain_dirs(prefix: &Path) -> Vec<String> {
         let Ok(path) = prefix.join(name).canonicalize() else {
             return Vec::new();
         };
-        // Resolve symlinks without letting a malformed installation redirect
-        // grants to a broad ancestor such as home or the filesystem root.
         if !path.is_dir() || path.file_name().is_none_or(|file| file != name) {
             return Vec::new();
         }
@@ -368,7 +304,6 @@ fn discover_toolchains_in(containers: &[PathBuf], installations: &[PathBuf]) -> 
             candidates.extend(entries.filter_map(Result::ok).map(|entry| entry.path()));
         }
     }
-    // Prefer stable Rust to versioned or nightly installations in the Bash PATH.
     candidates.sort_by_key(|path| {
         let stable = path
             .file_name()
@@ -387,7 +322,6 @@ fn discover_toolchains_in(containers: &[PathBuf], installations: &[PathBuf]) -> 
         let Ok(path) = path.canonicalize() else {
             continue;
         };
-        // A symlink must not turn discovery into a broad ancestor grant.
         if path.parent().is_none()
             || canonical_containers
                 .iter()
@@ -423,18 +357,11 @@ impl CageConfig {
         self.net_allowlist = allow;
     }
 
-    /// Apply the stored session loopback setting. Toolchain access is discovered
-    /// automatically at startup and cannot be overridden through settings.
     pub fn apply_cage_settings(&mut self, connect_loopback: bool) {
         self.connect_loopback = connect_loopback;
     }
 
-    /// Apply every editable policy default. Called when the settings page saves
-    /// and when the server starts, so the live coordinator matches the row.
     pub fn apply_policy_settings(&mut self, settings: &CagePolicySettings) {
-        // Empty/zero optional values mean "built-in default", matching the
-        // database convention, so clearing a field restores the default rather
-        // than leaving a previously saved value live until the next restart.
         let defaults = CageConfig::default();
         self.connect_loopback = settings.connect_loopback;
         self.apply_net_posture(&settings.net_posture, settings.net_allowlist.clone());
@@ -476,7 +403,6 @@ impl CageConfig {
         self.unrestricted_idle_timeout_mins = settings.unrestricted_idle_timeout_mins;
     }
 
-    /// The effective editable defaults, in the shape the Settings page edits.
     pub fn policy_settings(&self) -> CagePolicySettings {
         CagePolicySettings {
             connect_loopback: self.connect_loopback,
@@ -560,14 +486,6 @@ impl Default for CageConfig {
     }
 }
 
-/// Paths that are always denied, regardless of other rules.
-/// (Nonexistent paths are skipped at compile time with a warning.)
-///
-/// Template rule discipline: a path rule grants its ENTIRE inode subtree
-/// (ancestor walk), so the template must never allow shared ancestor dirs
-/// like /tmp, /home, or / — that would let one session read another
-/// session's workspace. Every mutable rule points at a session-owned
-/// directory.
 const SENSITIVE_DENY: &[&str] = &[
     "/etc/shadow",
     "/etc/gshadow",
@@ -583,11 +501,6 @@ const SENSITIVE_DENY: &[&str] = &[
     "/run/ri-cage",
 ];
 
-/// Session-owned uv tooling dirs (plan §5.4): everything uv writes
-/// lives under the session scratch so the template never grants a shared
-/// mutable ancestor. Exec enforcement rides the fs-rule X bit, so these
-/// rules carry exec=true — and therefore the dirs must exist before the
-/// policy compiles (run_caged creates them).
 pub fn uv_dir_paths(session_id: &str, config: &CageConfig) -> Vec<std::path::PathBuf> {
     let scratch = config.scratch_dir.join(session_id);
     vec![
@@ -600,7 +513,6 @@ pub fn uv_dir_paths(session_id: &str, config: &CageConfig) -> Vec<std::path::Pat
     ]
 }
 
-/// Serialize a string as a quoted TOML value.
 fn toml_quote(s: &str) -> String {
     toml_edit::value(s).to_string()
 }
@@ -612,23 +524,14 @@ fn fs_rule(path: &str, read: bool, write: bool, exec: bool) -> String {
     )
 }
 
-/// The daemon's cgroup layout (mirrors ri-cage/src/daemon/cgroup.rs):
-/// <root>/ri.slice/ri.user.<uid>/ri.session.<session_id>.
 pub fn session_cgroup_dir(uid: u32, session_id: &str) -> String {
     format!("/sys/fs/cgroup/ri.slice/ri.user.{uid}/ri.session.{session_id}")
 }
 
-/// Build the policy document for a session cage.
 pub fn policy_toml(session_id: &str, uid: u32, workspace: &str, config: &CageConfig) -> String {
     policy_toml_with_grants(session_id, uid, workspace, config, &[])
 }
 
-/// Build a session cage policy, adding per-session grants on top of the
-/// shared rules. A session that runs in a managed Git worktree needs its own
-/// Git administration directory plus the repository metadata Git reads and
-/// writes (objects, refs, HEAD); without them an in-cage `git status`/`add`/
-/// `commit` fails closed. Grants are emitted as ordinary allow rules before
-/// the sensitive-path denies, which still win for the paths they list.
 pub fn policy_toml_with_grants(
     session_id: &str,
     uid: u32,
@@ -641,26 +544,16 @@ pub fn policy_toml_with_grants(
     doc.push_str(&format!("session = {}\n", toml_quote(session_id)));
     doc.push_str("default_deny = true\n\n");
 
-    // Project binaries and scripts execute inside the same cage; execution
-    // does not widen their filesystem or process permissions.
     doc.push_str(&fs_rule(workspace, true, true, true));
 
-    // Toolchain and system surface.
     for dir in config.exec_dirs.iter().chain(&config.toolchain_dirs) {
         doc.push_str(&fs_rule(dir, true, false, true));
     }
     doc.push_str(&fs_rule("/etc", true, false, false));
     doc.push_str(&fs_rule("/proc", true, false, false));
-    // systemd-resolved's stub config: /etc/resolv.conf symlinks here on
-    // the gateway; without read access the resolver falls back and DNS
-    // fails for the session.
     doc.push_str(&fs_rule("/run/systemd/resolve", true, false, false));
     doc.push_str(&fs_rule("/dev/null", true, true, false));
     doc.push_str(&fs_rule("/dev/urandom", true, false, false));
-    // The session's own cgroup subtree, read-only: uv and other tools
-    // probe cpu/memory/pids limits there to size their worker pools.
-    // Sibling cgroups stay unreadable (cross-session blindness); the
-    // shared ancestor limit files are granted by exact path only.
     doc.push_str(&fs_rule(
         &session_cgroup_dir(uid, session_id),
         true,
@@ -681,12 +574,6 @@ pub fn policy_toml_with_grants(
             false,
         ));
     }
-    // Benign system probes that runtime tooling performs:
-    // /dev/tty (uv probes it for a terminal, opened for WRITE when it
-    // wants a progress bar; with no ctty the open fails ENXIO and uv
-    // falls back to non-tty mode — the LSM EPERM would be treated as
-    // fatal instead, so both bits are granted), THP state, and the CPU
-    // topology for worker-pool sizing.
     doc.push_str(&fs_rule("/dev/tty", true, true, false));
     doc.push_str(&fs_rule(
         "/sys/kernel/mm/transparent_hugepage",
@@ -695,20 +582,12 @@ pub fn policy_toml_with_grants(
         false,
     ));
     doc.push_str(&fs_rule("/sys/devices/system/cpu", true, false, false));
-    // Per-session scratch (created by run_caged before provisioning; the
-    // compiler skips nonexistent paths, so creation order matters). No
-    // shared-ancestor tmp rules — see CageConfig::scratch_dir.
     let scratch = config.scratch_dir.join(session_id);
     doc.push_str(&fs_rule(&scratch.display().to_string(), true, true, true));
 
-    // Session-owned uv tooling dirs: rw + exec so uvx/uv can build and run
-    // ephemeral environments, managed pythons, and installed tools under
-    // the session scratch. The uv binary dir is read-only shared toolchain
-    // (like /usr): read + exec, never write.
     for dir in uv_dir_paths(session_id, config) {
         doc.push_str(&fs_rule(&dir.display().to_string(), true, true, true));
     }
-    // Cargo runs compiled build scripts and tests from this session-owned root.
     doc.push_str(&fs_rule(
         &scratch.join("cargo-target").display().to_string(),
         true,
@@ -719,7 +598,6 @@ pub fn policy_toml_with_grants(
         doc.push_str(&fs_rule(config.uv_bin_dir.trim(), true, false, true));
     }
 
-    // gh uses the host login without granting the rest of the host config tree.
     doc.push_str(&fs_rule(
         &config.gh_config_dir.to_string_lossy(),
         true,
@@ -727,8 +605,6 @@ pub fn policy_toml_with_grants(
         false,
     ));
 
-    // Per-session grants (managed worktree Git access): never widen the
-    // ancestor directories — each grant names an exact path.
     for rule in grants {
         doc.push_str(&fs_rule(
             &rule.path,
@@ -738,9 +614,6 @@ pub fn policy_toml_with_grants(
         ));
     }
 
-    // Administrator-edited extra rules. Emitted before every deny so a rule
-    // cannot re-open a credential path; a rule with no mode bits is itself an
-    // explicit deny.
     for rule in &config.extra_fs_rules {
         doc.push_str(&fs_rule(
             &rule.path,
@@ -750,7 +623,6 @@ pub fn policy_toml_with_grants(
         ));
     }
 
-    // Configured protected paths are denies, evaluated after the grants.
     for path in &config.protected_paths {
         doc.push_str(&format!(
             "[[fs]]\npath = {}\nmode = {{}}\n",
@@ -758,19 +630,13 @@ pub fn policy_toml_with_grants(
         ));
     }
 
-    // Explicit sensitive-path denies (deny beats default in every merge).
     doc.push('\n');
     for path in SENSITIVE_DENY {
         doc.push_str(&format!("[[fs]]\npath = \"{path}\"\nmode = {{}}\n"));
     }
 
-    // Network posture.
     doc.push('\n');
     doc.push_str("[net]\n");
-    // Emit only parseable resolver entries: the schema deserializes dns
-    // as IpAddr, so a misconfigured host would otherwise produce a policy
-    // document that fails to parse (garbage-in must degrade to the
-    // compiler default, not break provisioning).
     let dns_entries: Vec<&String> = config
         .net_dns
         .iter()
@@ -793,7 +659,6 @@ pub fn policy_toml_with_grants(
         "allowlist" => {
             doc.push_str("mode = \"allowlist\"\n");
             for cidr in &config.net_allowlist {
-                // Split prefix from addr: "10.0.0.0/8" -> addr + prefix_len.
                 let (addr, prefix) = match cidr.split_once('/') {
                     Some((a, p)) => (a, format!("\nprefix_len = {p}")),
                     None => (cidr.as_str(), String::new()),
@@ -805,13 +670,11 @@ pub fn policy_toml_with_grants(
             }
         }
         other => {
-            // Unknown values fail closed (deny) rather than open (all).
             log::warn!("unknown cage net mode={other:?}; defaulting to deny");
             doc.push_str("mode = \"deny_all\"\n");
         }
     }
 
-    // Execution posture.
     doc.push('\n');
     doc.push_str("[exec]\n");
     doc.push_str("mode = \"allow_dirs\"\n");
@@ -829,14 +692,12 @@ pub fn policy_toml_with_grants(
     }
     doc.push_str("]\n");
 
-    // Resource limits.
     doc.push('\n');
     doc.push_str("[limits]\n");
     if let Some(limit) = config.pids_max {
         doc.push_str(&format!("pids_max = {limit}\n"));
     }
 
-    // Flags.
     doc.push('\n');
     doc.push_str("[flags]\n");
     doc.push_str(&format!(
@@ -846,8 +707,6 @@ pub fn policy_toml_with_grants(
     doc
 }
 
-/// Paths protected by Credential Guard in `FullHost` mode (and always denied
-/// in caged macOS sessions).
 const HOST_CREDENTIAL_DENY_REL: &[&str] = &[
     ".ssh",
     ".aws",
@@ -863,8 +722,6 @@ const HOST_CREDENTIAL_DENY_REL: &[&str] = &[
     "Library/Application Support/ri-desktop",
 ];
 
-/// Absolute paths denied when Credential Guard is active in `FullHost` mode:
-/// the built-in credential/keychain/ri-DB set plus administrator `protected_paths`.
 pub fn credential_guard_denied_paths(config: &CageConfig) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(home) = dirs_next::home_dir() {
@@ -880,10 +737,6 @@ pub fn credential_guard_denied_paths(config: &CageConfig) -> Vec<PathBuf> {
     out
 }
 
-/// macOS uses the same document schema with explicit platform capabilities.
-/// The server narrows network posture and session loopback to what Seatbelt can
-/// enforce before calling this builder; other unsupported settings (aggregate
-/// limits, wildcards, stateful policies) still fail policy compilation loudly.
 #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn macos_policy(
@@ -941,10 +794,6 @@ pub(super) fn macos_policy_with_session_rules(
             },
         });
     }
-    // System configuration, read-only: Git reads the system-wide config
-    // (/etc/gitconfig) on every invocation and treats an unreadable one as
-    // fatal, so the cage must be able to traverse /etc regardless of whether
-    // that file exists. Matches the /etc rule the eBPF policy grants.
     policy.fs.push(FsRule {
         path: "/etc".into(),
         mode: FsMode {
@@ -963,12 +812,6 @@ pub(super) fn macos_policy_with_session_rules(
             },
         });
     }
-    // Apple's developer shims in /usr/bin (git, cc, make, python3 …) resolve
-    // the selected developer directory through /var/select/developer_dir
-    // before exec'ing the real tool. Denying that readlink fails EPERM — not
-    // ENOENT — and the shim aborts, so no in-cage toolchain can start at all.
-    // Grant the selector plus the toolchain it normally points at, read and
-    // execute (never write), like the shared exec dirs above.
     for path in ["/var/select", "/Library/Developer/CommandLineTools"] {
         policy.fs.push(FsRule {
             path: path.into(),
@@ -995,9 +838,6 @@ pub(super) fn macos_policy_with_session_rules(
             exec: false,
         },
     });
-    // Administrator-edited and per-session Custom rules come before the
-    // hard-coded credential denies, so a deny in this list cannot be re-opened
-    // by an allow rule.
     policy.fs.extend(config.extra_fs_rules.iter().cloned());
     policy.fs.extend(session_extra_rules.iter().cloned());
     let home = dirs_next::home_dir()
@@ -1026,8 +866,6 @@ pub(super) fn macos_policy_with_session_rules(
             Some((address, prefix)) => (address, Some(prefix.parse::<u8>()?)),
             None => (address.as_str(), None),
         };
-        // The current settings store CIDRs without ports. The native compiler
-        // rejects these until an exact IP/protocol/port policy is supplied.
         policy.net.allowlist.push(NetEntry {
             addr: address.parse()?,
             prefix_len,
@@ -1045,11 +883,6 @@ pub(super) fn macos_policy_with_session_rules(
     Ok(policy)
 }
 
-/// Build the minimal, session-independent filesystem policy for a persistent
-/// macOS `ri-cage-worker`. Omits per-session `scratch`, `gh_config_dir`,
-/// toolchain/exec directories, and network grants so multiple sessions and
-/// parallel subagents on the same workspace share a single hermetic worker and
-/// warm trigram index.
 #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
 pub(super) fn macos_worker_policy(
     workspace: &std::path::Path,
@@ -1095,9 +928,6 @@ pub(super) fn macos_worker_policy(
         },
     });
 
-    // Global extra rules, per-session Custom rules, and managed Git worktree
-    // grants precede hard-coded credential and protected-path denies so denies
-    // always win.
     policy.fs.extend(config.extra_fs_rules.iter().cloned());
     policy.fs.extend(session_extra_rules.iter().cloned());
     policy.fs.extend(worktree_grants.iter().cloned());
@@ -1235,7 +1065,6 @@ mod tests {
         assert!(toml.contains("mode = \"allow_dirs\""));
         assert!(toml.contains("pids_max = 256"));
         assert!(toml.contains("bind_loopback = true"));
-        // The template must parse as a valid policy.
         let parsed: ri_cage::policy::schema::SessionPolicyDoc =
             toml::from_str(&toml).expect("template parses");
         assert_eq!(parsed.session.as_deref(), Some("sess-1"));
@@ -1245,7 +1074,6 @@ mod tests {
         );
     }
 
-    /// Loopback changes must not replace the discovered installation roots.
     #[test]
     fn policy_flags_follow_the_stored_cage_settings() {
         let mut config = linux_config();
@@ -1262,7 +1090,6 @@ mod tests {
         assert!(toml.contains("bind_loopback = true"));
     }
 
-    /// The settings page stores both lists as one CSV string.
     #[test]
     fn stored_path_lists_parse_from_commas_and_newlines() {
         assert_eq!(split_paths(" /a , /b\n/c ,, "), vec!["/a", "/b", "/c"]);
@@ -1346,12 +1173,10 @@ mod tests {
                 "missing uv dir rule for {path:?}"
             );
         }
-        // uv dirs carry exec so uvx can run the envs it builds.
         assert!(toml.contains(&format!(
             "path = \"{}\"\nmode = {{ read = true, write = true, exec = true }}",
             scratch.join("venv").display()
         )));
-        // The uv binary dir is read-only toolchain (never writable).
         let uv = cfg.uv_bin_dir.trim();
         if !uv.is_empty() {
             assert!(toml.contains(&format!(
@@ -1392,12 +1217,9 @@ mod tests {
     fn template_grants_own_cgroup_read_only_and_nothing_wider() {
         let cfg = linux_config();
         let toml = policy_toml("sess-1", 1000, "/tmp/ws-a", &cfg);
-        // Own cgroup subtree: read-only, never writable.
         assert!(toml.contains(
             "path = \"/sys/fs/cgroup/ri.slice/ri.user.1000/ri.session.sess-1\"\nmode = { read = true, write = false, exec = false }"
         ));
-        // Ancestor limit files by exact path (tools like uv walk up when
-        // the session quota is unset).
         for limit in ["cpu.max", "memory.max"] {
             assert!(toml.contains(&format!(
                 "path = \"/sys/fs/cgroup/ri.slice/{limit}\"\nmode = {{ read = true, write = false, exec = false }}"
@@ -1406,7 +1228,6 @@ mod tests {
                 "path = \"/sys/fs/cgroup/ri.slice/ri.user.1000/{limit}\"\nmode = {{ read = true, write = false, exec = false }}"
             )));
         }
-        // Benign read-only system probes.
         for probe in [
             "/dev/tty",
             "/sys/kernel/mm/transparent_hugepage",
@@ -1420,8 +1241,6 @@ mod tests {
                 "template must grant probe path {probe}"
             );
         }
-        // No sibling-session visibility: the user cgroup dir itself is
-        // never granted as a subtree rule.
         assert!(
             !toml
                 .contains("path = \"/sys/fs/cgroup/ri.slice/ri.user.1000\"\nmode = {{ read = true"),
@@ -1451,9 +1270,6 @@ mod tests {
 
     #[test]
     fn template_never_allows_shared_ancestor_dirs() {
-        // A rule on /tmp, /home, /var/tmp, or / would grant its whole
-        // subtree via inode ancestry. The template must only ever point
-        // mutable rules at session-owned directories.
         let cfg = linux_config();
         let toml = policy_toml("sess-x", 0, "/tmp/.tmpABC/working", &cfg);
         for forbidden in [
@@ -1467,12 +1283,10 @@ mod tests {
                 "template must not allow {forbidden}"
             );
         }
-        // The scratch rule is session-scoped.
         assert!(toml.contains(&format!(
             "path = \"{}\"",
             cfg.scratch_dir.join("sess-x").display()
         )));
-        // Every uv dir rule is session-scoped too (never a shared ancestor).
         for dir in uv_dir_paths("sess-x", &cfg) {
             let rendered = dir.display().to_string();
             assert!(
@@ -1501,7 +1315,6 @@ mod tests {
             fs_rules: vec![
                 CageFsRule::new("/srv/data/", true, false, false),
                 CageFsRule::new("/srv/data", true, true, false),
-                // A deny is not erased by a later grant for the same path.
                 CageFsRule::new("/srv/blocked", false, false, false),
                 CageFsRule::new("/srv/blocked", true, true, true),
             ],

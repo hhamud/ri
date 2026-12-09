@@ -1,10 +1,3 @@
-//! Entrypoint for the persistent in-cage worker binary (`ri-cage-worker`).
-//!
-//! Reads length-prefixed `rkyv` [`WorkerRequest`] frames from stdin, validates
-//! them zero-copy with `bytecheck`, dispatches them concurrently across a
-//! bounded thread pool, and writes length-prefixed `rkyv` [`WorkerResponse`]
-//! frames back to stdout. Exits cleanly when stdin hits EOF.
-
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -111,7 +104,6 @@ fn main() -> Result<()> {
         });
     }
 
-    // Drain in-flight work before exiting.
     drop(pool);
     if let Some(mut out) = stdout.try_lock() {
         let _ = out.flush();

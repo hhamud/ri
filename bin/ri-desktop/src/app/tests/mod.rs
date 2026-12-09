@@ -169,7 +169,6 @@ fn preview_caps_success_and_keeps_errors_short() {
         format_file_preview(Ok("a\u{0}b".into())),
         "(binary or too large to preview)"
     );
-    // Mirrors Electron's TextPreview 20k slice.
     let long_ok = "y".repeat(21_000);
     assert_eq!(format_file_preview(Ok(long_ok)).chars().count(), 20_000);
     assert_eq!(
@@ -228,9 +227,6 @@ fn collect_files_skips_symlink_cycles() {
     assert_eq!(out[0].file_name().unwrap(), "file.txt");
 }
 
-/// Assert the reader's *position*, not just a follow flag. An earlier version of
-/// this checked only `is_following_tail`, which would pass even if the list had
-/// jumped the reader to a different item.
 #[test]
 fn an_append_does_not_move_a_reader_who_scrolled_up() {
     let list = ListState::new(5, ListAlignment::Bottom, px(800.));
@@ -243,7 +239,7 @@ fn an_append_does_not_move_a_reader_who_scrolled_up() {
     });
     let before = list.logical_scroll_top();
 
-    list.splice(5..5, 3); // three messages arrive
+    list.splice(5..5, 3);
 
     let after = list.logical_scroll_top();
     assert_eq!(list.item_count(), 8);
@@ -253,12 +249,6 @@ fn an_append_does_not_move_a_reader_who_scrolled_up() {
     );
 }
 
-/// The height hint must actually reach the items, since it is what sizes the scroll
-/// extent before anything has been measured. This test exists because an earlier
-/// revision used `ListState::new(0, ..).with_uniform_item_height(..)`, which applies
-/// the hint to the items that exist *at that moment* - none - so every item later
-/// added by `reset` or `splice` carried no hint and the extent came from only the
-/// handful of measured rows.
 #[test]
 fn the_height_hint_reaches_the_items_and_sizes_the_scroll_extent() {
     let hint = px(120.);
@@ -271,8 +261,6 @@ fn the_height_hint_reaches_the_items_and_sizes_the_scroll_extent() {
         "reset_with_uniform_height must give the 100 items a scroll extent"
     );
 
-    // The trap: applying the hint before the items exist does nothing, and items
-    // added afterwards do not inherit it. This is why the app applies it at reset.
     let inert = ListState::new(0, ListAlignment::Bottom, px(800.)).with_uniform_item_height(hint);
     inert.reset(100);
     assert_eq!(
@@ -286,13 +274,6 @@ fn max_offset_of(list: &ListState) -> gpui::Pixels {
     list.max_offset_for_scrollbar().y
 }
 
-/// "Session switch resets to the tail" was previously asserted only as a
-/// `transcript_sync` decision. This asserts the consequence.
-///
-/// The anchor is deliberately moved off the default first: with `Bottom` alignment
-/// the *fallback* anchor is already the tail, so asserting the tail without first
-/// displacing it would pass even if the Reset wiring did nothing. The meaningful
-/// claim is that the previous session's position does not carry over.
 #[test]
 fn a_session_switch_does_not_inherit_the_previous_sessions_position() {
     let list = ListState::new(120, ListAlignment::Bottom, px(800.));
@@ -302,7 +283,6 @@ fn a_session_switch_does_not_inherit_the_previous_sessions_position() {
     });
     assert_eq!(list.logical_scroll_top().item_ix, 10);
 
-    // The Reset branch, verbatim.
     list.reset_with_uniform_height(120, px(TRANSCRIPT_HEIGHT_HINT));
     list.set_follow_mode(FollowMode::Tail);
     list.scroll_to_end();
@@ -318,8 +298,6 @@ fn a_session_switch_does_not_inherit_the_previous_sessions_position() {
         "a switched-to session follows its tail"
     );
 
-    // Taking over from the reader stops the following, which is what makes the
-    // assertion above more than a constant.
     list.scroll_by(px(-120.));
     assert!(
         !list.is_following_tail(),
@@ -353,12 +331,6 @@ fn chat_scroll_pages_move_and_home_end_pin_the_ends() {
     assert_eq!(list.logical_scroll_top().item_ix, 40);
 }
 
-/// A panel collapse or expand changes the transcript's *width*, not its item
-/// count. `list()` discards every cached height when the width changes
-/// (`list.rs`, the `last_layout_bounds.size.width` check) but keeps
-/// `logical_scroll_top`, so position survives a re-measure. What must not happen
-/// is the sync treating it as a structural change: a `reset` clears
-/// `logical_scroll_top` and would drop the reader back to the tail.
 #[test]
 fn a_panel_toggle_does_not_reset_the_transcript() {
     let list = ListState::new(5, ListAlignment::Bottom, px(800.));
@@ -368,8 +340,6 @@ fn a_panel_toggle_does_not_reset_the_transcript() {
     });
     assert_eq!(list.logical_scroll_top().item_ix, 3);
 
-    // A panel toggle changes the transcript's width, not its message count, so the
-    // sync must take the Unchanged path.
     assert_eq!(transcript_sync(false, 5, 5), TranscriptSync::Unchanged);
     assert_eq!(
         list.logical_scroll_top().item_ix,
@@ -377,12 +347,6 @@ fn a_panel_toggle_does_not_reset_the_transcript() {
         "an unchanged count must leave the reader where they were"
     );
 
-    // The counterfactual, which is what makes the assertion above meaningful rather
-    // than vacuous. `reset` clears the scroll anchor, and because the list is
-    // bottom-aligned the default anchor is the *tail* (`list.rs`, `logical_scroll_top`
-    // falls back to `items.summary().count` for `ListAlignment::Bottom`). So taking the
-    // Reset path on a width change would yank a reader who was at item 3 down to the
-    // newest message, losing their place in the history.
     list.reset(5);
     assert_eq!(
         list.logical_scroll_top().item_ix,
@@ -406,41 +370,31 @@ fn session(id: &str) -> SessionSummaryData {
     }
 }
 
-/// Appending is the common case. It must splice rather than reset, or every
-/// already-measured message loses its height on every token.
 #[test]
 fn appending_splices_instead_of_resetting() {
     assert_eq!(
         transcript_sync(false, 7, 5),
         TranscriptSync::Append { from: 5, count: 2 }
     );
-    // A streaming message appearing after the history is an append too.
     assert_eq!(
         transcript_sync(false, 1, 0),
         TranscriptSync::Append { from: 0, count: 1 }
     );
 }
 
-/// Switching sessions renumbers everything, so the list must be rebuilt and
-/// put back on the tail rather than treated as an append.
 #[test]
 fn switching_session_resets_even_when_the_count_grows() {
     assert_eq!(transcript_sync(true, 7, 5), TranscriptSync::Reset(7));
     assert_eq!(transcript_sync(true, 0, 0), TranscriptSync::Reset(0));
-    // Shrinking within the same session must not renumber it either.
     assert_eq!(transcript_sync(false, 2, 9), TranscriptSync::Shrink(2));
 }
 
-/// No structural change is the steady state while scrolling, and it must not
-/// touch the list at all - otherwise scrolling would reset heights.
 #[test]
 fn unchanged_size_touches_nothing() {
     assert_eq!(transcript_sync(false, 5, 5), TranscriptSync::Unchanged);
     assert_eq!(transcript_sync(false, 0, 0), TranscriptSync::Unchanged);
 }
 
-/// Tail-following is the framework's job now, but the wiring must ask for it:
-/// the list defaults to `FollowMode::Normal`, which never follows.
 #[test]
 fn transcript_asks_for_tail_following() {
     let list = ListState::new(0, ListAlignment::Bottom, px(800.));
@@ -448,13 +402,10 @@ fn transcript_asks_for_tail_following() {
     list.set_follow_mode(FollowMode::Tail);
     list.scroll_to_end();
     assert!(list.is_following_tail());
-    // The reader scrolling away must be able to stop it following.
     list.pause_following_tail();
     assert!(!list.is_following_tail());
 }
 
-/// Appending while following keeps following, and appending after the reader
-/// has paused must not drag them back to the tail.
 #[test]
 fn appends_respect_whether_the_reader_is_following() {
     let list = ListState::new(5, ListAlignment::Bottom, px(800.));
@@ -473,8 +424,6 @@ fn appends_respect_whether_the_reader_is_following() {
     );
 }
 
-/// The first list after launch with no sessions must create one, so the
-/// first prompt does not wait a round trip before appearing.
 #[test]
 fn launch_with_no_sessions_creates_one_eagerly() {
     assert_eq!(
@@ -483,8 +432,6 @@ fn launch_with_no_sessions_creates_one_eagerly() {
     );
 }
 
-/// Deleting every session later must leave the drawer empty, matching
-/// Electron, rather than instantly spawning a replacement.
 #[test]
 fn deleting_all_sessions_does_not_respawn_one() {
     assert_eq!(
@@ -493,7 +440,6 @@ fn deleting_all_sessions_does_not_respawn_one() {
     );
 }
 
-/// When sessions exist the app attaches to the most recent one, as before.
 #[test]
 fn existing_sessions_are_attached_not_created() {
     let sessions = vec![session("s-1"), session("s-2")];
@@ -503,9 +449,6 @@ fn existing_sessions_are_attached_not_created() {
     );
 }
 
-/// R8: archived sessions stay listed but are never auto-attached; the client
-/// opens the first non-archived session. With only archived sessions the
-/// empty-list path applies (create once on the first list, nothing later).
 #[test]
 fn archived_sessions_are_never_auto_attached() {
     let mut archived = session("s-0");
@@ -528,24 +471,18 @@ fn archived_sessions_are_never_auto_attached() {
     );
 }
 
-/// A prompt sent before the bootstrapped session arrives must not trigger a
-/// second `new_session`, or the app would open two empty sessions.
 #[test]
 fn a_pending_session_prevents_a_second_one() {
     assert_eq!(
         session_list_outcome(&[], None, true, false),
         SessionListOutcome::Nothing
     );
-    // And an already-active session is never re-created.
     assert_eq!(
         session_list_outcome(&[], Some("s-1"), false, false),
         SessionListOutcome::Nothing
     );
 }
 
-/// A thinking-level change is answered with the session the connection still
-/// holds. That echo reports state; only a frame that owes a history replay may
-/// open a session, or picking a level would move the reader elsewhere.
 #[test]
 fn a_thinking_level_echo_never_opens_a_session() {
     let known = std::collections::HashSet::from(["s-1".to_string(), "bg".to_string()]);
@@ -567,8 +504,6 @@ fn a_thinking_level_echo_never_opens_a_session() {
         Some("s-1"),
         false
     ));
-    // Background history broadcasts from already-known sessions must never
-    // steal an in-flight new-session request or yank an empty workspace view.
     assert!(
         !authenticated_opens_session("s-1", true, Some(&known), Some("s-1"), true),
         "the active session's history broadcast must not satisfy a new-session request"
@@ -581,7 +516,6 @@ fn a_thinking_level_echo_never_opens_a_session() {
         !authenticated_opens_session("bg", true, None, None, true),
         "a background session already loaded must not yank an empty workspace view"
     );
-    // The brand-new session the app asked for, and the first one after launch, still open.
     assert!(authenticated_opens_session(
         "fresh",
         true,

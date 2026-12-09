@@ -1,7 +1,3 @@
-//! Connection-scoped interactive operations. Unlike `runs.start`, submission
-//! preserves steering, queued follow-ups, attachments, and the attached session.
-//! Results acknowledge acceptance; application output arrives via `app.event`.
-
 use crate::protocol::client::{AttachmentSpec, ClientMessage, PromptMode};
 use crate::protocol::rpc::{Empty, Method, MethodSchema};
 use schemars::JsonSchema;
@@ -10,7 +6,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachAppSessionParams {
-    /// `None` attaches or creates the default session, as in the desktop.
     pub session_id: Option<String>,
 }
 
@@ -26,8 +21,6 @@ impl From<AttachAppSessionParams> for ClientMessage {
 #[serde(deny_unknown_fields)]
 pub struct SubmitAppPromptParams {
     pub content: String,
-    /// Optional explicit session target; falls back to the connection's attached
-    /// session when omitted so legacy clients stay wire-compatible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -50,8 +43,6 @@ impl From<SubmitAppPromptParams> for ClientMessage {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InterruptAppPromptParams {
-    /// Optional explicit session target; falls back to the connection's attached
-    /// session when omitted (`{}`) so legacy clients stay wire-compatible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
 }

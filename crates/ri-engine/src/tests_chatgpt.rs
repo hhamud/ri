@@ -405,8 +405,6 @@ mod tests {
 
     #[test]
     fn unset_prompt_origin_is_the_chatgpt_codex_host() {
-        // No configured origin and no usable one from the environment both
-        // fall back to the public Codex host.
         assert_eq!(
             chatgpt_backend_origin(None),
             "https://chatgpt.com/backend-api/codex"

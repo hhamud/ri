@@ -1,6 +1,3 @@
-//! Kernel trace-event records include an eight-byte common header.
-//! Field offsets are checked against tracefs by the daemon before attachment.
-
 #[repr(C)]
 pub struct ForkEvent {
     pub common: [u8; 8],
@@ -41,8 +38,6 @@ mod tests {
 
     #[test]
     fn kernel_records_distinguish_pid_from_comm_and_common_header() {
-        // Independent tracefs fixture: common_pid=11, parent_pid=22,
-        // child_pid=33. Command bytes deliberately resemble another PID.
         let mut record = [0u8; 48];
         record[4..8].copy_from_slice(&11u32.to_ne_bytes());
         record[24..28].copy_from_slice(&22u32.to_ne_bytes());

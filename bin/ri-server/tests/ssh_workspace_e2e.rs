@@ -1,12 +1,3 @@
-//! End-to-end contract for adding a workspace over SSH.
-//!
-//! The shipped `ri-server` binary is booted against an empty database, and a
-//! fake `ssh` on its PATH stands in for another machine: it runs the remote
-//! script locally, so the server's argument construction, the listing script
-//! and the parsing are all exercised through a real WebSocket. What is *not*
-//! simulated is ssh itself — the command is parsed and invoked exactly as it
-//! would be for a real host.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -35,8 +26,6 @@ fn require_loopback(test: &str) -> bool {
     }
 }
 
-/// A stand-in for `ssh` that behaves like a machine whose home and filesystem
-/// are this one: the last argument is the remote command, run with `sh`.
 fn fake_ssh(dir: &Path) -> PathBuf {
     let path = dir.join("ssh");
     let mut file = std::fs::File::create(&path).unwrap();
@@ -268,7 +257,6 @@ async fn ssh_workspace_is_picked_and_registered_end_to_end() {
     std::fs::create_dir_all(&ssh_dir).unwrap();
     fake_ssh(&ssh_dir);
 
-    // The "remote" project, with one hidden and one plain sibling.
     let remote_root = tmp.path().join("remote");
     let project = remote_root.join("project a");
     std::fs::create_dir_all(&project).unwrap();
@@ -282,7 +270,6 @@ async fn ssh_workspace_is_picked_and_registered_end_to_end() {
         .await
         .expect("connect to ri-server");
 
-    // Step one: the command reaches a machine and its home directory opens.
     let (home, _, _) = connect(&mut client, "ssh me@build-box").await;
     assert_eq!(
         home,
@@ -290,7 +277,6 @@ async fn ssh_workspace_is_picked_and_registered_end_to_end() {
         "the fake host reports this machine's home"
     );
 
-    // Step one is refused for anything that is not an ssh command.
     send(
         &mut client,
         WorkspaceActionPayload::ConnectSsh {
@@ -309,14 +295,12 @@ async fn ssh_workspace_is_picked_and_registered_end_to_end() {
         other => unreachable!("{}", summarise(&other)),
     }
 
-    // Step two: browse the machine, then register the folder that was picked.
     let (listed, parent, entries) = list(
         &mut client,
         "ssh me@build-box",
         &remote_root.to_string_lossy(),
     )
     .await;
-    // macOS resolves /var to /private/var: compare resolved paths, not spellings.
     assert_eq!(
         std::fs::canonicalize(&listed).unwrap(),
         remote_root.canonicalize().unwrap(),
@@ -346,16 +330,12 @@ async fn ssh_workspace_is_picked_and_registered_end_to_end() {
     assert_eq!(workspace.name, "project a");
     assert_eq!(workspace.description, "ssh:me@build-box");
 
-    // Registering the same folder twice is idempotent.
     let again = register(&mut client, "ssh me@build-box", Path::new(&picked)).await;
     assert_eq!(again.id, workspace.id);
 
-    // The same path on another machine is a different workspace.
     let elsewhere = register(&mut client, "ssh me@other-box", Path::new(&picked)).await;
     assert_ne!(elsewhere.id, workspace.id);
 
-    // Sessions in an SSH workspace are refused, with a message that says why:
-    // no tool path reaches the remote machine yet.
     drain(&mut client);
     client
         .send(ClientMessage::NewSessionInWorkspace {

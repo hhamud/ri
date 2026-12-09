@@ -1,5 +1,3 @@
-//! Protocol types for ri — client/server messages, RPC, and workspace wire types.
-
 pub mod client;
 pub mod github;
 pub mod rpc;

@@ -1,15 +1,3 @@
-//! The diff panel's arithmetic and its two new disclosures.
-//!
-//! Contract: the header states the changeset's total, every file row carries
-//! the counts the strip shows for it, a hunk header folds its own rows, and
-//! Whitespace mode hides changed blank rows while saying how many. Folding is a
-//! view of the same rows: the selected file and the panel's scroll position
-//! stay where the reader left them.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{
     Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
@@ -21,11 +9,8 @@ use crate::platform::config::BootstrapConfig;
 use crate::state::{ChatAction, Message, MessageRole, SessionState, ToolStatus};
 use crate::transport::TransportHandle;
 
-/// Two files, the second of which changes a line only in its whitespace.
 const TWO_FILES: &str = "--- a/one.txt\n+++ b/one.txt\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+extra\n--- a/two.txt\n+++ b/two.txt\n@@ -1,2 +1,2 @@\n keep\n-\n+   \n";
 
-/// One file in three hunks of forty rows: taller than the panel, so it scrolls,
-/// and still taller than the panel once one hunk is folded.
 fn long_diff() -> String {
     let mut diff = String::from("--- a/long.txt\n+++ b/long.txt\n");
     for start in [1, 41, 81] {
@@ -53,7 +38,6 @@ fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     (Desktop { app }, cx)
 }
 
-/// A session whose latest tool result carries a diff, with the panel open.
 fn seed(cx: &mut VisualTestContext, desktop: &Desktop, diff: &str) {
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
@@ -121,7 +105,6 @@ fn mounted(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.debug_bounds(id).is_some()
 }
 
-/// The rows the body is drawing, by their drawn index.
 fn drawn_rows(cx: &mut VisualTestContext) -> usize {
     (0..64)
         .take_while(|index| {
@@ -131,8 +114,6 @@ fn drawn_rows(cx: &mut VisualTestContext) -> usize {
         .count()
 }
 
-/// The panel opens with a total in the header, a row per file, and the hunk
-/// disclosures and toggles it now has.
 #[gpui::test]
 fn the_panel_states_the_total_and_a_row_per_file(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -141,18 +122,12 @@ fn the_panel_states_the_total_and_a_row_per_file(cx: &mut TestAppContext) {
     assert!(mounted(cx, "git-diff"));
     assert!(mounted(cx, "diff-file-0"));
     assert!(mounted(cx, "diff-file-1"));
-    // The hunk header is a control now, and both toggles sit in the strip.
     assert!(mounted(cx, "diff-hunk-0"));
     assert!(mounted(cx, "wrap-diff"));
     assert!(mounted(cx, "whitespace-diff"));
-    // Whitespace mode is off at rest, so nothing is hidden and the note that
-    // states the count has nothing to say yet.
     assert!(!mounted(cx, "diff-whitespace-note"));
 
-    // The strip's `N / M` still names the selected file out of the changeset.
     assert!(mounted(cx, "diff-next-file"));
-    // Both toggles fit in a 420px strip: the two additions must not push the
-    // last one past the panel's edge, where it would be clipped and unhittable.
     let panel = cx.debug_bounds("git-diff").expect("the panel");
     for control in ["wrap-diff", "whitespace-diff"] {
         let bounds = cx.debug_bounds(control).expect(control);
@@ -165,15 +140,11 @@ fn the_panel_states_the_total_and_a_row_per_file(cx: &mut TestAppContext) {
     }
 }
 
-/// Folding a hunk keeps the file the reader selected, and unfolds to the same
-/// rows.
 #[gpui::test]
 fn folding_a_hunk_keeps_the_selected_file(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed(cx, &desktop, TWO_FILES);
 
-    // The second file's hunk: a context row, a deleted blank row and an
-    // inserted one, so its fold summary counts three.
     click(cx, "diff-file-1");
     assert_eq!(
         cx.update(|_, cx| desktop.app.read(cx).state.diff_file_index),
@@ -187,8 +158,6 @@ fn folding_a_hunk_keeps_the_selected_file(cx: &mut TestAppContext) {
         !mounted(cx, "diff-line-0"),
         "a folded hunk draws none of its rows"
     );
-    // The header stays above the summary: it is the control that unfolds, and
-    // it still carries the hunk's own counts.
     assert!(mounted(cx, "diff-hunk-0"));
     assert_eq!(
         cx.update(|_, cx| desktop.app.read(cx).state.diff_file_index),
@@ -204,7 +173,6 @@ fn folding_a_hunk_keeps_the_selected_file(cx: &mut TestAppContext) {
             .contains(&("two.txt".to_string(), 0))
     }));
 
-    // The same control unfolds it, and the rows come back.
     click(cx, "diff-hunk-0");
     assert!(!mounted(cx, "diff-hunk-folded-0"));
     assert!(mounted(cx, "diff-line-0"));
@@ -214,8 +182,6 @@ fn folding_a_hunk_keeps_the_selected_file(cx: &mut TestAppContext) {
     );
 }
 
-/// Whitespace mode hides changed blank rows and says how many, and the patch a
-/// copy would carry is the same text before and after.
 #[gpui::test]
 fn whitespace_mode_hides_blank_changes_and_states_the_count(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -240,13 +206,10 @@ fn whitespace_mode_hides_blank_changes_and_states_the_count(cx: &mut TestAppCont
     assert!(!mounted(cx, "diff-whitespace-note"));
 
     click(cx, "whitespace-diff");
-    // The context row is a change nobody made, so it stays; the two blank
-    // changed rows go.
     assert_eq!(drawn_rows(cx), 1);
     assert!(mounted(cx, "diff-whitespace-note"));
     assert!(cx.update(|_, cx| desktop.app.read(cx).state.diff_whitespace));
 
-    // The patch is untouched: the mode is a way of reading it, not a rewrite.
     let after = cx.update(|_, cx| {
         desktop
             .app
@@ -263,14 +226,11 @@ fn whitespace_mode_hides_blank_changes_and_states_the_count(cx: &mut TestAppCont
     });
     assert_eq!(before, after);
 
-    // Toggling back shows every row again.
     click(cx, "whitespace-diff");
     assert_eq!(drawn_rows(cx), 3);
     assert!(!mounted(cx, "diff-whitespace-note"));
 }
 
-/// Folding a hunk below the fold does not move the panel: the rows above it are
-/// the same rows, so the header stays exactly where the reader scrolled it to.
 #[gpui::test]
 fn folding_a_hunk_leaves_the_scroll_position_alone(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -291,8 +251,6 @@ fn folding_a_hunk_leaves_the_scroll_position_alone(cx: &mut TestAppContext) {
         .debug_bounds("diff-hunk-2")
         .expect("the last hunk's header");
 
-    // The last hunk is folded, so every row above it is the same row it was:
-    // the reader's place in the file does not move.
     dispatch(
         cx,
         &desktop,

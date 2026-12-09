@@ -1,10 +1,3 @@
-//! WebSocket handlers for the P2 workspace domain: project workspaces,
-//! kanban todos, context.md, inbox triage/routing, unified search, and
-//! workspace-bound session creation.
-//!
-//! All state lives server-side (ri-engine SQLite + workspace dirs); the
-//! desktop is a thin projection.
-
 use super::session::DispatchCtx;
 use crate::server::helpers::{
     apply_profile_defaults, hydrate_active_model_from_provider, persist_active_model,
@@ -20,7 +13,6 @@ use ri_session::SessionManager;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Build the shared WorkspaceStore for a dispatch context (default base dir).
 fn store(db: &crate::server::db::Database) -> WorkspaceStore {
     WorkspaceStore::with_read_pool(
         db.pool().clone(),
@@ -37,8 +29,6 @@ fn send_error(
     let _ = tx.send(ServerMessage::error(code, msg.into()));
 }
 
-/// Report an SSH workspace failure in the modal that asked for it, carrying
-/// ssh's own sentence rather than a protocol code.
 fn send_ssh_error(
     tx: &tokio::sync::mpsc::UnboundedSender<ServerMessage>,
     message: impl Into<String>,
@@ -49,13 +39,9 @@ fn send_ssh_error(
     });
 }
 
-/// Report something the archive left behind. These are toasts: the session was
-/// archived either way, so they must not land in the transcript as errors.
 fn send_notice(tx: &tokio::sync::mpsc::UnboundedSender<ServerMessage>, msg: impl Into<String>) {
     let _ = tx.send(ServerMessage::notice(msg.into()));
 }
-
-// ── Workspaces ────────────────────────────────────────────────────────────
 
 pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: WorkspaceActionPayload) {
     let store = store(ctx.db);
@@ -309,8 +295,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
             handle_list_server_directories(ctx, &path).await;
         }
         WorkspaceActionPayload::ConnectSsh { command } => {
-            // One round trip answers both steps: the command works, and here is
-            // the home directory to start picking from.
             match crate::workspaces::remote::list(&command, "").await {
                 Ok(listing) => {
                     let _ = ctx.tx.send(ServerMessage::SshConnected {
@@ -503,8 +487,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
             }
         }
         WorkspaceActionPayload::RepointWorkspace { workspace_id, path } => {
-            // A remote workspace's folder belongs to its machine; re-pointing
-            // it at a local path would leave the command pointing elsewhere.
             match store.workspaces().get(&workspace_id).await {
                 Ok(Some(workspace)) if !workspace.ssh_command.is_empty() => {
                     send_error(
@@ -541,11 +523,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
             }
         }
         WorkspaceActionPayload::ArchiveSession { session_id } => {
-            // The reply the user is waiting for is the drawer update, not the
-            // disk: flipping the flag and broadcasting costs ~1 ms, while
-            // deleting a checkout and a build cache takes seconds on a real
-            // session. Take the whole lineage out of the Active list first,
-            // then hand the filesystem work to a task.
             let archive = match begin_archive(ctx, &session_id).await {
                 Ok(archive) => archive,
                 Err((code, message)) => {
@@ -570,9 +547,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
                 });
             }
             broadcast_workspaces(ctx).await;
-            // Refresh every client's global session list so the new archived
-            // flags drive each drawer's Active/Archived view — the parent's and
-            // its children's alike.
             super::session::broadcast_sessions_list(
                 ctx.db.as_ref(),
                 ctx.subscribers,
@@ -620,8 +594,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
             }
             match ctx.db.set_session_archived(&session_id, false).await {
                 Ok(()) => {
-                    // Reply directly so the client can refresh (same as
-                    // archive) — never leave an action without a response.
                     let ws = ctx
                         .db
                         .get_session_workspace(&session_id)
@@ -633,8 +605,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
                         sessions,
                     });
                     broadcast_workspaces(ctx).await;
-                    // Refresh every client's global session list so the
-                    // cleared archived flag returns the session to Active.
                     super::session::broadcast_sessions_list(
                         ctx.db.as_ref(),
                         ctx.subscribers,
@@ -652,7 +622,6 @@ pub(crate) async fn handle_workspace_action(ctx: &DispatchCtx<'_>, action: Works
     }
 }
 
-/// The workspace a session is drawn in ("general" when unbound).
 async fn session_workspace(ctx: &DispatchCtx<'_>, session_id: &str) -> String {
     use crate::server::db::session::SessionRepository;
     ctx.db
@@ -661,46 +630,19 @@ async fn session_workspace(ctx: &DispatchCtx<'_>, session_id: &str) -> String {
         .unwrap_or_else(|| "general".to_string())
 }
 
-/// An archive whose drawer update is already done: the flags are flipped and
-/// broadcast, and only filesystem work is left.
 struct ArchiveStart {
-    /// The reclamation to run once every client has been told.
     reclaim: ArchiveReclaim,
-    /// What the requester should be told right away — a lineage that could not
-    /// be fully taken, a cascade that could not be resolved.
     notices: Vec<String>,
 }
 
-/// The work an archive leaves behind, and the handles it needs to do it after
-/// the reply has gone out.
 struct ArchiveReclaim {
     db: Arc<crate::server::db::Database>,
     cage_coordinator: Arc<crate::cage::CageCoordinator>,
     notices: tokio::sync::mpsc::UnboundedSender<ServerMessage>,
-    /// `(workspace_id, session_id, guard)` per session, parents before children.
-    /// The worktree lock is held for each one: it is what excludes prompts and
-    /// direct tools from a checkout that is about to be deleted.
     sessions: Vec<(String, String, tokio::sync::OwnedMutexGuard<()>)>,
 }
 
 impl ArchiveReclaim {
-    /// Reclaim in the background. Deleting a checkout and a tool cache is
-    /// seconds of disk work on a real session and it changes nothing the user
-    /// is looking at, so it must not sit between the click and the drawer.
-    ///
-    /// One session at a time: they share the disk, so overlapping them buys
-    /// nothing and makes a failure harder to attribute.
-    ///
-    /// Deliberately untied to shutdown, like the undo-blob GC and the worktree
-    /// prefetch: this is best-effort disk maintenance whose durable half (the
-    /// archived flags) is committed before the task exists. A process that dies
-    /// mid-reclaim leaves a checkout or a cache behind, and the next archive of
-    /// that session removes it — [`Worktree::archive`] treats a missing checkout
-    /// as done, so reclamation is idempotent. That is the same window the inline
-    /// reclaim had, minus the reply the user was waiting on; making shutdown wait
-    /// for it would put those seconds on the exit path instead.
-    ///
-    /// [`Worktree::archive`]: crate::workspaces::session_worktrees::Worktree::archive
     fn spawn(self) {
         let ArchiveReclaim {
             db,
@@ -718,12 +660,6 @@ impl ArchiveReclaim {
     }
 }
 
-/// Archive a session and its delegated lineage: refuse a running one, flip the
-/// whole lineage's flags in one statement, and hand back the reclamation.
-///
-/// Everything here is cheap by design — a lock, an engine flag, two queries and
-/// one write. The expensive half (checkouts, cages, caches) is in
-/// [`ArchiveReclaim`], so the reply does not wait for the disk.
 async fn begin_archive(
     ctx: &DispatchCtx<'_>,
     session_id: &str,
@@ -733,20 +669,12 @@ async fn begin_archive(
     if !ctx.db.session_exists(session_id).await {
         return Err((ErrorCode::SessionNotFound, "session not found".to_string()));
     }
-    // Refused while it runs: the engine and its tools own the checkout, and the
-    // reclaim that follows deletes it.
     let guard = claim_engine(ctx, session_id).await?;
 
     let mut notices = Vec::new();
-    // A session's delegated children are only reachable from it, so archiving
-    // the parent takes them with it. Lineage lives in `subagent_runs`, not in
-    // the client, and walks all the way down: a child that was reopened and
-    // delegated in turn is included.
     let descendants = match ctx.db.delegated_descendants(session_id).await {
         Ok(descendants) => descendants,
         Err(error) => {
-            // The parent is archived anyway; say the cascade did not run rather
-            // than pretend the lineage was empty.
             log::warn!("archive cascade for {session_id} failed: {error}");
             notices.push("Session archived; delegated sessions could not be resolved".to_string());
             Vec::new()
@@ -757,16 +685,12 @@ async fn begin_archive(
     let mut stranded = 0usize;
     let mut stranded_reason = String::new();
     for child in descendants {
-        // A row can outlive the session it names; nothing to archive.
         if !ctx.db.session_exists(&child).await {
             continue;
         }
         match claim_engine(ctx, &child).await {
             Ok(guard) => claimed.push((child, guard)),
             Err((_, message)) => {
-                // The parent is archived either way. A child that is mid-run
-                // keeps running and stays listed at the top level of the
-                // drawer, so say so instead of failing the parent's archive.
                 log::warn!("archive left delegated session {child} active: {message}");
                 if stranded == 0 {
                     stranded_reason = message;
@@ -781,8 +705,6 @@ async fn begin_archive(
         ));
     }
 
-    // One statement for the whole lineage: the update the client is waiting for
-    // must not get slower with the number of sessions delegated to this one.
     let archived: Vec<String> = claimed.iter().map(|(id, _guard)| id.clone()).collect();
     ctx.db.archive_sessions(&archived).await.map_err(|error| {
         (
@@ -791,8 +713,6 @@ async fn begin_archive(
         )
     })?;
 
-    // The workspace panels redraw from this list, so it is built now; the
-    // reclamation below needs only the ids.
     let mut sessions = Vec::with_capacity(claimed.len());
     for (id, guard) in claimed {
         sessions.push((session_workspace(ctx, &id).await, id, guard));
@@ -809,10 +729,6 @@ async fn begin_archive(
     })
 }
 
-/// Take the worktree lock for one session and refuse it while its engine runs.
-///
-/// The returned guard is owned, so it can travel into the reclaim task and keep
-/// prompts and direct tools out of the checkout until it has been deleted.
 async fn claim_engine(
     ctx: &DispatchCtx<'_>,
     session_id: &str,
@@ -837,12 +753,6 @@ async fn claim_engine(
     Ok(guard)
 }
 
-/// Reclaim one archived session's checkout, containment and scratch, and return
-/// the notices worth showing the requester.
-///
-/// The session is already archived, so nothing here is an error: a checkout that
-/// cannot be deleted is reported and left in place (retrying the archive tries
-/// again).
 async fn reclaim(
     db: &crate::server::db::Database,
     cage_coordinator: &crate::cage::CageCoordinator,
@@ -871,7 +781,6 @@ async fn reclaim(
             ));
         }
     }
-    // Containment before caches: the cage is what writes into the scratch.
     cage_coordinator.deprovision(session_id).await;
     if let Err(error) = cage_coordinator.cleanup_scratch(session_id).await {
         log::warn!("archived session {session_id} scratch cleanup failed: {error:#}");
@@ -882,7 +791,6 @@ async fn reclaim(
     notices
 }
 
-/// Sessions bound to a workspace (plan §5.1).
 async fn list_workspace_sessions(
     ctx: &DispatchCtx<'_>,
     workspace_id: &str,
@@ -921,7 +829,6 @@ async fn list_workspace_sessions(
         .collect()
 }
 
-/// Reply with the workspace list to the requester, then broadcast it.
 async fn send_workspaces_list(ctx: &DispatchCtx<'_>) {
     let store = store(ctx.db);
     if let Ok(workspaces) = store.summaries().await {
@@ -932,7 +839,6 @@ async fn send_workspaces_list(ctx: &DispatchCtx<'_>) {
     }
 }
 
-/// Broadcast the workspace summary list to all subscribers.
 async fn broadcast_workspaces(ctx: &DispatchCtx<'_>) {
     let store = store(ctx.db);
     if let Ok(workspaces) = store.summaries().await {
@@ -952,9 +858,6 @@ async fn broadcast_workspace_summaries(
     });
 }
 
-/// Reply to `list_server_directories`: subdirectories of `path` (empty =
-/// server home), restricted to the server home tree. Directories only,
-/// dotfiles skipped, sorted by name.
 async fn handle_list_server_directories(ctx: &DispatchCtx<'_>, path: &str) {
     let Some(home) = dirs_next::home_dir() else {
         send_error(ctx.tx, ErrorCode::InternalError, "no home directory");
@@ -1018,8 +921,6 @@ async fn handle_list_server_directories(ctx: &DispatchCtx<'_>, path: &str) {
     });
 }
 
-// ── Todos ─────────────────────────────────────────────────────────────────
-
 pub(crate) async fn handle_todo_action(ctx: &DispatchCtx<'_>, action: TodoActionPayload) {
     let store = store(ctx.db);
     let todos = store.todos();
@@ -1036,7 +937,6 @@ pub(crate) async fn handle_todo_action(ctx: &DispatchCtx<'_>, action: TodoAction
             session_id,
             source_email_id: _,
         } => {
-            // Workspace must exist.
             if store
                 .workspaces()
                 .get(&workspace_id)
@@ -1168,7 +1068,6 @@ pub(crate) async fn handle_todo_action(ctx: &DispatchCtx<'_>, action: TodoAction
                 );
                 return;
             }
-            // Look up workspace before delete for the broadcast.
             let workspace_id: Option<String> =
                 sqlx::query_scalar("SELECT workspace_id FROM todos WHERE id = ?")
                     .bind(&todo_id)
@@ -1295,18 +1194,11 @@ pub(crate) async fn handle_workspace_file_action(
     }
 }
 
-// ── @-mentions (plan §6.4) ────────────────────────────────────────────────
-
 pub(crate) async fn handle_resolve_mentions(ctx: &DispatchCtx<'_>, text: String) {
-    // Todo mentions scope to a workspace when the text names one; the
-    // desktop can also prefix its active workspace via a later protocol
-    // extension. Resolution is best-effort and never fails the request.
     let matches =
         crate::workspaces::mentions::resolve_mentions(&text, None, ctx.db.read_pool()).await;
     let _ = ctx.tx.send(ServerMessage::MentionMatches { matches });
 }
-
-// ── Unified search ────────────────────────────────────────────────────────
 
 pub(crate) async fn handle_unified_search(
     ctx: &DispatchCtx<'_>,
@@ -1315,8 +1207,6 @@ pub(crate) async fn handle_unified_search(
 ) {
     let store = store(ctx.db);
     let search = store.search();
-    // Chat history & artifacts are part of unified search (plan §6.3) unless the
-    // client explicitly scoped to workspace content kinds.
     let chat_scoped_out = scope
         .as_deref()
         .map(|s| !s.is_empty() && !s.iter().any(|k| k == "chat"))
@@ -1351,10 +1241,6 @@ pub(crate) async fn handle_unified_search(
     }
 }
 
-// ── Workspace-bound session creation ──────────────────────────────────────
-
-/// `new_session_in_workspace` — same as NewSession but the session is bound
-/// to a workspace and context.md is preloaded into its system context.
 pub(crate) async fn handle_newsession_in_workspace(
     ctx: &DispatchCtx<'_>,
     current_session: &mut Option<Arc<SessionManager>>,
@@ -1376,8 +1262,6 @@ pub(crate) async fn handle_newsession_in_workspace(
         Ok(session) => session,
         Err(error) => {
             use crate::server::workspace_session::CreateError;
-            // Preserve the desktop's two reply shapes: a domain failure it can
-            // surface in the new-session flow, and a plain error otherwise.
             match &error {
                 CreateError::NotFound => {
                     let _ = ctx

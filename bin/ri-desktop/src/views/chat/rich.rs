@@ -4,9 +4,6 @@ use std::collections::VecDeque;
 use super::*;
 use crate::syntax::{Language, LexerState, TokenKind, resolve_hsla, resolve_styles, scan_line};
 
-/// Flat, theme-independent syntax-highlighted code block.
-/// Zero `Vec<Vec<...>>`: line ranges and coalesced highlight spans live in
-/// contiguous buffers so cache hits do zero lexing or keyword scanning.
 pub(crate) struct CachedCodeBlock {
     lang: gpui::SharedString,
     body: gpui::SharedString,
@@ -32,10 +29,6 @@ pub(crate) enum CachedBlock {
     },
 }
 
-/// Owned, `Send + Sync` parsed Markdown + flat syntax spans.
-/// Built inline on a UI cache miss or off-thread on Tokio's blocking pool,
-/// then moved across the channel and wrapped in `Rc<CachedMarkdown>` on the UI
-/// thread (avoiding per-frame atomic refcount / store-buffer flushes).
 pub(crate) struct CachedMarkdown {
     source: gpui::SharedString,
     blocks: Vec<CachedBlock>,
@@ -61,7 +54,6 @@ pub(crate) struct MarkdownCacheKey {
 
 #[inline]
 pub(crate) fn markdown_cache_key(content: &str) -> MarkdownCacheKey {
-    // 64-bit FNV-1a: fast, zero-alloc, deterministic across threads.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in content.as_bytes() {
         hash ^= b as u64;
@@ -73,8 +65,6 @@ pub(crate) fn markdown_cache_key(content: &str) -> MarkdownCacheKey {
     }
 }
 
-/// Parse Markdown and pre-tokenize all code blocks into flat contiguous buffers.
-/// Safe to execute on Tokio worker threads (`Send + Sync`).
 pub(crate) fn parse_cached_markdown(source: gpui::SharedString) -> CachedMarkdown {
     let raw_blocks = md_blocks(source.as_ref());
     let mut blocks = Vec::with_capacity(raw_blocks.len());
@@ -157,8 +147,6 @@ const MD_CACHE_CAPACITY: usize = 128;
 
 struct MarkdownCache {
     entries: VecDeque<(MarkdownCacheKey, Rc<CachedMarkdown>)>,
-    /// Dedicated 1-slot cache for the active streaming message so token deltas
-    /// never evict finalized history rows, while hover/spinner frames hit cache.
     streaming_slot: Option<(MarkdownCacheKey, Rc<CachedMarkdown>)>,
 }
 
@@ -209,7 +197,6 @@ thread_local! {
     static MD_CACHE: RefCell<MarkdownCache> = const { RefCell::new(MarkdownCache::new()) };
 }
 
-/// Returns `true` if the UI-thread cache already holds `content`.
 pub(crate) fn is_markdown_cached(content: &str) -> bool {
     let key = markdown_cache_key(content);
     MD_CACHE.with(|cell| {
@@ -220,14 +207,12 @@ pub(crate) fn is_markdown_cached(content: &str) -> bool {
     })
 }
 
-/// Insert a `CachedMarkdown` produced off-thread into the UI-thread `Rc` cache.
 pub(crate) fn insert_cached_markdown(key: MarkdownCacheKey, parsed: CachedMarkdown) {
     MD_CACHE.with(|cell| {
         cell.borrow_mut().insert(key, parsed);
     });
 }
 
-/// Look up or build the `Rc<CachedMarkdown>` for `content` on the UI thread.
 pub(in crate::views::chat) fn cached_markdown(
     content: &str,
     streaming: bool,
@@ -372,8 +357,6 @@ fn cached_table_block(
     if cols == 0 || n_rows == 0 {
         return div().id(block_id).into_any_element();
     }
-    // Tables with up to 4 columns fit naturally inside the reading column when
-    // cells wrap proportionally; wider tables keep horizontal scrolling.
     if cols <= 4 {
         let mut weights = vec![10.0_f32; cols];
         for (idx, cell) in cells.iter().enumerate() {
@@ -478,8 +461,6 @@ fn cached_table_block(
         .into_any_element()
 }
 
-/// A block shorter than this keeps its numbers to itself: a gutter costs a
-/// column of the reading width, and five lines do not repay it.
 const CODE_GUTTER_MIN_LINES: usize = 6;
 
 #[allow(clippy::too_many_arguments)]
@@ -614,8 +595,6 @@ fn cached_code_block(
     )
 }
 
-/// The number column. It is drawn beside the selectable text, never inside it,
-/// so a drag or a copy across lines never picks up a line number.
 fn code_gutter(theme: Theme, number: usize, gutter: bool) -> AnyElement {
     if !gutter {
         return gpui::Empty.into_any_element();
@@ -631,7 +610,6 @@ fn code_gutter(theme: Theme, number: usize, gutter: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Language and line count on the left, Copy on the right.
 fn code_header(
     theme: Theme,
     block_id: &str,
@@ -769,8 +747,6 @@ fn fill_line_gaps<C: Copy + PartialEq>(
     out
 }
 
-/// Span-native line highlighter for `SelectableText` (used by unit tests and
-/// perf benchmarks). Covers every byte of `src` without gaps.
 #[cfg(test)]
 pub(in crate::views::chat) fn highlight_line_spans(
     src: &str,

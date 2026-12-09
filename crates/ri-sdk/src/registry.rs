@@ -1,12 +1,8 @@
-//! Tool registry for managing extensions
-
 use crate::error::{new_error, RiError, RiResult};
 use crate::extension::{BoxedExtension, Extension, ToolContext, ToolManifest, ToolResult};
 use std::collections::HashMap;
 
-/// Central registry for all extensions
 pub struct ToolRegistry {
-    /// name -> extension mapping
     extensions: HashMap<String, BoxedExtension>,
 }
 
@@ -17,14 +13,12 @@ impl Default for ToolRegistry {
 }
 
 impl ToolRegistry {
-    /// Create a new empty registry
     pub fn new() -> Self {
         Self {
             extensions: HashMap::new(),
         }
     }
 
-    /// Register an extension
     pub fn register(&mut self, extension: BoxedExtension) -> RiResult<()> {
         let name = extension.name().to_string();
 
@@ -39,28 +33,23 @@ impl ToolRegistry {
         Ok(())
     }
 
-    /// Get an extension by name
     pub fn get(&self, name: &str) -> Option<&dyn Extension> {
         self.extensions.get(name).map(|e| e.as_ref())
     }
 
-    /// Check if extension exists
     pub fn has(&self, name: &str) -> bool {
         self.extensions.contains_key(name)
     }
 
-    /// Get all registered extension names.
     pub fn names(&self) -> Vec<&str> {
         self.extensions.keys().map(|k| k.as_str()).collect()
     }
 
-    /// Built-in plus dynamic tool names.
     pub fn all_names(&self) -> Vec<String> {
         let names: Vec<String> = self.extensions.keys().cloned().collect();
         names
     }
 
-    /// Get all manifests for OpenAI function calling
     pub fn manifests(&self) -> Vec<ToolManifest> {
         let out: Vec<ToolManifest> = self
             .extensions
@@ -71,12 +60,10 @@ impl ToolRegistry {
         out
     }
 
-    /// Get number of registered extensions
     pub fn count(&self) -> usize {
         self.extensions.len()
     }
 
-    /// Execute a tool by name
     pub async fn execute(
         &self,
         name: &str,
@@ -91,7 +78,6 @@ impl ToolRegistry {
         ext.execute(args.into(), ctx).await
     }
 
-    /// Create registry from a list of extensions
     pub fn with_extensions(extensions: Vec<BoxedExtension>) -> Result<Self, RiError> {
         let mut registry = Self::new();
         for ext in extensions {

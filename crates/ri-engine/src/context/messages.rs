@@ -1,5 +1,3 @@
-//! Message assembly, attachment staging and tool-call bookkeeping.
-
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as Base64Engine};
 use ri_sdk::content::{ContentBlock, ContentField};
@@ -10,10 +8,6 @@ use std::path::Path;
 use crate::execution::PendingToolCall;
 use crate::{Attachment, EngineEvent};
 
-/// Make prompt attachments available inside the session workspace. Tools
-/// address an upload by its leaf name, and the cage only permits that
-/// directory. Copy the resolved regular file under its leaf name so the
-/// attachment cannot introduce a path outside the workspace.
 pub fn copy_attachments_into_workspace(
     attachments: &[Attachment],
     working_dir: &Path,
@@ -30,12 +24,6 @@ pub fn copy_attachments_into_workspace(
             );
         }
         let destination = working_dir.join(name);
-        // An attachment may already be in the session workspace. Copying a
-        // file onto itself truncates it, destroying the image before vision
-        // encoding reads it. Compare canonical paths on both sides: the
-        // workspace may be reached through a symlinked directory (on macOS a
-        // tempdir is `/var/...` while its canonical form is
-        // `/private/var/...`), which the earlier one-sided check missed.
         if destination.exists()
             && fs::canonicalize(&attachment.path)? == fs::canonicalize(&destination)?
         {
@@ -48,7 +36,6 @@ pub fn copy_attachments_into_workspace(
     Ok(())
 }
 
-/// Never silently downgrade an image-bearing prompt to text-only.
 pub fn validate_image_support(
     has_images: bool,
     supports_vision: bool,
@@ -193,8 +180,6 @@ pub fn stream_payload(
     }
 }
 
-/// Only successful explicit plan updates opt a turn into automatic continuation.
-/// Never infer unfinished work from arbitrary prose or unrelated tool output.
 #[derive(Default)]
 pub struct ExecutionContinuation {
     pub working: bool,
@@ -215,15 +200,6 @@ impl ExecutionContinuation {
     }
 }
 
-/// Append one tool-result message per call to the transcript the model sees.
-///
-/// Each result is bounded to `ceiling_tokens` ([`ContextConfig::message_ceiling`])
-/// on the way in. A tool result larger than a share of the window is not
-/// context, it is a payload: it cannot be compacted later (summarising it means
-/// sending it), so a single runaway command could dead-end the whole turn. What
-/// is bounded is only what the *model* reads — the full output still reaches the
-/// UI and the session record through `EngineEvent::ToolResult`, and the marker
-/// tells the model to re-read the file or re-run the command for the rest.
 pub fn push_tool_result_messages(
     messages: &mut Vec<crate::api_types::ChatMessage>,
     calls: &[PendingToolCall],

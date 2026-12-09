@@ -1,11 +1,3 @@
-//! Live session infrastructure for delegated children.
-//!
-//! A child used to be a private `Engine` driven by a hand-rolled persistence
-//! loop inside the subagents tool. It is a session: it has a row, a transcript,
-//! a model and a working directory. Running it through a real `SessionEngine`
-//! means one code path for persistence, usage, compaction and streaming, and
-//! makes the child visible to anything watching the session list.
-
 use ri_session::SessionManager;
 use std::sync::Arc;
 
@@ -16,7 +8,6 @@ use super::{
     session_hub::SessionHub,
 };
 
-/// Shared state a delegated child's engine runs on, plus where it is registered.
 #[derive(Clone)]
 pub(crate) struct SessionHost {
     services: EngineServices,
@@ -28,15 +19,11 @@ impl SessionHost {
         Self { services, sessions }
     }
 
-    /// The tool surface children run with. Tests use it to prove delegation
-    /// and browser control are not inherited.
     #[cfg(test)]
     pub(crate) fn tool_registry(&self) -> &ri_sdk::registry::ToolRegistry {
         &self.services.tool_registry
     }
 
-    /// Start the child's engine with the node's own model, replacing only the
-    /// model in the shared services so per-node provider selection survives.
     pub(crate) async fn open_engine(
         &self,
         session: Arc<SessionManager>,
@@ -62,8 +49,6 @@ impl SessionHost {
         handle
     }
 
-    /// Take the child back out: its turn is over, so nothing should keep a
-    /// stale engine or a cached session alive for a conversation nobody holds.
     pub(crate) async fn close_engine(&self, session_id: &str, handle: &SessionEngineHandle) {
         handle.cancel_token.cancel();
         self.services
@@ -72,11 +57,6 @@ impl SessionHost {
             .await
             .remove(session_id);
         self.sessions.write().await.remove(session_id);
-        // A child is a row in every client's drawer, and the list is the only
-        // place its run state comes from. Announce the idle state now that the
-        // handle is out of the map the list is built from: a child that
-        // finished without a word leaves the drawer reading "Running" until
-        // something unrelated refreshes the list.
         crate::server::dispatch::session::broadcast_sessions_list(
             self.services.db.as_ref(),
             &self.services.subscriber_map,
@@ -102,8 +82,6 @@ mod tests {
     use tokio::sync::{mpsc, RwLock};
     use tokio_util::sync::CancellationToken;
 
-    /// Build the shared services a host runs on, with a subscriber already
-    /// listening where a connected desktop client would be.
     async fn host(
         db: Arc<Database>,
     ) -> (
@@ -120,8 +98,6 @@ mod tests {
         let session_engines = Arc::new(RwLock::new(HashMap::new()));
         let services = EngineServices {
             tool_registry: Arc::new(ToolRegistry::new()),
-            // `no_proxy` keeps macOS' system-configuration store out of the
-            // test process, the same wiring the subagent fixtures use.
             http_client: reqwest::Client::builder().no_proxy().build().unwrap(),
             model_config: ModelConfig::default(),
             usage: crate::usage_tracking::UsageStore::open(db.pool().clone(), None).await,
@@ -137,9 +113,6 @@ mod tests {
         )
     }
 
-    /// A child that finishes must be announced as idle. Its engine leaving the
-    /// map is invisible to clients otherwise, and a delegated row is how the
-    /// drawer learns a subagent is still working.
     #[tokio::test]
     async fn closing_a_child_engine_announces_it_idle() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -166,7 +139,6 @@ mod tests {
             .await
             .insert("child".to_string(), handle.clone());
 
-        // While the child's turn is open, the list says so.
         let ServerMessage::SessionsList { sessions } = build_sessions_list(&db, &engines).await
         else {
             panic!("the list message is what this builds");

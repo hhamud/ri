@@ -1,5 +1,3 @@
-//! Runtime values shared between the engine crates.
-
 #[derive(Debug, Clone)]
 pub struct PendingToolCall {
     pub call_id: String,
