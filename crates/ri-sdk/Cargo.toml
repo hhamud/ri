@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 description = "Core SDK for ri — shared domain types, wire protocol, provider API client, config, tool runtime, and WebSocket RPC client"
 
+[lints]
+workspace = true
+
 [features]
 default = []
 sqlx = ["dep:sqlx"]

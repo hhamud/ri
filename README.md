@@ -87,7 +87,8 @@ The server binds `127.0.0.1:7360` with auth disabled; set `auth_token` before ne
 ## Development
 
 `just check` lints the core crates and type-checks the desktop, `just test-all` runs unit tests
-across the workspace, and `just desktop-check` runs the desktop tests and checks all its targets.
+across the workspace, `just desktop-check` runs the desktop tests and checks all its targets, and
+`just doc-check` fails on a broken or private intra-doc link.
 
 ## License
 

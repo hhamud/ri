@@ -27,8 +27,12 @@ the test pass.
   never a message parsed back into meaning. Strings are for the human reading them.
 - Use the concrete type the surrounding code already has instead of an untyped map. This
   repository bans `serde_json::Value` and `serde_json::Map` by name in `clippy.toml`.
-- `#[allow(...)]` goes on the item that needs it, with the reason on that line or the one
-  above. A silenced lint is a claim that the code is right, so make the claim local.
+- `#[expect(..., reason = "...")]` on the item that needs it, not `#[allow(...)]`. An
+  expectation that stops being true is a warning; an allowance that stops being true is
+  silent. A silenced lint is a claim that the code is right, so make the claim local.
+- On the public surface: `#[must_use]` where dropping the value is a bug, `#[non_exhaustive]`
+  on an enum the wire will grow, and `# Errors` / `# Panics` on a fallible or panicking
+  public function. The signature is not the contract; the doc comment is.
 
 ### Keep the diff small and the state honest
 
@@ -50,6 +54,9 @@ the test pass.
   itself on the machine you are on, that decision has no test: pin the pure function.
 - Assert the value the user sees: the count, the geometry, the token, the variant. Pair a
   passing case with its counterfactual, or the assertion is vacuous.
+- A test that restates the code it covers passes by construction: a constant compared with
+  its own definition, a message grepped for the words that produced it. Assert what a
+  regression would break, and if nothing would, delete the test.
 - Never commit an empty test file, a knowingly red suite, or an `#[ignore]` without the
   reason and the command that runs it.
 - Compile and test every `cfg` target you touched. A call site behind `#[cfg(unix)]` is

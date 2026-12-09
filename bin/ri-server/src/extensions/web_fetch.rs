@@ -23,7 +23,7 @@
 //!   url, so following `next_offset` costs no network.
 //!
 //! Because the fetch happens in the server process rather than the cage, the
-//! URL guard matters: see [`check_url`] and [`forbidden_ip`].
+//! URL guard matters: see `check_url` and `forbidden_ip`.
 use crate::extensions::browser::BrowserExtension;
 use crate::server::db::Database;
 use anyhow::Result;

@@ -45,7 +45,7 @@ enum Cmd {
     Status,
     /// Provision a session cgroup + policy.
     Provision {
-        /// ri session id (cgroup: ri.session.<id>).
+        /// ri session id (the `ri.session.<id>` cgroup).
         #[arg(long)]
         session: String,
         #[arg(long, default_value_t = 1000)]

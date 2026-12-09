@@ -30,7 +30,7 @@ pub struct AttachmentSpec {
 /// Image payload carried by `PanelSnapshot` (browser screenshots).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PanelImage {
-    /// File name (e.g. "web-screenshot-<uuid>.png").
+    /// File name (e.g. `web-screenshot-<uuid>.png`).
     pub name: String,
     /// MIME type (e.g. "image/png").
     pub mime: String,

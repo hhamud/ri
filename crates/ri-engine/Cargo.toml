@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 description = "ri agent engine — LLM streaming, tool execution, context management, and compaction"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }

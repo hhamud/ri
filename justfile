@@ -90,6 +90,11 @@ fmt:
 fmt-check:
     cargo fmt --all --check
 
+# Check rustdoc: broken intra-doc links, private links and invalid doc HTML
+doc-check:
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p ri-sdk -p ri-session -p ri-engine -p ri-cage-abi -p ri-cage-worker
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p ri-server {{server_features}}
+
 # ── OS Sandbox (ri-cage) ──────────────────────────────────────────────────
 
 # Build ri-cage with native OS sandbox support (Linux requires nightly + bpf-linker)

@@ -442,7 +442,7 @@ pub struct ServerConfig {
 pub struct ClientConfig {
     /// Server address to connect to
     pub server_addr: String,
-    /// Theme name to use (file in ~/.ri/themes/<name>.toml)
+    /// Theme name to use (file in `~/.ri/themes/<name>.toml`)
     pub theme: Option<String>,
 }
 

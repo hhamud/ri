@@ -1,8 +1,8 @@
 //! SQLite-backed session tree storage.
 //!
-//! The persisted entry shapes and their row mapping live in
-//! [`ri_session_store`] and are re-exported here, so `ri_session::SessionEntry`
-//! style paths keep working.
+//! The persisted entry shapes and their row mapping live in the private
+//! `store` module and are re-exported here, so `ri_session::SessionEntry` style
+//! paths keep working.
 
 use anyhow::Result;
 use std::collections::HashMap;

@@ -7,6 +7,9 @@ license.workspace = true
 description = "ri native desktop application (GPUI)"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 name = "ri_desktop"
 path = "src/lib.rs"

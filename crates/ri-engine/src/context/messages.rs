@@ -217,7 +217,8 @@ impl ExecutionContinuation {
 
 /// Append one tool-result message per call to the transcript the model sees.
 ///
-/// Each result is bounded to `ceiling_tokens` ([`ContextConfig::message_ceiling`])
+/// Each result is bounded to `ceiling_tokens`
+/// ([`ri_sdk::context::ContextConfig::message_ceiling`])
 /// on the way in. A tool result larger than a share of the window is not
 /// context, it is a payload: it cannot be compacted later (summarising it means
 /// sending it), so a single runaway command could dead-end the whole turn. What

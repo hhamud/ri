@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 description = "ri server: WebSocket/RPC host library and standalone binary"
 
+[lints]
+workspace = true
+
 [lib]
 name = "ri_server"
 path = "src/lib.rs"
