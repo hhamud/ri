@@ -90,6 +90,32 @@ fmt:
 fmt-check:
     cargo fmt --all --check
 
+# Count comments and doc comments by kind, worst files first
+coments:
+    cargo run --quiet -p ri-coments -- report
+
+# List every file that carries a comment or doc comment
+coments-all:
+    cargo run --quiet -p ri-coments -- report --all
+
+# Exit non-zero if any comment or doc comment exists anywhere (strict mode)
+coments-none:
+    cargo run --quiet -p ri-coments -- report --fail
+
+# Fail if the current branch adds comments or doc comments to changed Rust files.
+# Files carrying a `// coments:allow` line are skipped (security rationale).
+coments-gate base="origin/main":
+    cargo run --quiet -p ri-coments -- gate --base {{base}} --verbose
+
+# Write comment-free copies of every Rust file to an artifact directory.
+# The source tree is not touched; see coments-strip-in-place for the other thing.
+coments-strip out="target/coments":
+    cargo run --quiet -p ri-coments -- strip --out {{out}}
+
+# Destructive: blank every comment in the working tree. Throwaway branches only.
+coments-strip-in-place:
+    cargo run --quiet -p ri-coments -- strip --in-place
+
 # ── OS Sandbox (ri-cage) ──────────────────────────────────────────────────
 
 # Build ri-cage with native OS sandbox support (Linux requires nightly + bpf-linker)

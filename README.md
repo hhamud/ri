@@ -92,6 +92,31 @@ just test-all       # Full workspace test suite
 just desktop-check  # Desktop unit tests + check
 ```
 
+### Comments (`ri-coments`)
+
+`tools/ri-coments` counts, gates and strips comments and doc comments. It works
+on tokens (`rustc_lexer`, the lexer rust-analyzer uses), so `//` inside a URL
+literal, `*/` inside a raw string and `'a` lifetimes are never mistaken for
+comments.
+
+```bash
+just coments                 # counts by kind, worst files first
+just coments-all             # every file that has a comment
+just coments-none            # exit 1 if any comment exists anywhere (strict)
+just coments-gate            # fail if the branch adds comments (what CI runs)
+just coments-strip           # comment-free copies under target/coments (source untouched)
+```
+
+Doc comments are rustdoc input and doctests, so nothing here rewrites the tree
+by default: a file that gains a comment fails `coments-gate` unless it carries a
+`// coments:allow` line (used for sandbox and security rationale that cannot be
+expressed in code). `just coments-strip` writes an artifact and verifies every
+file's non-comment token stream is byte-identical before writing;
+`just coments-strip-in-place` is the destructive version, for throwaway
+branches. `#[doc = "…"]` attributes are attributes, not comments, and are
+reported but never removed — `ri-coments` reports `doc-attr` separately rather
+than pretending to rewrite the AST.
+
 ## License
 
 Dual-licensed under either of
