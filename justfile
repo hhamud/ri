@@ -103,7 +103,6 @@ coments-none:
     cargo run --quiet -p ri-coments -- report --fail
 
 # Fail if the current branch adds comments or doc comments to changed Rust files.
-# Files carrying a `// coments:allow` line are skipped (security rationale).
 coments-gate base="origin/main":
     cargo run --quiet -p ri-coments -- gate --base {{base}} --verbose
 

@@ -94,10 +94,10 @@ just desktop-check  # Desktop unit tests + check
 
 ### Comments (`ri-coments`)
 
-`tools/ri-coments` counts, gates and strips comments and doc comments. It works
-on tokens (`rustc_lexer`, the lexer rust-analyzer uses), so `//` inside a URL
-literal, `*/` inside a raw string and `'a` lifetimes are never mistaken for
-comments.
+There are no comments and no doc comments in this tree: the code is the
+explanation. `tools/ri-coments` keeps it that way. It works on tokens
+(`rustc_lexer`, the lexer rust-analyzer uses), so `//` inside a URL literal,
+`*/` inside a raw string and `'a` lifetimes are never mistaken for comments.
 
 ```bash
 just coments                 # counts by kind, worst files first
@@ -122,12 +122,10 @@ FAIL   crates/ri-session/src/lib.rs  40 -> 43 (+3, doc +2, comment +1)
 1 file(s) added comments or doc comments. …
 ```
 
-Escape hatches: a `// coments:allow` line in the file, `RI_SKIP_COMENTS=1`, or
-`git commit --no-verify`. The marker takes an optional reason, which the gate
-echoes back — `// coments:allow: drops every capability before exec` — so an
-exemption explains itself where it is granted; `ri-coments`' own sources carry
-one, because the tool is the one thing in the tree that has to be about
-comments.
+Escape hatches: none. There is no marker that exempts a file and no environment
+variable that silences the hook, because a comment that needs an exemption is a
+comment that should have been code. `git commit --no-verify` still skips the
+hook for one commit; that is git's switch, not ours, and CI will see the result.
 
 The hook deliberately **fails open** — a missing
 `cargo`, an unbuilt workspace or an offline checkout prints a warning and lets

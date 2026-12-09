@@ -109,48 +109,9 @@ fn staged_line_comment_on_existing_file_blocks_the_commit() {
 }
 
 #[test]
-fn allow_marker_lets_a_file_through() {
-    let repo = Repo::new("allow");
-    repo.write(
-        "src/lib.rs",
-        "// coments:allow\n// rationale: drops all capabilities\npub fn base() {}\n",
-    );
-    repo.stage("src/lib.rs");
-
-    let (code, out) = repo.gate(&[]);
-    assert_eq!(code, 0, "expected pass, got:\n{out}");
-    assert!(
-        out.contains("allow"),
-        "expected the skip to be reported:\n{out}"
-    );
-}
-
-#[test]
-fn allow_marker_reason_is_reported() {
-    let repo = Repo::new("allow-reason");
-    repo.write(
-        "src/lib.rs",
-        "// coments:allow: drops every capability before exec\n// drops all capabilities\npub fn base() {}\n",
-    );
-    repo.stage("src/lib.rs");
-
-    let (code, out) = repo.gate(&[]);
-    assert_eq!(code, 0, "expected pass, got:\n{out}");
-    assert!(
-        out.contains("drops every capability before exec"),
-        "expected the reason to be echoed back:\n{out}"
-    );
-}
-
-#[test]
-fn mentioning_the_marker_mid_comment_does_not_exempt() {
-    let repo = Repo::new("allow-mention");
-    // The marker has to start the comment; prose that merely names it is an
-    // ordinary comment and must still be counted.
-    repo.write(
-        "src/lib.rs",
-        "// this file would need a coments:allow marker to keep notes\n// a note\npub fn base() {}\n",
-    );
+fn the_old_allow_marker_is_only_a_comment_now() {
+    let repo = Repo::new("allow-gone");
+    repo.write("src/lib.rs", "// coments:allow\npub fn base() {}\n");
     repo.stage("src/lib.rs");
 
     let (code, out) = repo.gate(&[]);

@@ -2,11 +2,9 @@
 # Block commits that add comments or doc comments.
 #
 # Installed by `just hooks-install`, which points core.hooksPath at .githooks so
-# every clone gets it. Escape hatches, in order of preference:
-#
-#   // coments:allow      in the file, for prose that cannot be expressed in code
-#   RI_SKIP_COMENTS=1     for one commit
-#   git commit --no-verify  for one commit, no explanation needed
+# every clone gets it. There is no exemption: comments are not allowed, and the
+# code is expected to explain itself. `git commit --no-verify` skips the hook for
+# one commit.
 #
 # The check reads the git index, not the worktree, so unstaged scratch work does
 # not trip it: what gets checked is exactly what the commit would contain.
@@ -19,10 +17,6 @@
 # cases print a warning and let the commit through, and CI still runs the gate.
 
 set -u
-
-if [ "${RI_SKIP_COMENTS:-}" = "1" ]; then
-    exit 0
-fi
 
 # Merge commits replay content that was already reviewed once. Rebase and amend
 # go through the normal path, because they build new content.
