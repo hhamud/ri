@@ -12,7 +12,7 @@ use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
 
 use super::model::{
     AppPage, ArtifactChip, ArtifactState, AuditEventData, CompletionPing, ConnectionStatus,
-    ContentBlock, FilePreview, FileSort, NetPosture, PdfPanel, ProviderRefreshState,
+    ContentBlock, DiffOrigin, FilePreview, FileSort, NetPosture, PdfPanel, ProviderRefreshState,
 };
 
 #[derive(Debug, Clone)]
@@ -250,6 +250,22 @@ pub enum ChatAction {
     ToggleDiffHunk {
         path: String,
         hunk: usize,
+    },
+    /// Pick which patch the Changes panel shows.
+    SetDiffOrigin {
+        origin: DiffOrigin,
+    },
+    /// A working-tree diff request is in flight.
+    WorkspaceDiffRequested {
+        workspace_id: String,
+    },
+    /// The server answered with the working-tree diff.
+    WorkspaceDiffLoaded {
+        diff: ri_sdk::protocol::workspace::WorkspaceDiffData,
+    },
+    /// The request could not be made at all.
+    WorkspaceDiffFailed {
+        message: String,
     },
     WorkspaceFilesLoaded {
         files: Vec<ri_sdk::protocol::WorkspaceFileData>,

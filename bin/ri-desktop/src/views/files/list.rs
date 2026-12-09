@@ -26,26 +26,128 @@ struct FileMenuHandlers {
     on_request_delete: StrHandler,
 }
 
-pub(super) fn sorted_files(
-    mut files: Vec<WorkspaceFileData>,
+/// Sort `files` by `sort`, returning the order as indices into `files`.
+///
+/// It borrows the slice instead of taking it by value — the caller used to clone
+/// the whole list on every frame — and lowercases each name once, up front,
+/// instead of inside the comparator.
+pub(super) fn sorted_files(files: &[WorkspaceFileData], sort: FileSort) -> Vec<usize> {
+    let mut keyed: Vec<(usize, String)> = files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (index, file.name.to_lowercase()))
+        .collect();
+    sort_keyed(files, &mut keyed, sort);
+    keyed.into_iter().map(|(index, _)| index).collect()
+}
+
+fn sort_keyed(files: &[WorkspaceFileData], keyed: &mut [(usize, String)], sort: FileSort) {
+    match sort {
+        FileSort::Name => keyed.sort_by(|a, b| {
+            a.1.cmp(&b.1)
+                .then_with(|| files[a.0].path.cmp(&files[b.0].path))
+        }),
+        FileSort::Newest => keyed.sort_by(|a, b| {
+            files[b.0]
+                .updated_at
+                .cmp(&files[a.0].updated_at)
+                .then_with(|| a.1.cmp(&b.1))
+        }),
+        FileSort::Size => keyed.sort_by(|a, b| {
+            files[b.0]
+                .size
+                .cmp(&files[a.0].size)
+                .then_with(|| a.1.cmp(&b.1))
+        }),
+    }
+}
+
+/// The search-filtered, sorted order of a workspace's files.
+pub(super) fn file_order(files: &[WorkspaceFileData], query: &str, sort: FileSort) -> Vec<usize> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return sorted_files(files, sort);
+    }
+    let mut keyed: Vec<(usize, String)> = Vec::with_capacity(files.len());
+    for (index, file) in files.iter().enumerate() {
+        if !query.is_empty()
+            && !file.name.to_lowercase().contains(&query)
+            && !file.path.to_lowercase().contains(&query)
+        {
+            continue;
+        }
+        keyed.push((index, file.name.to_lowercase()));
+    }
+    sort_keyed(files, &mut keyed, sort);
+    keyed.into_iter().map(|(index, _)| index).collect()
+}
+
+/// Memoises the file list's order so a frame only walks it.
+///
+/// The order is a function of the file list, the sort mode and the search query.
+/// Recomputing it each frame meant cloning every file, lowercasing every name in
+/// the comparator and sorting a list nobody had changed. The key is the list's
+/// length and address plus a digest of a few sampled rows and the query, so a
+/// reloaded list invalidates it without hashing every path on every frame.
+#[derive(Debug, Default)]
+pub struct FileListMemo {
+    key: Option<FileListKey>,
+    order: Rc<Vec<usize>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileListKey {
+    len: usize,
+    rows: usize,
     sort: FileSort,
-) -> Vec<WorkspaceFileData> {
-    files.sort_by(|a, b| match sort {
-        FileSort::Name => a
-            .name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.path.cmp(&b.path)),
-        FileSort::Newest => b
-            .updated_at
-            .cmp(&a.updated_at)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-        FileSort::Size => b
-            .size
-            .cmp(&a.size)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-    });
-    files
+    query: String,
+    sample: u64,
+}
+
+impl FileListMemo {
+    pub fn order(
+        &mut self,
+        files: &[WorkspaceFileData],
+        query: &str,
+        sort: FileSort,
+    ) -> Rc<Vec<usize>> {
+        let key = FileListKey::of(files, query, sort);
+        if self.key.as_ref() != Some(&key) {
+            self.order = Rc::new(file_order(files, query, sort));
+            self.key = Some(key);
+        }
+        Rc::clone(&self.order)
+    }
+}
+
+impl FileListKey {
+    fn of(files: &[WorkspaceFileData], query: &str, sort: FileSort) -> Self {
+        let rows = files.len();
+        let mut sample = 0xcbf2_9ce4_8422_2325u64;
+        if rows > 0 {
+            for index in [0usize, rows / 2, rows - 1] {
+                let file = &files[index];
+                sample = mix(sample, file.path.as_bytes());
+                sample = mix(sample, file.updated_at.as_bytes());
+                sample = sample.wrapping_mul(31).wrapping_add(file.size);
+            }
+        }
+        Self {
+            len: rows,
+            rows: files.as_ptr() as usize,
+            sort,
+            query: query.trim().to_lowercase(),
+            sample,
+        }
+    }
+}
+
+fn mix(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 fn file_tile(theme: Theme, kind: FileKind) -> impl IntoElement {
@@ -129,7 +231,8 @@ pub(super) fn file_list(
     theme: Theme,
     state: &AppState,
     query: &str,
-    files: Vec<WorkspaceFileData>,
+    files: &[WorkspaceFileData],
+    order: &[usize],
     has_workspace: bool,
     handlers: &FilesHandlers,
 ) -> impl IntoElement {
@@ -202,44 +305,49 @@ pub(super) fn file_list(
                 }
             },
         )
-        .children(sorted_files(files, state.file_sort).into_iter().map({
-            let on_open = handlers.on_open.clone();
-            let on_view = handlers.on_view.clone();
-            let on_download = handlers.on_download.clone();
-            let on_copy_path = handlers.on_copy_path.clone();
-            let on_ask_delete = handlers.on_ask_delete.clone();
-            let on_file_menu = handlers.on_file_menu.clone();
-            let on_press_away = handlers.on_press_away.clone();
-            let open_menu = state.file_menu.clone();
-            let frost = state.frost;
-            let selected_path = selected_path.clone();
-            move |file| {
-                let selected = selected_path.as_deref().is_some_and(|s| s == file.path);
-                let menu_open = open_menu.as_deref() == Some(file.path.as_str());
-                file_row(
-                    theme,
-                    frost,
-                    file,
-                    selected,
-                    menu_open,
-                    on_open.clone(),
-                    FileRowHandlers {
-                        on_view: on_view.clone(),
-                        on_download: on_download.clone(),
-                        on_copy_path: on_copy_path.clone(),
-                        on_request_delete: on_ask_delete.clone(),
-                        on_menu: on_file_menu.clone(),
-                        on_press_away: on_press_away.clone(),
-                    },
-                )
-            }
-        }))
+        .children(
+            order
+                .iter()
+                .filter_map(move |&index| files.get(index))
+                .map({
+                    let on_open = handlers.on_open.clone();
+                    let on_view = handlers.on_view.clone();
+                    let on_download = handlers.on_download.clone();
+                    let on_copy_path = handlers.on_copy_path.clone();
+                    let on_ask_delete = handlers.on_ask_delete.clone();
+                    let on_file_menu = handlers.on_file_menu.clone();
+                    let on_press_away = handlers.on_press_away.clone();
+                    let open_menu = state.file_menu.clone();
+                    let frost = state.frost;
+                    let selected_path = selected_path.clone();
+                    move |file| {
+                        let selected = selected_path.as_deref().is_some_and(|s| s == file.path);
+                        let menu_open = open_menu.as_deref() == Some(file.path.as_str());
+                        file_row(
+                            theme,
+                            frost,
+                            file,
+                            selected,
+                            menu_open,
+                            on_open.clone(),
+                            FileRowHandlers {
+                                on_view: on_view.clone(),
+                                on_download: on_download.clone(),
+                                on_copy_path: on_copy_path.clone(),
+                                on_request_delete: on_ask_delete.clone(),
+                                on_menu: on_file_menu.clone(),
+                                on_press_away: on_press_away.clone(),
+                            },
+                        )
+                    }
+                }),
+        )
 }
 
 fn file_row(
     theme: Theme,
     frost: Frost,
-    file: WorkspaceFileData,
+    file: &WorkspaceFileData,
     selected: bool,
     menu_open: bool,
     on_open: StrHandler,
@@ -388,7 +496,7 @@ fn file_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{file_meta, sorted_files};
+    use super::{FileListMemo, file_meta, file_order, sorted_files};
     use crate::state::FileSort;
     use ri_sdk::protocol::WorkspaceFileData;
 
@@ -402,8 +510,8 @@ mod tests {
         }
     }
 
-    fn names(files: &[WorkspaceFileData]) -> Vec<&str> {
-        files.iter().map(|file| file.name.as_str()).collect()
+    fn names<'a>(files: &'a [WorkspaceFileData], order: &[usize]) -> Vec<&'a str> {
+        order.iter().map(|&ix| files[ix].name.as_str()).collect()
     }
 
     #[test]
@@ -414,22 +522,22 @@ mod tests {
             file("gamma.md", 400, "2026-02-01T00:00:00Z"),
         ];
         assert_eq!(
-            names(&sorted_files(files.clone(), FileSort::Name)),
+            names(&files, &sorted_files(&files, FileSort::Name)),
             vec!["Alpha.png", "beta.txt", "gamma.md"],
             "name ignores case"
         );
         assert_eq!(
-            names(&sorted_files(files.clone(), FileSort::Newest)),
+            names(&files, &sorted_files(&files, FileSort::Newest)),
             vec!["beta.txt", "gamma.md", "Alpha.png"]
         );
         assert_eq!(
-            names(&sorted_files(files.clone(), FileSort::Size)),
+            names(&files, &sorted_files(&files, FileSort::Size)),
             vec!["Alpha.png", "gamma.md", "beta.txt"]
         );
         for sort in FileSort::ALL {
             assert_eq!(
-                names(&sorted_files(files.clone(), sort)),
-                names(&sorted_files(files.clone(), sort)),
+                sorted_files(&files, sort),
+                sorted_files(&files, sort),
                 "{sort:?} does not depend on the order it starts from"
             );
         }
@@ -442,8 +550,69 @@ mod tests {
             file("undated.txt", 10, ""),
         ];
         assert_eq!(
-            names(&sorted_files(files, FileSort::Newest)),
+            names(&files, &sorted_files(&files, FileSort::Newest)),
             vec!["stamped.txt", "undated.txt"]
+        );
+    }
+
+    #[test]
+    fn the_search_narrows_the_order_without_reordering_it() {
+        let files = vec![
+            file("beta.txt", 100, "2026-03-01T00:00:00Z"),
+            file("Alpha.png", 900, "2026-01-01T00:00:00Z"),
+            file("gamma-beta.md", 400, "2026-02-01T00:00:00Z"),
+        ];
+        assert_eq!(
+            names(&files, &file_order(&files, "BETA", FileSort::Name)),
+            vec!["beta.txt", "gamma-beta.md"],
+            "the query is matched case-insensitively on the name"
+        );
+        assert_eq!(
+            names(&files, &file_order(&files, "  ", FileSort::Name)),
+            names(&files, &sorted_files(&files, FileSort::Name)),
+            "a blank query keeps every file"
+        );
+        assert!(file_order(&files, "nope", FileSort::Name).is_empty());
+    }
+
+    #[test]
+    fn the_order_is_memoised_until_the_files_sort_or_query_change() {
+        let files = vec![
+            file("beta.txt", 100, "2026-03-01T00:00:00Z"),
+            file("Alpha.png", 900, "2026-01-01T00:00:00Z"),
+        ];
+        let mut memo = FileListMemo::default();
+        let first = memo.order(&files, "", FileSort::Name);
+        let again = memo.order(&files, "", FileSort::Name);
+        assert!(
+            std::rc::Rc::ptr_eq(&first, &again),
+            "an unchanged list reuses the same order"
+        );
+
+        let resorted = memo.order(&files, "", FileSort::Size);
+        assert!(
+            !std::rc::Rc::ptr_eq(&first, &resorted),
+            "the sort mode is part of the key"
+        );
+        assert_eq!(
+            names(&files, &resorted),
+            vec!["Alpha.png", "beta.txt"],
+            "size sort puts the big file first"
+        );
+
+        let searched = memo.order(&files, "alpha", FileSort::Size);
+        assert_eq!(names(&files, &searched), vec!["Alpha.png"]);
+
+        // A different list of the same length must not reuse the old order:
+        // the memo samples rows and the slice address, so a replaced list
+        // recomputes.
+        let mut replaced = files.clone();
+        replaced[0] = file("zzz.txt", 1, "2026-03-01T00:00:00Z");
+        let replaced_order = memo.order(&replaced, "", FileSort::Size);
+        assert_eq!(
+            names(&replaced, &replaced_order),
+            vec!["Alpha.png", "zzz.txt"],
+            "the reloaded list is sorted from scratch"
         );
     }
 
@@ -460,5 +629,64 @@ mod tests {
         );
         assert!(stamped.ends_with(" ago"));
         assert_eq!(file_meta("notes.md", "", 400, ""), "MD · 400 B");
+    }
+
+    /// Prints what building the list order cost before and after it was made a
+    /// borrow plus a memo. Run with `--nocapture`.
+    #[test]
+    fn perf_report_file_order_cost() {
+        use std::time::Instant;
+
+        let files: Vec<WorkspaceFileData> = (0..5000)
+            .map(|i| {
+                file(
+                    &format!("Report Number {i}.pdf"),
+                    1_000 + i,
+                    "2026-01-01T00:00:00Z",
+                )
+            })
+            .collect();
+
+        const ROUNDS: u32 = 20;
+        // Before: clone the whole list, then lowercase every name pair inside
+        // the comparator, on every frame.
+        let before = Instant::now();
+        for _ in 0..ROUNDS {
+            let mut sorted = files.clone();
+            sorted.sort_by(|a, b| {
+                a.name
+                    .to_lowercase()
+                    .cmp(&b.name.to_lowercase())
+                    .then_with(|| a.path.cmp(&b.path))
+            });
+            std::hint::black_box(sorted);
+        }
+        let before_ms = before.elapsed().as_secs_f64() * 1000.0 / f64::from(ROUNDS);
+
+        let new = Instant::now();
+        for _ in 0..ROUNDS {
+            std::hint::black_box(file_order(&files, "", FileSort::Name));
+        }
+        let new_ms = new.elapsed().as_secs_f64() * 1000.0 / f64::from(ROUNDS);
+
+        // After: the memo answers from cache when nothing changed.
+        let mut memo = FileListMemo::default();
+        memo.order(&files, "", FileSort::Name);
+        let cached = Instant::now();
+        for _ in 0..ROUNDS {
+            std::hint::black_box(memo.order(&files, "", FileSort::Name));
+        }
+        let cached_ms = cached.elapsed().as_secs_f64() * 1000.0 / f64::from(ROUNDS);
+
+        println!(
+            "file order over 5000 files:\n  \
+             before (per frame): {before_ms:.3} ms\n  \
+             after  (recomputed): {new_ms:.3} ms\n  \
+             after  (memoised):   {cached_ms:.3} ms"
+        );
+        assert!(
+            cached_ms < before_ms,
+            "the memo must beat cloning and sorting every frame"
+        );
     }
 }

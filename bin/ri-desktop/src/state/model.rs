@@ -625,6 +625,10 @@ pub struct AppState {
     pub pending_attachments: Vec<(String, String)>,
     pub diff_open: bool,
     pub diff_file_index: usize,
+    /// Which patch the Changes panel is showing.
+    pub diff_origin: DiffOrigin,
+    /// The last working-tree diff the server reported for this workspace.
+    pub workspace_diff: Option<WorkspaceDiffState>,
     pub undo_pending: bool,
     pub undo_last_request: Option<UndoRetryTarget>,
     pub undo_conflict: Option<UndoConflictPrompt>,
@@ -638,6 +642,82 @@ pub struct AppState {
     pub skill_palette: SkillPalette,
     pub selected_skill: Option<Skill>,
     pub skill_notice: Option<String>,
+}
+
+/// Which patch the Changes panel renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DiffOrigin {
+    /// The last write/edit patch a tool call produced, as the session ran.
+    #[default]
+    AgentTurns,
+    /// The real git working-tree diff of the workspace or session worktree.
+    WorkingTree,
+}
+
+impl DiffOrigin {
+    pub fn label(self) -> &'static str {
+        match self {
+            DiffOrigin::AgentTurns => "Agent turns",
+            DiffOrigin::WorkingTree => "Working tree",
+        }
+    }
+}
+
+/// The server's answer to "what has actually changed on disk here?".
+///
+/// `diff` is the raw unified patch, unparsed: the desktop already knows how to
+/// render one, and keeping it verbatim means the wire format never has to
+/// describe a diff's structure.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceDiffState {
+    pub workspace_id: String,
+    /// False for a plain directory: not an error, just nothing to diff.
+    pub is_git_repo: bool,
+    pub root_dir: String,
+    pub branch: Option<String>,
+    pub diff: String,
+    pub stat: String,
+    pub untracked: Vec<String>,
+    pub truncated: bool,
+    pub error: Option<String>,
+    /// A request is out; keep the previous patch on screen meanwhile.
+    pub pending: bool,
+}
+
+impl WorkspaceDiffState {
+    pub fn from_wire(diff: ri_sdk::protocol::workspace::WorkspaceDiffData) -> Self {
+        Self {
+            workspace_id: diff.workspace_id,
+            is_git_repo: diff.is_git_repo,
+            root_dir: diff.root_dir,
+            branch: diff.branch,
+            diff: diff.diff,
+            stat: diff.stat,
+            untracked: diff.untracked,
+            truncated: diff.truncated,
+            error: diff.error,
+            pending: false,
+        }
+    }
+
+    /// A short line for the panel subtitle.
+    pub fn summary(&self) -> String {
+        if let Some(error) = self.error.as_ref() {
+            return error.clone();
+        }
+        if !self.is_git_repo {
+            return "Not a git repository".to_string();
+        }
+        let branch = self.branch.as_deref().unwrap_or("detached");
+        let mut parts = vec![branch.to_string()];
+        if !self.untracked.is_empty() {
+            parts.push(format!("{} untracked", self.untracked.len()));
+        }
+        if self.truncated {
+            parts.push("truncated".to_string());
+        }
+        parts.join(" · ")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -806,6 +886,8 @@ impl Default for AppState {
             pending_attachments: Vec::new(),
             diff_open: false,
             diff_file_index: 0,
+            diff_origin: DiffOrigin::default(),
+            workspace_diff: None,
             undo_pending: false,
             undo_last_request: None,
             undo_conflict: None,

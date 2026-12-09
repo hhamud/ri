@@ -2,7 +2,7 @@ use super::super::actions::ChatAction;
 use super::super::model::{
     AgentsMd, AppPage, AppState, FileDeleteRequest, ProviderRefresh, ProviderRefreshState,
     ServerDirectories, SessionDeleteRequest, SkillPalette, SshPicker, Toast, ToastTone,
-    UsageSnapshot,
+    UsageSnapshot, WorkspaceDiffState,
 };
 use super::{reduce_session_action, update_session};
 use crate::theme::Frost;
@@ -360,6 +360,34 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         ChatAction::WorkspaceFilesLoaded { files } => AppState {
             workspace_files: files,
             files_uploading: false,
+            ..state
+        },
+        ChatAction::SetDiffOrigin { origin } => AppState {
+            diff_origin: origin,
+            // Each origin has its own file list, so reset the selection rather
+            // than letting the index from one patch point into the other.
+            diff_file_index: 0,
+            collapsed_hunks: Default::default(),
+            ..state
+        },
+        ChatAction::WorkspaceDiffRequested { workspace_id } => AppState {
+            workspace_diff: Some(WorkspaceDiffState {
+                workspace_id,
+                pending: true,
+                ..state.workspace_diff.clone().unwrap_or_default()
+            }),
+            ..state
+        },
+        ChatAction::WorkspaceDiffLoaded { diff } => AppState {
+            workspace_diff: Some(WorkspaceDiffState::from_wire(diff)),
+            ..state
+        },
+        ChatAction::WorkspaceDiffFailed { message } => AppState {
+            workspace_diff: Some(WorkspaceDiffState {
+                error: Some(message),
+                pending: false,
+                ..state.workspace_diff.clone().unwrap_or_default()
+            }),
             ..state
         },
         ChatAction::SetFilePreview { preview } => AppState {
