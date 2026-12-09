@@ -1,15 +1,3 @@
-//! The settings page's draft: which fields differ from what is saved, where the
-//! page says so, and what Save and Discard do about it.
-//!
-//! Contract: the dot is per section, the footer counts the section's unsaved
-//! fields and names the reason Save is unavailable, a draft survives switching
-//! sections, Discard restores the saved value, and ⌘S saves the section on
-//! screen.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::ClientMessage;
 
@@ -49,8 +37,6 @@ fn go_settings(cx: &mut VisualTestContext, desktop: &Desktop) {
     cx.run_until_parked();
 }
 
-/// Type the shape of a draft without going through the keyboard: the field is
-/// the draft, so writing to it is what a reader's keystrokes do.
 fn set_field(cx: &mut VisualTestContext, desktop: &Desktop, which: Field, text: &str) {
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
@@ -98,8 +84,6 @@ fn state_of<T>(cx: &mut VisualTestContext, desktop: &Desktop, read: impl Fn(&RiA
     cx.update(|_, cx| read(desktop.app.read(cx)))
 }
 
-/// Nothing unsaved means no footer and no dot: the page is not a form that is
-/// always asking for something.
 #[gpui::test]
 fn a_clean_page_has_no_dot_and_no_footer(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -111,7 +95,6 @@ fn a_clean_page_has_no_dot_and_no_footer(cx: &mut TestAppContext) {
     assert!(!mounted(cx, "settings-saved"));
 }
 
-/// An edit marks its own section — not the other one — and the footer counts it.
 #[gpui::test]
 fn an_edit_marks_its_section_and_the_footer_counts_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -125,8 +108,6 @@ fn an_edit_marks_its_section_and_the_footer_counts_it(cx: &mut TestAppContext) {
     );
     assert!(mounted(cx, "settings-footer"));
     assert!(mounted(cx, "settings-footer-count"));
-    // The footer is below the scrolling body, not over it: the last field can
-    // always be scrolled clear of it.
     let body = cx
         .debug_bounds("settings-body")
         .expect("the scrolling body");
@@ -139,12 +120,9 @@ fn an_edit_marks_its_section_and_the_footer_counts_it(cx: &mut TestAppContext) {
     );
     assert!(mounted(cx, "settings-save"));
     assert!(mounted(cx, "settings-discard"));
-    // A valid URL is saveable, so the footer states no blocker.
     assert!(!mounted(cx, "settings-footer-blocker"));
 }
 
-/// A field that cannot be saved keeps Save out of reach and says why, beside the
-/// field once the reader has left it and in the footer straight away.
 #[gpui::test]
 fn an_invalid_field_disables_save_and_states_why(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -157,8 +135,6 @@ fn an_invalid_field_disables_save_and_states_why(cx: &mut TestAppContext) {
         "the reason replaces the count"
     );
 
-    // Pressing Save writes nothing: it marks the messages due, so the field
-    // says what is wrong too.
     click(cx, "settings-save");
     assert!(mounted(cx, "settings-error-backend-url"));
     assert!(!state_of(cx, &desktop, |app| app.state.settings_saved));
@@ -173,7 +149,6 @@ fn an_invalid_field_disables_save_and_states_why(cx: &mut TestAppContext) {
     );
 }
 
-/// Discard restores the saved value and takes the dot with it.
 #[gpui::test]
 fn discard_restores_the_saved_value_and_clears_the_dot(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -192,8 +167,6 @@ fn discard_restores_the_saved_value_and_clears_the_dot(cx: &mut TestAppContext) 
         .settings_save_attempted));
 }
 
-/// A draft survives a section switch: the fields are the draft, and switching
-/// must not refill them from the saved copy.
 #[gpui::test]
 fn a_draft_survives_switching_sections(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -214,8 +187,6 @@ fn a_draft_survives_switching_sections(cx: &mut TestAppContext) {
     assert!(mounted(cx, "settings-footer"));
 }
 
-/// ⌘S saves the section on screen, sends one command, confirms it, and takes
-/// the dot down with the draft.
 #[gpui::test]
 fn cmd_s_saves_the_section_and_confirms_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

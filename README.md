@@ -87,8 +87,55 @@ The server binds `127.0.0.1:7360` with auth disabled; set `auth_token` before ne
 ## Development
 
 `just check` lints the core crates and type-checks the desktop, `just test-all` runs unit tests
-across the workspace, `just desktop-check` runs the desktop tests and checks all its targets, and
-`just doc-check` fails on a broken or private intra-doc link.
+across the workspace, and `just desktop-check` runs the desktop tests and checks all its targets.
+
+### Comments (`ri-coments`)
+
+There are no comments and no doc comments in the Rust sources: the code is
+the explanation. `tools/ri-coments` keeps it that way. It works on tokens
+(`rustc_lexer`, the lexer rust-analyzer uses), so `//` inside a URL literal,
+`*/` inside a raw string and `'a` lifetimes are never mistaken for comments.
+
+```bash
+just coments                 # counts by kind, worst files first
+just coments-all             # every file that has a comment
+just coments-none            # exit 1 if any comment exists anywhere (strict)
+just coments-gate            # fail if the branch adds comments (what CI runs)
+just staged                  # what the pre-commit hook checks, right now
+just coments-strip           # comment-free copies under target/coments (source untouched)
+```
+
+### The pre-commit hook
+
+`just hooks-install` sets `core.hooksPath=.githooks` for this clone, after which
+every `git commit` runs `.githooks/pre-commit`. It gates **the index**, not the
+worktree, so unstaged scratch work cannot trip it and the check matches exactly
+what the commit would contain:
+
+```console
+$ git commit -m "add session timeout"
+FAIL   crates/ri-session/src/lib.rs  40 -> 43 (+3, doc +2, comment +1)
+         412:5  doc  /// Timeout after which the session is reaped.
+1 file(s) added comments or doc comments. …
+```
+
+Escape hatches: none. There is no marker that exempts a file and no environment
+variable that silences the hook, because a comment that needs an exemption is a
+comment that should have been code. `git commit --no-verify` still skips the
+hook for one commit; that is git's switch, not ours, and CI will see the result.
+
+The hook deliberately **fails open** — a missing
+`cargo`, an unbuilt workspace or an offline checkout prints a warning and lets
+the commit through, because a broken toolchain must never block work; CI still
+runs the gate. Merge commits are skipped (their content was reviewed already);
+rebase and amend are not.
+
+Doc comments are rustdoc input, doctests and the SAFETY rationale on the unsafe
+FFI in `ri-cage`, so nothing here rewrites the tree by default; `coments-gate`
+only refuses *new* ones. `just coments-strip` writes an artifact and verifies
+every file's non-comment token stream is byte-identical before writing;
+`just coments-strip-in-place` is the destructive version, for throwaway
+branches.
 
 ## License
 

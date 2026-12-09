@@ -17,8 +17,6 @@ fn main() -> anyhow::Result<()> {
     let bootstrap = load_bootstrap()?;
     let backend = resolved_backend(&bootstrap);
     let data_dir = resolved_data_dir(&bootstrap)?;
-    // Run the local server inside this process when the port is free.
-    // Remote gateways and externally managed local servers are used as-is.
     let local_server = LocalServerHost::start(&backend, &data_dir)?;
 
     application()
@@ -40,8 +38,6 @@ fn main() -> anyhow::Result<()> {
             .unwrap();
             cx.activate(true);
         });
-    // The launch callback returns before the event loop exits. Keep the server
-    // in this scope so it stays alive until the desktop app has finished.
     drop(local_server);
     Ok(())
 }

@@ -1,11 +1,3 @@
-//! One client's application session: the state the desktop protocol used to
-//! keep inside its socket loop.
-//!
-//! The `/v2/rpc` adapter drives this state machine through dedicated interactive
-//! methods and the remaining `app.command` operations, so
-//! "prompt", "interrupt", "attach session" and every dispatched operation have
-//! exactly one implementation. Nothing here knows how the messages are carried.
-
 use ri_sdk::protocol::{ClientMessage, ErrorCode, ServerMessage};
 use ri_session::SessionManager;
 use std::{path::PathBuf, sync::Arc};
@@ -22,11 +14,9 @@ use super::{
     Server,
 };
 
-/// Whether the connection should keep serving after a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Keep {
     Serving,
-    /// The message ended the session: the transport must close.
     Close,
 }
 
@@ -41,7 +31,6 @@ pub(crate) struct AppConnection {
 }
 
 impl AppConnection {
-    /// Open the per-connection state. `Err` carries a ready-to-send message.
     pub(crate) async fn open(
         server: Server,
         tx: mpsc::UnboundedSender<ServerMessage>,
@@ -136,8 +125,6 @@ impl AppConnection {
         };
         let session_id = session.get_session_id().to_string();
 
-        // Always resolve by session id — never cache across session switches, or
-        // a prompt or interrupt hits the wrong engine.
         let handle = {
             let mut engines = self.server.session_engines.write().await;
             if let Some(handle) = engines.get(&session_id) {
@@ -183,12 +170,8 @@ impl AppConnection {
             return Keep::Close;
         }
 
-        // Derived from the engine's token so an interrupt propagates into the
-        // in-flight prompt: streaming aborts and the tool loop stops.
         let cancel_token = handle.cancel_token.child_token();
 
-        // Compaction-aware history: the summary of folded steps plus the live
-        // tail, never the full log.
         let model_context = session.build_model_context().await;
         let history = model_context.messages;
         let compacted_summary = model_context.summary.map(|summary| summary.text);
@@ -230,8 +213,6 @@ impl AppConnection {
     }
 
     async fn interrupt(&mut self, target_session_id: Option<String>) {
-        // Resolve the engine by explicit target_session_id when provided,
-        // falling back to current_session only for legacy untargeted interrupts.
         let target_session = match &target_session_id {
             Some(target_id) => self.server.sessions.read().await.get(target_id).cloned(),
             None => self.current_session.clone(),
@@ -247,7 +228,6 @@ impl AppConnection {
             if let Some(existing) = engines.get(&session_id) {
                 existing.cancel_token.cancel();
             }
-            // Respawn so the session stays usable after the interrupt.
             let new_handle = session_engine::SessionEngine::spawn(
                 self.server.engine_services(),
                 session.clone(),
@@ -297,7 +277,6 @@ impl AppConnection {
         .await;
     }
 
-    /// Drop this connection's subscriptions and any work it started.
     pub(crate) async fn close(&mut self) {
         if let Some(handle) = self.edit_handle.take() {
             handle.abort();
@@ -310,10 +289,6 @@ impl AppConnection {
     }
 }
 
-/// Resolve the session's registered workspace root from the DB.
-///
-/// Returns `None` when the session has no workspace or the workspace has an
-/// empty `root_dir`; callers fall back to the process cwd.
 async fn session_workspace_root(
     db: &crate::server::db::Database,
     session_id: &str,

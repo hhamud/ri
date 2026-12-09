@@ -189,13 +189,6 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
             ..state
         },
         ChatAction::SessionsLoaded { sessions } => {
-            // The list is the server's word on what has a turn in flight, and
-            // it is how a delegated session's row learns its child finished.
-            // Only a turn this client is itself mid-way through may keep its
-            // local state: a list built just before that turn reached the
-            // engine would otherwise blank the live indicator. Carrying any
-            // other local state forward strands a finished child as "Running"
-            // until something unrelated refreshes the list.
             let local_turn: std::collections::HashSet<String> = state
                 .sessions
                 .iter()
@@ -605,7 +598,6 @@ mod cage_settings_tests {
             ..AppState::default()
         };
 
-        // 1. Server sends UndoHistory -> stored on session.
         let actions = handle_server_message(
             &ServerMessage::UndoHistory {
                 session_id: "s1".into(),
@@ -620,7 +612,6 @@ mod cage_settings_tests {
         assert_eq!(state.session_states["s1"].undo_turns.len(), 1);
         assert!(!state.session_states["s1"].undo_turns[0].undone);
 
-        // 2. Toggle turn expansion & history drawer.
         state = apply_action(
             state,
             ChatAction::ToggleUndoTurnExpanded {
@@ -631,7 +622,6 @@ mod cage_settings_tests {
         state = apply_action(state, ChatAction::ToggleUndoHistory);
         assert!(!state.undo_history_open);
 
-        // 3. Submit surgical file undo -> server responds with conflict -> prompt retains exact target.
         let target = UndoRetryTarget::File {
             turn_id: "t1".into(),
             rel_path: "src/lib.rs".into(),
@@ -669,7 +659,6 @@ mod cage_settings_tests {
         assert_eq!(conflict.target, target);
         assert_eq!(conflict.conflicts.len(), 1);
 
-        // 4. Force retry succeeds -> clears conflict, updates turns, pushes success toast.
         state = apply_action(
             state,
             ChatAction::SetUndoPending {

@@ -1,4 +1,3 @@
-//! Select the setattr hook ABI from the kernel we actually build for.
 use std::collections::HashMap;
 
 #[derive(Debug, thiserror::Error)]
@@ -41,8 +40,8 @@ fn main() {
     let data = std::fs::read(&path).expect("target kernel BTF is required to build ri-cage eBPF");
     match hook_arg_count(&data, "bpf_lsm_inode_setattr").expect("read inode_setattr BTF prototype")
     {
-        2 => {}                                              // dentry, attr (e.g. Ubuntu 6.8)
-        3 => println!("cargo:rustc-cfg=cage_setattr_idmap"), // idmap, dentry, attr
+        2 => {}
+        3 => println!("cargo:rustc-cfg=cage_setattr_idmap"),
         count => panic!("unsupported inode_setattr argument count: {count}"),
     }
 }

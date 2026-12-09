@@ -1,9 +1,3 @@
-//! Prompt building and execution entry points.
-//!
-//! The implementation lives in `ri-engine-context` (content, attachments,
-//! streaming assembly) and `ri-engine-run` (the prompt loop); this module keeps
-//! the historical `ri_engine::prompt::…` paths resolving.
-
 pub use crate::context::messages::*;
 pub use crate::prompt_run::*;
 
@@ -252,9 +246,6 @@ mod tests {
     }
 }
 
-/// Seeded fuzz (plan §10): hostile history sequences must never panic
-/// sanitize_tool_history, and the result must contain no tool message
-/// whose call id has no matching assistant tool_calls entry.
 #[test]
 fn fuzz_sanitize_tool_history_hostile_sequences() {
     struct Rng(u64);
@@ -324,8 +315,6 @@ fn fuzz_sanitize_tool_history_hostile_sequences() {
             crate::context::sanitize_tool_history(history.clone())
         }))
         .expect("sanitize_tool_history must never panic");
-        // Invariant: every surviving tool message has a matching
-        // assistant tool_calls entry before it.
         let mut live_ids = std::collections::HashSet::new();
         for m in &sanitized {
             if let Some(calls) = &m.tool_calls {
@@ -345,8 +334,6 @@ fn fuzz_sanitize_tool_history_hostile_sequences() {
     }
 }
 
-/// Seeded fuzz: token accounting over hostile history must never panic and
-/// must charge at least the per-message overhead for every message.
 #[test]
 fn fuzz_context_accounting_hostile_history() {
     struct Rng(u64);
@@ -426,8 +413,6 @@ mod loop_regression_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    /// Serve a canned OpenAI-style SSE stream and count requests.
-    /// `responder` receives the request count (1-based) and returns the raw HTTP response.
     async fn spawn_mock_llm(
         responder: impl Fn(usize) -> String + Send + Sync + 'static,
     ) -> (String, Arc<AtomicUsize>) {
@@ -449,11 +434,6 @@ mod loop_regression_tests {
                     if n == 0 {
                         return;
                     }
-                    // The engine probes the endpoint with `HEAD /` around the
-                    // prompt. Only completions POSTs are what these tests count:
-                    // the probe is a separate connection that races the POST
-                    // when the suite runs in parallel, which used to inflate the
-                    // count and make "exactly one request" assertions flaky.
                     let prompt_request = buf[..n].starts_with(b"POST ");
                     let body = if prompt_request {
                         let i = count2.fetch_add(1, Ordering::SeqCst) + 1;
@@ -547,7 +527,6 @@ mod loop_regression_tests {
             .resolve_api_target(Some("https://api.openai.com/v1"), Some(&token), None)
             .unwrap();
         assert_eq!(key.as_deref(), Some(token.as_str()));
-        // Other OpenAI-compatible providers still support their own API keys.
         assert!(engine
             .resolve_api_target(
                 Some("https://api.example.test/v1"),
@@ -583,10 +562,6 @@ mod loop_regression_tests {
         assert!(message.len() < 600);
     }
 
-    /// Regression (P0 gate blocker, 2026-08-15): a model response with
-    /// CONTENT and no tool calls must complete the interaction. Before the
-    /// fix the if/else-if chain had no `else`, so the non-empty path fell
-    /// through the loop and re-sent the identical request forever.
     #[tokio::test]
     async fn content_response_completes_instead_of_looping() {
         if !require_loopback("content_response_completes_instead_of_looping") {
@@ -605,8 +580,6 @@ mod loop_regression_tests {
         );
     }
 
-    /// The empty-response retry path: contentless response with reasoning
-    /// triggers exactly one retry, then completes with the second response.
     #[tokio::test]
     async fn empty_response_retries_once_then_completes() {
         if !require_loopback("empty_response_retries_once_then_completes") {
@@ -614,7 +587,6 @@ mod loop_regression_tests {
         }
         let (url, count) = spawn_mock_llm(|i| {
             if i == 1 {
-                // reasoning only, no content
                 "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n\
                  data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"thinking\"},\"finish_reason\":null}]}\r\n\r\n\
                  data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\r\n\r\n\
@@ -631,8 +603,6 @@ mod loop_regression_tests {
         assert_eq!(result.unwrap(), "final answer");
         assert_eq!(count.load(Ordering::SeqCst), 2);
     }
-    // A content-length larger than the bytes written simulates a transport body failure,
-    // including failures after complete events (not just a truncated SSE delimiter).
     fn interrupted_stream() -> String {
         let body = concat!(
             "data: {\"choices\":[{\"delta\":{\"content\":\"discard me\",\"reasoning_content\":\"partial thought\",",
@@ -901,10 +871,6 @@ mod loop_regression_tests {
         if !require_loopback("provider_refuses_too_long") {
             return;
         }
-        // The refusal ri could not anticipate: the catalog published no window,
-        // so this request went out too large. vLLM states the real window and
-        // what it counted, which is exactly what the engine needs to fold and
-        // retry instead of ending the turn.
         let refusal = concat!(
             "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\r\n",
             r#"{"object":"error","message":"This model's maximum context length is 1048576 tokens. However, you requested 3713882 tokens (3713882 in the messages, 0 in the completion). Please reduce the length of the messages or completion.","type":"BadRequestError","code":400}"#
@@ -1055,8 +1021,6 @@ mod execution_continuation_tests {
     }
 }
 
-/// Compaction behaviour: folding, cumulative summaries, budget pressure and
-/// the explicit failure when a request cannot fit at all.
 #[cfg(test)]
 mod compaction_tests {
     use super::*;
@@ -1065,7 +1029,6 @@ mod compaction_tests {
     use std::sync::Arc;
     use tokio::sync::{mpsc, Mutex};
 
-    /// Summarizer that records what it was asked to fold.
     struct RecordingSummarizer {
         reply: String,
         seen: Arc<Mutex<Vec<String>>>,
@@ -1174,7 +1137,6 @@ mod compaction_tests {
         assert!(folded_message.contains("Compacted work summary"));
         assert_eq!(state.summary_slot(), 2);
 
-        // Everything that was released was handed to the summarizer first.
         let seen = seen.lock().await;
         assert!(seen[0].contains("TASK-ALPHA"));
         assert!(seen[0].contains("ran cargo test"));
@@ -1399,7 +1361,6 @@ mod compaction_tests {
     fn a_completed_checklist_step_is_the_only_trigger() {
         let mut state = CompactionState::default();
 
-        // An unfinished step, or any other tool, does not fold anything.
         assert!(crate::prompt_run::completed_steps(
             &mut state,
             &[pending("execution_plan", &checklist("in_progress"))],
@@ -1412,7 +1373,6 @@ mod compaction_tests {
             &[outcome(true)],
         )
         .is_empty());
-        // A failed checklist call is not progress either.
         assert!(crate::prompt_run::completed_steps(
             &mut state,
             &[pending("execution_plan", &checklist("complete"))],
@@ -1420,7 +1380,6 @@ mod compaction_tests {
         )
         .is_empty());
 
-        // The transition to complete folds, and only once.
         assert_eq!(
             crate::prompt_run::completed_steps(
                 &mut state,
@@ -1440,7 +1399,6 @@ mod compaction_tests {
     #[test]
     fn the_plan_survives_a_turn_boundary() {
         let state = CompactionState::default();
-        // Nothing published in this turn: the engine starts from the history.
         assert!(state.last_plan.is_none());
         let history_plan = checklist("complete");
         assert_eq!(
@@ -1518,7 +1476,6 @@ mod compaction_tests {
         )
     }
 
-    /// A provider refusal, as the wire bytes of a `400`.
     fn http_error(status: &str, body: &str) -> String {
         format!(
             "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
@@ -1526,11 +1483,9 @@ mod compaction_tests {
         )
     }
 
-    /// The refusal the incident log carries: the window the provider enforces.
     const CONTEXT_REFUSAL: &str =
         r#"{"error":{"message":"This model's maximum context length is 8000 tokens."}}"#;
 
-    /// Serve canned replies on loopback and record every POST body.
     async fn spawn_llm(
         responder: impl Fn(usize) -> String + Send + Sync + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
@@ -1634,9 +1589,6 @@ mod compaction_tests {
             },
         );
         let (event_tx, mut rx) = mpsc::unbounded_channel();
-        // The tool loop keeps prompting while the checklist says `working`, so a
-        // mock that never publishes a terminal checklist would spin forever.
-        // Fail fast instead of hanging the suite when that regresses.
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(30),
             engine.process_prompt(PromptExecutionRequest {
@@ -1675,8 +1627,6 @@ mod compaction_tests {
         plan_args_with(step, ri_sdk::execution::ExecutionStatus::Working)
     }
 
-    /// The same checklist, no longer `working`: the tool loop stops
-    /// auto-continuing, so the turn can end on the next text reply.
     fn settled_plan_args(step: &str) -> String {
         plan_args_with(step, ri_sdk::execution::ExecutionStatus::Clarifying)
     }
@@ -1716,8 +1666,6 @@ mod compaction_tests {
             ri_sdk::session::ChatMessageWrapper::assistant("working on it"),
         ];
 
-        // A 128K window and a handful of tokens of history: nothing here is
-        // near the fold point, so the step that just finished folds nothing.
         let (result, events) = run_loop(
             &url,
             history,
@@ -1755,9 +1703,6 @@ mod compaction_tests {
             _ => sse_content("done"),
         })
         .await;
-        // ~8k tokens of finished work: over the 6k fold point of a 12K window,
-        // but still under the window itself, so the fold is the step boundary's
-        // doing and not window pressure.
         let filler = "loud output ".repeat(2_000);
         let history = vec![
             ri_sdk::session::ChatMessageWrapper::user(format!(
@@ -1896,14 +1841,6 @@ mod compaction_tests {
         ));
     }
 
-    /// The incident end to end: a session whose history carries a runaway tool
-    /// result, a model whose window ri does not know, and a provider that
-    /// refuses the first request as too long.
-    ///
-    /// The turn must learn the window, make the retried request smaller and
-    /// finish. It used to fold twice, reproduce the runaway result in its own
-    /// summary, get every fold request refused and die telling the user to
-    /// start a new session.
     #[tokio::test]
     async fn a_refused_request_over_a_replayed_giant_result_finishes_the_turn() {
         if !require_loopback("a_refused_request_over_a_replayed_giant_result_finishes_the_turn") {
@@ -1917,9 +1854,6 @@ mod compaction_tests {
             }
         })
         .await;
-        // ~6k tokens of one command's output, as a replayed session records it,
-        // with a marker in the middle so "was the tail of it re-sent?" has a
-        // precise answer.
         let giant = format!(
             "error: 2 tests failed\n{}MIDDLE-MARKER\n{}",
             "loud output ".repeat(1_500),
@@ -1941,7 +1875,6 @@ mod compaction_tests {
             &url,
             history,
             Box::new(RecordingSummarizer::new("SUMMARY: the build failed twice")),
-            // No window: only the provider knows its own limit.
             ContextConfig::default(),
         )
         .await;
@@ -1980,9 +1913,6 @@ mod compaction_tests {
     async fn an_unknown_window_is_sent_not_refused() {
         let _engine = engine();
         let summarizer = RecordingSummarizer::new("SUMMARY");
-        // The same oversized prompt that a known 2000-token window refuses must
-        // go out untouched when the model publishes no window: only the
-        // provider knows its real limit, and a guessed one dead-ends the turn.
         let mut messages = vec![system("persona"), user(&"x ".repeat(20_000))];
         let before = messages.clone();
         let mut state = CompactionState::default();
@@ -2017,9 +1947,6 @@ mod compaction_tests {
     async fn an_unknown_window_still_folds_before_the_transcript_runs_away() {
         let _engine = engine();
         let summarizer = RecordingSummarizer::new("SUMMARY");
-        // An unknown window used to mean *no* ceiling at all, so a long session
-        // grew until the provider rejected a request of several million tokens
-        // and the turn dead-ended. Past the fallback ceiling history folds.
         let mut messages = vec![system("persona")];
         for index in 0..40 {
             messages.push(user(&format!("round {index} {}", "x ".repeat(7_000))));
@@ -2071,8 +1998,6 @@ mod compaction_tests {
         let _engine = engine();
         let summarizer = RecordingSummarizer::new("SUMMARY: earlier work");
         let seen = summarizer.seen();
-        // The request the provider refused: foldable history plus the live
-        // instruction. ri knew no window for this model until the refusal.
         let mut messages = vec![
             system("persona"),
             user("TASK-ALPHA: earlier work"),
@@ -2102,8 +2027,6 @@ mod compaction_tests {
         .await
         .expect("recovery must fold, not fail");
 
-        // The number the provider states is the one to persist, even though the
-        // turn enforces a smaller one in this estimator's units.
         assert_eq!(learned, Some(1_048_576));
         assert!(config.is_known(), "the refusal replaces a guessed window");
         assert!(

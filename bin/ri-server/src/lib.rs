@@ -1,8 +1,3 @@
-//! ri-server - WebSocket server for ri agent
-//!
-//! this crate provides only the HTTP/WebSocket serving layer,
-//! plus all extension implementations.
-
 pub mod cage;
 pub mod extensions;
 pub mod runtime_config;

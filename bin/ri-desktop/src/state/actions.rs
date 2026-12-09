@@ -149,18 +149,13 @@ pub enum ChatAction {
     },
     ToggleClearProviderCredential,
     ToggleTheme,
-    /// Turn the finished-turn ping on or off.
     SetCompletionPing {
         ping: CompletionPing,
     },
-    /// Step the frost ladder. `Off` draws no backdrop and returns every surface
-    /// to fully opaque, so this is always reversible.
     CycleFrost,
     SetActiveSession {
         session_id: String,
     },
-    /// The thinking level chosen while no session was on screen. The session
-    /// that arrives next takes it; `None` spends it.
     SetPendingThinkingLevel {
         level: Option<ThinkingLevel>,
     },
@@ -175,10 +170,7 @@ pub enum ChatAction {
     SetDrawer {
         open: bool,
     },
-    /// Expand or collapse the drawer's Archived session section.
     ToggleArchived,
-    /// Fold the execution checklist above the composer down to its header, or
-    /// open it again. The docked panel is unaffected.
     ToggleExecutionChecklist,
     SelectEvidence {
         id: Option<String>,
@@ -186,13 +178,9 @@ pub enum ChatAction {
     SetZedNotice {
         notice: Option<String>,
     },
-    /// The copy control whose button is showing its "Copied" state. Cleared by
-    /// a timer, so the label returns to rest on its own.
     SetCopiedCode {
         id: Option<String>,
     },
-    /// Put one transient message on screen. Informational toasts expire; errors
-    /// wait for the reader.
     PushToast {
         tone: ToastTone,
         message: String,
@@ -209,27 +197,22 @@ pub enum ChatAction {
     SetFileDeleteAllConfirm {
         confirm: bool,
     },
-    /// Open one session's row menu, or close the open one with `None`.
     SetSessionMenu {
         session_id: Option<String>,
     },
-    /// Ask before deleting one session: the row menu never deletes on its own.
     AskDeleteSession {
         session_id: String,
         name: String,
     },
     DismissDeleteSession,
-    /// Open one file row's `⋯` menu, or close the open one with `None`.
     SetFileMenu {
         path: Option<String>,
     },
-    /// Ask before deleting one workspace file.
     AskDeleteFile {
         path: String,
         name: String,
     },
     DismissDeleteFile,
-    /// Reorder the files pane. Local to the pane: nothing is refetched.
     SetFileSort {
         sort: FileSort,
     },
@@ -245,39 +228,25 @@ pub enum ChatAction {
     SetProviderQuery {
         query: String,
     },
-    /// The model menu's field. Clearing the filter also re-homes the highlight,
-    /// because the row it pointed at may no longer be there.
     SetModelQuery {
         query: String,
     },
     ToggleModelMenu,
     ToggleThinkingMenu,
     ToggleHeaderMenu,
-    /// Put every anchored surface away: the model and thinking pickers, the
-    /// access popover, the header menu, the files sort menu, and the two row
-    /// menus. Escape asks for this, and so does a press away from any of them.
     CloseMenus,
     ToggleWorkspaceCollapsed {
         workspace_id: String,
     },
-    /// Expand or collapse the subagent sessions nested under one parent. The
-    /// selected conversation never changes: collapsing hides rows, not context.
     ToggleSubagentsCollapsed {
         parent_id: String,
     },
     ToggleWrapDiffs,
-    /// A settings save landed: clear the draft's messages and confirm it.
     SettingsSaved,
-    /// The confirmation has been up long enough.
     ClearSettingsSaved,
-    /// Save was pressed on a section that cannot be written as typed, so the
-    /// field messages are due.
     SettingsSaveBlocked,
-    /// Put every field back to what is saved.
     DiscardSettings,
-    /// Hide or show changed lines that differ only in whitespace.
     ToggleDiffWhitespace,
-    /// Fold one hunk of one file, or unfold it.
     ToggleDiffHunk {
         path: String,
         hunk: usize,
@@ -297,16 +266,12 @@ pub enum ChatAction {
     SetDirPickerOpen {
         open: bool,
     },
-    /// Open the SSH workspace modal at step one (empty command) or close it.
     SetSshPickerOpen {
         open: bool,
     },
-    /// Step one was submitted: remember the command and wait on the server.
     SshPickerCommand {
         command: String,
     },
-    /// The server reached the machine. Carries its home directory and the
-    /// first listing, so the modal moves straight to step two.
     SshPickerConnected {
         command: String,
         home: String,
@@ -314,17 +279,13 @@ pub enum ChatAction {
         parent: Option<String>,
         entries: Vec<ServerDirectoryEntry>,
     },
-    /// A folder was listed while browsing.
     SshPickerListed {
         path: String,
         parent: Option<String>,
         entries: Vec<ServerDirectoryEntry>,
     },
-    /// Return from the folder step to the command step, keeping the command.
     SshPickerBack,
-    /// A connect or listing round trip is in flight.
     SshPickerPending,
-    /// The server refused the command, the machine or the folder.
     SshPickerFailed {
         message: String,
     },
@@ -340,7 +301,6 @@ pub enum ChatAction {
     SetGithubRepos {
         repos: Vec<String>,
     },
-    /// Make this workspace the one the drawer and the next session use.
     ChooseWorkspace {
         workspace_id: String,
     },
@@ -370,21 +330,16 @@ pub enum ChatAction {
     SetAttachError {
         message: Option<String>,
     },
-    /// Fresh disk scan shown by the `/skills` picker. `roots` is carried so
-    /// the empty state names the folder that was actually searched.
     SkillsLoaded {
         roots: Vec<std::path::PathBuf>,
         skills: Vec<crate::skills::Skill>,
     },
-    /// The draft became a skill command. The key is the exact draft so a stale
-    /// highlight can never point at a different filter.
     OpenSkillPalette {
         draft: String,
     },
     MoveSkillPalette {
         index: usize,
     },
-    /// Escape on a skill command. The same draft keeps it shut; typing reopens.
     DismissSkillPalette {
         draft: String,
     },
@@ -409,17 +364,13 @@ pub enum ChatAction {
     BalanceLoaded {
         balances: Vec<ri_sdk::protocol::ProviderBalance>,
     },
-    /// Answer to `GetLimits` or `SetProviderCeiling`: the whole page's data,
-    /// because ceilings, windows and resets all move together.
     LimitsLoaded {
         plans: Vec<ri_sdk::protocol::PlanLimits>,
         generated_at: i64,
     },
-    /// Open the ceiling editor on one window, or close it.
     SetCeilingTarget {
         target: Option<crate::state::CeilingTarget>,
     },
-    /// Why the last ceiling did not save. Cleared when the editor reopens.
     SetLimitsError {
         message: Option<String>,
     },
@@ -503,9 +454,6 @@ pub enum ChatAction {
     Interrupted {
         session_id: String,
     },
-    /// The engine folded finished work into a summary by itself. A quiet divider
-    /// in the transcript states what the fold released, so the reader does not
-    /// mistake a compaction for a turn that lost messages.
     ContextCompacted {
         session_id: String,
         folded_messages: usize,
@@ -525,18 +473,14 @@ pub enum ChatAction {
         artifact_chip: Option<ArtifactChip>,
         content_blocks: Option<Vec<ContentBlock>>,
     },
-    /// Pull one qued prompt out of the queue and drop it into the transcript as
-    /// the steer that is now running. The transport send is the caller's.
     SterQueued {
         session_id: String,
         id: String,
     },
-    /// Drop one qued prompt. The draft and the transcript are not involved.
     RemoveQueued {
         session_id: String,
         id: String,
     },
-    /// Move one qued prompt earlier (-1) or later (+1). Order is the queue.
     MoveQueued {
         session_id: String,
         id: String,

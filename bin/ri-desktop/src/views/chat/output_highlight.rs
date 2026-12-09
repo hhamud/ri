@@ -1,11 +1,3 @@
-//! Language-aware cached syntax highlighting adapter for tool outputs (`read`,
-//! `write`, `edit`, `bash`, `search`, JSON, and unified diffs).
-//!
-//! Resolves the target file's programming language from both
-//! `tool_presentation.file_path` and `tool_args` JSON (`path`, `file_path`,
-//! `target_file`, `filename`), then delegates lexing and UI-thread `Rc` LRU
-//! caching to [`crate::syntax`].
-
 use crate::syntax::{CachedHighlight, Language, cached_highlight, resolve_hsla, resolve_styles};
 
 use super::*;
@@ -18,7 +10,6 @@ pub(in crate::views::chat) struct OutputHighlightSpec {
 }
 
 impl OutputHighlightSpec {
-    /// Subtle language badge for code/config/diff tool outputs, or `None` for generic logs.
     pub(in crate::views::chat) fn badge(self) -> Option<&'static str> {
         match self.lang {
             Language::Terminal | Language::Plain => None,
@@ -28,8 +19,6 @@ impl OutputHighlightSpec {
     }
 }
 
-/// Extract a file path from `tool_presentation.file_path` or `tool_args` JSON
-/// (`path`, `file_path`, `target_file`, `filename`) without full JSON DOM allocation.
 pub(in crate::views::chat) fn extract_tool_file_path<'a>(
     presentation_path: Option<&'a str>,
     tool_args: Option<&'a str>,
@@ -172,8 +161,6 @@ pub(in crate::views::chat) fn cached_tool_output(
     )
 }
 
-/// Render a cached highlighted tool output body, preserving per-line
-/// cross-line text selection and natural line wrapping.
 pub(in crate::views::chat) fn highlighted_output_body(
     theme: Theme,
     prose: &Option<ProseHost>,

@@ -23,8 +23,6 @@ use menus::{model_menu, short_model_name, thinking_menu};
 use palette::skill_palette;
 
 pub fn context_bar(_theme: Theme, _state: &AppState) -> impl IntoElement {
-    // The token meter used to sit between the transcript and the composer.
-    // The mock keeps that fact on the status line under the pill instead.
     div().id("context-bar")
 }
 
@@ -38,7 +36,6 @@ pub(in crate::views::chat) fn fmt_tokens(n: usize) -> String {
     }
 }
 
-/// Queue marker matching Electron's ChatInput: → for steer, ↳ for follow-up.
 pub fn queued_arrow(mode: &PromptMode) -> &'static str {
     match mode {
         PromptMode::FollowUp => "↳",
@@ -46,12 +43,6 @@ pub fn queued_arrow(mode: &PromptMode) -> &'static str {
     }
 }
 
-/// The line under the composer.
-///
-/// A delegated session says where its messages go before it says how to send
-/// them: typing into a subagent's composer must not read as messaging the main
-/// session. Everything else keeps the send/steer contract, plus the `/skills`
-/// affordance main's inline hint used to spell out.
 pub(in crate::views::chat) fn composer_hint(
     state: &AppState,
     show_steer_hint: bool,
@@ -74,12 +65,6 @@ pub(in crate::views::chat) fn composer_hint(
     }
 }
 
-/// `draft` is the composer field's text. The draft lives on the input entity,
-/// not on `AppState`, so the caller passes it: the `/skills` filter and the
-/// Send button's enabled state both read it. A staged skill keeps Send live
-/// with an empty draft, because the skill body is the prompt.
-// A render function's arguments are its layout inputs; bundling them into a
-// struct would add a type used exactly once.
 #[allow(clippy::too_many_arguments)]
 pub fn composer_chrome(
     theme: Theme,
@@ -88,8 +73,6 @@ pub fn composer_chrome(
     show_steer_hint: bool,
     draft: &str,
     width_px: f32,
-    // The `/skills` list's scroll position, so ↑/↓ can keep the highlighted
-    // row on screen.
     palette_scroll: &ScrollHandle,
     handlers: ComposerHandlers,
 ) -> impl IntoElement {
@@ -110,11 +93,6 @@ pub fn composer_chrome(
         .filter(|s| !s.is_empty())
         .or_else(|| state.models.first().map(|m| m.id.clone()))
         .unwrap_or_else(|| "No model".into());
-    // The ring is the near-term number: the active model's provider, and only
-    // that provider's busiest window with a ceiling. A provider with no windows
-    // at all — an API key is billed by the token — has nothing to show, so the
-    // composer draws no ring at all rather than an empty circle, and never
-    // borrows another provider's figure.
     let active_provider = state
         .models
         .iter()
@@ -125,8 +103,6 @@ pub fn composer_chrome(
         .as_ref()
         .and_then(|limits| limits.ring_window(active_provider.as_deref()))
         .cloned();
-    // A level picked before the session existed is the choice in force until
-    // that session arrives and takes it.
     let thinking = session
         .map(|s| s.thinking_level)
         .or(state.pending_thinking_level)
@@ -163,9 +139,6 @@ pub fn composer_chrome(
             .child(label)
             .child(icon_at(Icon::ChevronDown, ICON_XS).text_color(theme.brand))
     };
-    // Both pickers hang off the chips in this one container, so a press on
-    // either chip is the toggle and a press on a menu is the menu; anything
-    // else puts the picker away.
     let model_chip = click_away(
         state.model_menu_open || state.thinking_menu_open,
         handlers.on_press_away.clone(),
@@ -444,9 +417,6 @@ pub fn composer_chrome(
                                                                 .child("Stop"),
                                                         )
                                                     })
-                                                    // The queue's size, where the sending
-                                                    // happens: a prompt is waiting and the
-                                                    // reader can see it without looking up.
                                                     .when(handlers.qued_count > 0, |el| {
                                                         el.child(
                                                             div()

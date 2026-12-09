@@ -1,20 +1,3 @@
-//! Dedicated 64-byte cache-line-aligned in-RAM trigram + SIMD search engine.
-//!
-//! Complements `fff-search` (which powers fuzzy path discovery in `find`):
-//! - Shares zero-copy `Arc<CachedFile>` buffers and SIMD `memchr` line-start
-//!   tables directly with [`FileContentCache`] (zero duplicate RAM, zero
-//!   per-call `open`/`mmap` syscalls, zero line truncation).
-//! - Indexes ASCII-lowercased 3-byte trigrams into a hybrid posting structure:
-//!   compact inline sorted `u32` arrays for rare trigrams (<= 24 files) and
-//!   64-byte cache-line-aligned `u64` bitsets (`[u64; 8]` per cache line) for
-//!   common trigrams, enabling L1/L2-friendly bitwise intersection.
-//! - Applies `path` and `glob` scope filters *before* scanning a single file byte.
-//! - Runs SIMD `memchr::memmem`, `aho_corasick` (Teddy SIMD), or `regex::bytes`
-//!   directly over the in-RAM file slices.
-//! - Caches formatted query responses in 16 `#[repr(C, align(64))]` shards
-//!   stamped with a cache-line-aligned `AtomicU64` workspace generation epoch
-//!   bumped on every `write`, `edit`, or `sync`.
-
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -36,27 +19,17 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::cache::{CachedFile, FileContentCache, StatStamp};
 use crate::protocol::{GrepCaseMode, GrepOutputMode, GrepSearchMode};
 
-/// Maximum total text bytes held in the in-RAM search index (256 MiB).
-/// Workspaces larger than this mark `overflowed = true` and fall back to
-/// `fff-search` so no file is ever silently skipped.
 const MAX_INDEXED_TOTAL_BYTES: usize = 256 * 1024 * 1024;
-/// Maximum single file size indexed into the trigram table (8 MiB).
 const MAX_INDEXED_FILE_BYTES: u64 = 8 * 1024 * 1024;
-/// Posting lists up to this cardinality stay as compact sorted `Vec<u32>`.
 const SMALL_POSTING_THRESHOLD: usize = 24;
-/// Candidate count above which SIMD content scanning fans out across `rayon`.
 const PARALLEL_SCAN_THRESHOLD: usize = 16;
-/// Number of 64-byte cache-line-aligned shards in the query result cache.
 const QUERY_CACHE_SHARDS: usize = 16;
-/// Max cached query responses per shard (512 total).
 const MAX_QUERIES_PER_SHARD: usize = 32;
 
-/// One 64-byte CPU cache line holding 512 file presence bits (`8 * u64`).
 #[repr(C, align(64))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CacheLineWords(pub [u64; 8]);
 
-/// 64-byte cache-line-aligned bitset for fast SIMD/auto-vectorized intersection.
 #[derive(Clone, Debug, Default)]
 pub struct AlignedBitset {
     lines: Vec<CacheLineWords>,
@@ -66,7 +39,7 @@ pub struct AlignedBitset {
 impl AlignedBitset {
     #[inline]
     fn ensure_bit(&mut self, bit: usize) {
-        let line_idx = bit >> 9; // / 512
+        let line_idx = bit >> 9;
         if line_idx >= self.lines.len() {
             self.lines.resize(line_idx + 1, CacheLineWords::default());
         }
@@ -127,8 +100,6 @@ impl AlignedBitset {
         self.count == 0
     }
 
-    /// In-place cache-line-aligned bitwise AND (`self &= other`).
-    /// Returns `true` if any bit remains set.
     #[inline]
     pub fn intersect_with(&mut self, other: &Self) -> bool {
         let min_lines = self.lines.len().min(other.lines.len());
@@ -137,7 +108,6 @@ impl AlignedBitset {
         for i in 0..min_lines {
             let dst = &mut self.lines[i].0;
             let src = &other.lines[i].0;
-            // Fixed 8-word unrolled loop aligns cleanly to a single 64B cache line.
             for w in 0..8 {
                 dst[w] &= src[w];
                 total += dst[w].count_ones() as usize;
@@ -147,7 +117,6 @@ impl AlignedBitset {
         total > 0
     }
 
-    /// Append all set bit indices as `u32` in ascending order.
     pub fn collect_ids(&self, out: &mut Vec<u32>) {
         out.reserve(self.count);
         for (line_idx, line) in self.lines.iter().enumerate() {
@@ -168,8 +137,6 @@ impl AlignedBitset {
     }
 }
 
-/// Hybrid trigram posting list: tiny sorted `u32` slice for rare trigrams,
-/// promoting automatically to a 64-byte-aligned bitset for common trigrams.
 #[derive(Clone, Debug)]
 enum PostingList {
     Small(Vec<u32>),
@@ -239,7 +206,6 @@ impl PostingList {
     }
 }
 
-/// Generation epoch isolated on its own 64-byte cache line to avoid false sharing.
 #[repr(C, align(64))]
 pub struct AlignedEpoch {
     value: AtomicU64,
@@ -265,7 +231,6 @@ impl AlignedEpoch {
     }
 }
 
-/// Cache key for generation-stamped query responses.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct QueryCacheKey {
     query: Option<String>,
@@ -287,7 +252,6 @@ struct QueryCacheInner {
     order: VecDeque<QueryCacheKey>,
 }
 
-/// Each query-cache shard occupies its own 64-byte cache line.
 #[repr(C, align(64))]
 pub struct QueryCacheShard {
     inner: RwLock<QueryCacheInner>,
@@ -376,7 +340,6 @@ impl IndexInner {
     fn upsert(&mut self, rel_path: String, cached: Arc<CachedFile>, trigrams: Box<[u32]>) -> bool {
         let new_bytes = cached.content.len();
         if let Some(&existing_id) = self.path_to_id.get(&rel_path) {
-            // Update in-place: remove old trigram postings, insert new ones.
             if let Some(old) = self.files[existing_id as usize].take() {
                 self.total_bytes = self.total_bytes.saturating_sub(old.cached.content.len());
                 for &tg in old.trigrams.iter() {
@@ -464,7 +427,6 @@ impl IndexInner {
         }
         lists.sort_unstable_by_key(|l| l.len());
 
-        // Fast path: rarest trigram is a small sorted slice (zero bitset allocation).
         if let PostingList::Small(smallest) = lists[0] {
             let rest = &lists[1..];
             let mut out = Vec::with_capacity(smallest.len());
@@ -479,7 +441,6 @@ impl IndexInner {
             return out;
         }
 
-        // Cache-line-aligned bitset intersection path.
         let mut acc = match lists[0] {
             PostingList::Bitset(bs) => bs.clone(),
             PostingList::Small(_) => unreachable!(),
@@ -518,7 +479,6 @@ impl IndexInner {
     }
 }
 
-/// Search parameters consumed by [`CacheAlignedSearchIndex::search`].
 pub struct SearchQuery<'a> {
     pub query: Option<&'a str>,
     pub patterns: Option<&'a [String]>,
@@ -534,30 +494,15 @@ pub struct SearchQuery<'a> {
     pub limit: usize,
 }
 
-/// Outcome of a search against [`CacheAlignedSearchIndex`].
 pub enum SearchOutcome {
-    /// Served completely from the in-RAM cache-aligned index.
     Handled(String),
-    /// Index cannot serve this query (e.g. `Fuzzy` mode or >256 MiB workspace
-    /// overflow); caller should fall back to `fff-search`.
     FallbackToFff,
 }
 
-/// Returns `true` when `workspace` itself has a `.git` path component in its
-/// ancestor chain (e.g., `ri` session worktrees at `<repo>/.git/ri-worktrees/<id>`).
-///
-/// `fff-search` 0.11's ripgrep walker checks `is_git_file(abs_path)` across all
-/// path components of the absolute path, which skips 100% of files whenever the
-/// workspace root lives inside `.git/...`. Detecting this lets us walk files
-/// directly with `ignore::WalkBuilder`, filtering `.git` strictly on paths
-/// *relative* to the workspace root.
 pub fn workspace_has_dotgit_ancestor(workspace: &Path) -> bool {
     workspace.components().any(|c| c.as_os_str() == ".git")
 }
 
-/// Parallel `.gitignore`-aware workspace file collector that filters `.git`
-/// strictly on relative path components so workspaces inside `.git/ri-worktrees/<id>`
-/// index every file normally.
 pub fn walk_workspace_files(workspace: &Path) -> Vec<(String, PathBuf)> {
     let is_git_repo = workspace.join(".git").exists();
     let threads = std::thread::available_parallelism()
@@ -571,9 +516,6 @@ pub fn walk_workspace_files(workspace: &Path) -> Vec<(String, PathBuf)> {
         .git_exclude(true)
         .git_global(true)
         .ignore(true)
-        // Do not inherit ignore rules from ancestor directories above `workspace`
-        // (prevents a parent repo's `.gitignore` from masking a worktree nested
-        // under `.git/ri-worktrees/<id>`).
         .parents(false)
         .require_git(false)
         .follow_links(false)
@@ -612,24 +554,17 @@ pub fn walk_workspace_files(workspace: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
-/// In-RAM summary of one indexed workspace file (zero syscalls on query).
 #[derive(Debug, Clone)]
 pub struct IndexedFileStat {
     pub rel_path: String,
-    /// Exact line count for indexed UTF-8 text files; `None` for binary/oversized files.
     pub lines: Option<usize>,
-    /// File size in bytes.
     pub bytes: u64,
 }
 
-/// Dedicated 64-byte cache-line-aligned in-RAM content search engine.
 pub struct CacheAlignedSearchIndex {
     workspace: PathBuf,
     dotgit_ancestor: bool,
     inner: RwLock<IndexInner>,
-    /// Sorted `(rel_path, size_bytes)` of all discovered non-ignored files in
-    /// the workspace (including binary and large files), used to serve `find`
-    /// (`files`, `dirs`, `stats`, `include_stats`) in RAM with zero syscalls.
     all_paths: RwLock<Vec<(String, u64)>>,
     epoch: AlignedEpoch,
     query_cache: QueryCache,
@@ -666,7 +601,6 @@ impl CacheAlignedSearchIndex {
         self.epoch.load()
     }
 
-    /// Snapshot of all discovered workspace-relative file paths (sorted).
     pub fn all_paths_snapshot(&self) -> Vec<String> {
         self.all_paths
             .read()
@@ -675,8 +609,6 @@ impl CacheAlignedSearchIndex {
             .collect()
     }
 
-    /// Snapshot of all discovered workspace files with exact in-RAM line counts
-    /// and byte sizes (sorted by relative path, zero syscalls).
     pub fn file_stats_snapshot(&self) -> Vec<IndexedFileStat> {
         let paths = self.all_paths.read();
         let guard = self.inner.read();
@@ -698,8 +630,6 @@ impl CacheAlignedSearchIndex {
         out
     }
 
-    /// Look up cached `(Option<line_count>, size_bytes)` for a single relative
-    /// path in O(1) without touching disk.
     pub fn lookup_file_stat(&self, rel: &str) -> Option<(Option<usize>, u64)> {
         {
             let guard = self.inner.read();
@@ -716,9 +646,6 @@ impl CacheAlignedSearchIndex {
             .map(|idx| (None, paths[idx].1))
     }
 
-    /// Ensure the initial full workspace index has been built from `picker`
-    /// (or via the direct parallel walker when `workspace` lives under `.git/`).
-    /// Multiple concurrent callers safely coalesce onto a single build.
     pub fn ensure_initialized(&self, picker: &SharedFilePicker, cache: &FileContentCache) {
         if self.is_ready() {
             return;
@@ -744,10 +671,6 @@ impl CacheAlignedSearchIndex {
         self.build_cond.notify_all();
     }
 
-    /// Incrementally synchronize the in-RAM trigram index against `fff-search`'s
-    /// live file list (or directly via [`walk_workspace_files`] when `workspace`
-    /// has a `.git` ancestor or `fff-search` yields zero files). Unchanged files
-    /// (matching `StatStamp`) are skipped with zero disk reads and zero re-indexing.
     pub fn sync_from_picker(&self, picker: &SharedFilePicker, cache: &FileContentCache) {
         let mut picker_entries: Vec<(String, PathBuf)> = if self.dotgit_ancestor {
             Vec::new()
@@ -775,7 +698,6 @@ impl CacheAlignedSearchIndex {
             picker_entries = walk_workspace_files(&self.workspace);
         }
 
-        // Snapshot current stamps so we can stat-check & load outside the write lock.
         let existing_stamps: FxHashMap<String, StatStamp> = {
             let guard = self.inner.read();
             let mut map = FxHashMap::with_capacity_and_hasher(guard.live_count, Default::default());
@@ -792,7 +714,6 @@ impl CacheAlignedSearchIndex {
             .cloned()
             .collect();
 
-        // Parallel stat + load + trigram extraction only for new or stat-changed files.
         enum LoadItem {
             Indexed(String, u64, Arc<CachedFile>, Box<[u32]>),
             TooLarge(String, u64),
@@ -818,7 +739,6 @@ impl CacheAlignedSearchIndex {
                     return LoadItem::UnchangedOrBinary(rel.clone(), size);
                 }
                 let Ok(cached) = cache.get_or_load(abs) else {
-                    // Binary or non-UTF-8 file: keep path + size for `find`, skip trigram index.
                     return LoadItem::UnchangedOrBinary(rel.clone(), size);
                 };
                 let trigrams = extract_unique_trigrams(cached.content.as_bytes());
@@ -864,8 +784,6 @@ impl CacheAlignedSearchIndex {
         }
     }
 
-    /// Synchronously upsert a single file after `write` or `edit`, reusing the
-    /// exact `Arc<CachedFile>` already built by [`FileContentCache`].
     pub fn upsert_file(&self, rel_path: &str, cached: Arc<CachedFile>) {
         let size = cached.stamp.size;
         {
@@ -888,7 +806,6 @@ impl CacheAlignedSearchIndex {
         self.epoch.bump();
     }
 
-    /// Synchronously remove a deleted file from the trigram index.
     pub fn remove_file(&self, rel_path: &str) {
         {
             let mut paths = self.all_paths.write();
@@ -902,7 +819,6 @@ impl CacheAlignedSearchIndex {
         }
     }
 
-    /// Execute a content search directly against the cache-aligned in-RAM index.
     pub fn search(&self, q: &SearchQuery<'_>, cache: &FileContentCache) -> Result<SearchOutcome> {
         if matches!(q.mode, GrepSearchMode::Fuzzy) && !self.dotgit_ancestor {
             return Ok(SearchOutcome::FallbackToFff);
@@ -927,7 +843,6 @@ impl CacheAlignedSearchIndex {
             return Ok(SearchOutcome::Handled(hit.to_string()));
         }
 
-        // Build matcher + extract required trigrams before taking index read lock.
         enum CompiledMatcher {
             LiteralExact(Vec<u8>),
             Aho(AhoCorasick),
@@ -1003,7 +918,6 @@ impl CacheAlignedSearchIndex {
             }
         };
 
-        // Snapshot candidate files under a short read lock (zero disk syscalls!).
         let (mut candidates, mut total_files) = {
             let guard = self.inner.read();
             if guard.overflowed && !self.dotgit_ancestor {
@@ -1023,7 +937,6 @@ impl CacheAlignedSearchIndex {
                 CandidatePlan::Union(None) => guard.all_live_ids(),
             };
 
-            // Pre-filter by `path` scope and `glob` BEFORE scanning any file bytes!
             let mut filtered: Vec<(String, Arc<CachedFile>)> = Vec::with_capacity(raw_ids.len());
             for id in raw_ids {
                 let Some(f) = guard.files.get(id as usize).and_then(|s| s.as_ref()) else {
@@ -1043,10 +956,6 @@ impl CacheAlignedSearchIndex {
             (filtered, guard.live_count)
         };
 
-        // Direct single-file fallback: if the caller explicitly scoped `path` to
-        // an existing file on disk that isn't in the trigram index (e.g., a
-        // gitignored file or one created outside the worker before sync), load
-        // and scan it directly via `FileContentCache`.
         if candidates.is_empty() {
             if let Some(scope_rel) = q.scope {
                 let already_indexed = self.inner.read().path_to_id.contains_key(scope_rel);
@@ -1064,7 +973,6 @@ impl CacheAlignedSearchIndex {
 
         let files_searched = candidates.len();
 
-        // Scan one candidate file in RAM and collect matching 0-based line numbers.
         let scan_file = |file: &CachedFile, max_for_file: usize| -> Vec<usize> {
             let bytes = file.content.as_bytes();
             let mut matched_lines: Vec<usize> = Vec::new();
@@ -1115,8 +1023,6 @@ impl CacheAlignedSearchIndex {
             matched_lines
         };
 
-        // Run single-threaded for small candidate sets (zero rayon overhead), or
-        // parallel across `rayon` when scanning many candidate files.
         let per_file_hits: Vec<(usize, Vec<usize>)> = if candidates.len() >= PARALLEL_SCAN_THRESHOLD
         {
             candidates
@@ -1153,7 +1059,6 @@ impl CacheAlignedSearchIndex {
             format_search_hits(&candidates, &per_file_hits, q)
         };
 
-        // Populate query cache only if workspace epoch hasn't moved mid-search.
         if self.epoch.load() == epoch {
             self.query_cache
                 .insert(cache_key, epoch, Arc::from(output.as_str()));
@@ -1254,7 +1159,6 @@ fn pack_trigram(b0: u8, b1: u8, b2: u8) -> u32 {
         | (b2.to_ascii_lowercase() as u32)
 }
 
-/// Extract the deduplicated set of ASCII-lowercased 3-byte trigrams from a file.
 fn extract_unique_trigrams(bytes: &[u8]) -> Box<[u32]> {
     if bytes.len() < 3 {
         return Box::new([]);
@@ -1267,7 +1171,6 @@ fn extract_unique_trigrams(bytes: &[u8]) -> Box<[u32]> {
     set.into_iter().collect::<Vec<u32>>().into_boxed_slice()
 }
 
-/// Extract unique trigrams from a literal search query.
 fn extract_query_trigrams(bytes: &[u8]) -> Vec<u32> {
     if bytes.len() < 3 {
         return Vec::new();
@@ -1281,9 +1184,6 @@ fn extract_query_trigrams(bytes: &[u8]) -> Vec<u32> {
     out
 }
 
-/// Conservatively extract guaranteed literal trigrams from a regex pattern.
-/// Returns empty when top-level alternation (`|`) or uncertain quantifiers make
-/// no literal substring guaranteed (zero false negatives).
 fn extract_regex_literal_trigrams(pattern: &str) -> Vec<u32> {
     let bytes = pattern.as_bytes();
     let mut paren_depth = 0usize;
@@ -1307,7 +1207,6 @@ fn extract_regex_literal_trigrams(pattern: &str) -> Vec<u32> {
         }
 
         if b == b'|' && paren_depth == 0 {
-            // Top-level alternation: no single literal run is guaranteed.
             return Vec::new();
         }
 
@@ -1316,7 +1215,6 @@ fn extract_regex_literal_trigrams(pattern: &str) -> Vec<u32> {
                 break;
             }
             let next = bytes[i + 1];
-            // Escaped regex punctuation is a literal character; classes (\d, \w, \s, \b, ...) break runs.
             let is_escaped_literal = !next.is_ascii_alphanumeric();
             let optional_after = is_optional_quantifier(bytes, i + 2);
             if paren_depth == 0 && is_escaped_literal && !optional_after {
@@ -1449,10 +1347,8 @@ fn matches_scope(rel_path: &str, scope: Option<&str>) -> bool {
             && rel_path.as_bytes()[prefix.len()] == b'/')
 }
 
-/// Zero-allocation symbol/definition line classifier across common languages.
 fn is_definition_line(line: &str) -> bool {
     let mut s = line.trim_start();
-    // Strip leading visibility/qualifier prefixes (`pub`, `pub(crate)`, `export`, `async`, `unsafe`, `default`, `abstract`, `static`, `const`, `extern`).
     loop {
         if let Some(rest) = s.strip_prefix("pub(") {
             if let Some(close) = rest.find(')') {
@@ -1615,7 +1511,6 @@ mod tests {
             ),
         );
 
-        // Literal search returns untruncated >2 KiB line
         let res = idx
             .search(
                 &SearchQuery {
@@ -1643,7 +1538,6 @@ mod tests {
             "line should not be truncated"
         );
 
-        // definitions_only filters out usages in beta.rs and keeps struct def in alpha.rs
         let defs = idx
             .search(
                 &SearchQuery {
@@ -1669,7 +1563,6 @@ mod tests {
         assert!(defs_out.contains("src/alpha.rs:2:pub struct CageCoordinator"));
         assert!(!defs_out.contains("src/beta.rs"));
 
-        // Regex search with guaranteed literal prefix + alternation fallback
         let re_res = idx
             .search(
                 &SearchQuery {
@@ -1694,7 +1587,6 @@ mod tests {
         };
         assert!(re_out.contains("src/alpha.rs:2:"));
 
-        // Upsert invalidates cached query via epoch bump immediately
         let prev_epoch = idx.epoch();
         idx.upsert_file(
             "src/gamma.rs",
@@ -1733,7 +1625,6 @@ mod tests {
         let wt = tmp.path().join(".git/ri-worktrees/session-1234");
         fs::create_dir_all(wt.join("src")).unwrap();
         fs::create_dir_all(wt.join("target")).unwrap();
-        // Worktree `.git` pointer file (exact layout used by ri session worktrees).
         fs::write(wt.join(".git"), "gitdir: ../../worktrees/session-1234\n").unwrap();
         fs::write(wt.join(".gitignore"), "target/\nignored.txt\n").unwrap();
         fs::write(wt.join("justfile"), "sg:\n    echo sg-recipe\n").unwrap();
@@ -1760,7 +1651,6 @@ mod tests {
         );
         assert!(!paths.iter().any(|p| p.starts_with("target/")));
 
-        // 2-char query ("sg") scoped to justfile
         let res = idx
             .search(
                 &SearchQuery {
@@ -1785,7 +1675,6 @@ mod tests {
         };
         assert!(out.contains("justfile:1:sg:"), "out={out}");
 
-        // Direct single-file scope fallback works even on a gitignored file
         let ig_res = idx
             .search(
                 &SearchQuery {

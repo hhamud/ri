@@ -1,10 +1,3 @@
-//! Unified FTS5 keyword search (plan §5.5 "Search: FTS5 keyword search
-//! only — no embeddings in v1").
-//!
-//! One `workspace_fts` virtual table covers todos, context.md, workspace
-//! files and routed inbox items. The desktop calls this from ⌘⇧F with
-//! optional filter chips (scope).
-
 use ri_sdk::protocol::workspace::SearchResult;
 use sqlx::Row;
 
@@ -14,14 +7,11 @@ pub struct SearchRepository {
     pub(crate) read_pool: sqlx::SqlitePool,
 }
 
-/// Kinds that can be searched.
 pub const KIND_TODO: &str = "todo";
 pub const KIND_CONTEXT: &str = "context";
 pub const KIND_FILE: &str = "file";
 
 impl SearchRepository {
-    /// Full-text query. `scope` filters kinds (todo/context/file/inbox);
-    /// `workspace_id` narrows to one workspace (None = everywhere).
     pub async fn query(
         &self,
         query: &str,
@@ -31,7 +21,6 @@ impl SearchRepository {
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        // FTS5 needs a valid query; wrap bare words safely.
         let fts_query = fts_query_string(query);
         let scope = scope.unwrap_or(&[]);
 
@@ -94,7 +83,6 @@ impl SearchRepository {
         Ok(rows.into_iter().collect())
     }
 
-    /// Index (or re-index) a workspace file's metadata into FTS.
     pub async fn index_file(
         &self,
         workspace_id: &str,
@@ -121,9 +109,6 @@ impl SearchRepository {
         Ok(())
     }
 
-    /// Search chat history (plan §6.3: ⌘⇧F across chat history too) via the
-    /// external-content `messages_fts` index, falling back to `LIKE` only for
-    /// punctuation-only queries that yield no FTS tokens.
     pub async fn query_chat(
         &self,
         query: &str,
@@ -199,9 +184,6 @@ impl SearchRepository {
             .collect())
     }
 
-    /// Search artifact versions (plan §6.3: unified search covers artifacts)
-    /// via the external-content `artifact_versions_fts` index, falling back to
-    /// `LIKE` only for punctuation-only queries.
     pub async fn query_artifacts(
         &self,
         query: &str,
@@ -272,8 +254,6 @@ impl SearchRepository {
     }
 }
 
-/// Build an FTS5 MATCH expression from a user query: quote each token,
-/// AND them, allow `*` prefix on the last token for incremental search.
 pub fn fts_query_string(query: &str) -> String {
     let tokens: Vec<&str> = query.split_whitespace().collect();
     if tokens.is_empty() {
@@ -291,7 +271,6 @@ pub fn fts_query_string(query: &str) -> String {
                 return String::new();
             }
             if i == tokens.len() - 1 && cleaned.ends_with('*') {
-                // user already typed a prefix wildcard
                 format!("\"{}\"", cleaned)
             } else {
                 format!("\"{}\"*", cleaned)
@@ -300,13 +279,11 @@ pub fn fts_query_string(query: &str) -> String {
         .filter(|p| !p.is_empty())
         .collect();
     if parts.is_empty() {
-        // Fall back to a match-nothing query.
         return "\"__nomatch__\"".to_string();
     }
     parts.join(" AND ")
 }
 
-/// Extract a query-relevant snippet from indexed content.
 fn make_snippet(content: &str, query: &str, max_len: usize) -> String {
     let query_lower = query.to_lowercase();
     let hay = content.to_lowercase();
@@ -448,9 +425,6 @@ mod tests {
 
     #[tokio::test]
     async fn search_stays_under_100ms_at_scale() {
-        // P2 gate: "search <100 ms". Seed 10k todos + context + chat
-        // history + artifacts (the full unified search the dispatch runs:
-        // query() + query_chat + query_artifacts), then measure.
         let (store, _dir) = crate::workspaces::tests::test_store().await;
         let ws = store
             .workspaces()
@@ -480,7 +454,6 @@ mod tests {
             .await
             .unwrap();
 
-        // Chat history: one session with 4k user/assistant messages.
         sqlx::query("INSERT INTO sessions (id, profile_id, title, workspace_id) VALUES ('s-scale','','Scale chat',?)")
             .bind(&ws.id)
             .execute(&store.db)
@@ -499,7 +472,6 @@ mod tests {
             .await
             .unwrap();
         }
-        // Artifacts: 200 versions.
         for i in 0..200 {
             sqlx::query(
                 "INSERT INTO artifact_versions (session_id, title, content) VALUES ('s-scale', ?, ?)",
@@ -511,15 +483,11 @@ mod tests {
             .unwrap();
         }
 
-        // Warm up once (cold pages/caches), then time the median of 3 runs
-        // so a busy CI machine doesn't flake the <100 ms gate.
         let _ = store.search().query("unique words", None).await.unwrap();
         let mut samples = Vec::new();
         for _ in 0..3 {
             let start = std::time::Instant::now();
             let hits = store.search().query("unique words", None).await.unwrap();
-            // Dispatch also appends chat + artifact hits (plan §6.3) unless
-            // scoped out — mirror that here so the gate covers the real path.
             let chat = store.search().query_chat("unique words", 20).await.unwrap();
             let artifacts = store
                 .search()

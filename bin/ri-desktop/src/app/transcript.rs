@@ -6,12 +6,6 @@ const PREWARM_DIFF_MIN_BYTES: usize = 4 * 1024;
 const PREWARM_MD_MAX_MESSAGES: usize = 24;
 
 impl RiApp {
-    /// Keep the virtualized transcript in step with the session, and report how
-    /// many items it should hold.
-    ///
-    /// Done here rather than threaded through every place that mutates messages:
-    /// a few integer comparisons per frame, and it needs no cooperation from the
-    /// reducer, the transport, or history replay.
     pub(super) fn sync_transcript(&mut self, cx: &mut Context<Self>) -> usize {
         let (count, messages_revision, streaming, live, stream_len, reason_len) =
             match self.state.current_session() {
@@ -29,8 +23,6 @@ impl RiApp {
                 }
                 None => (0, 0, false, false, 0, 0),
             };
-        // Recomputed only when the session, message count, or messages revision
-        // changes: a streaming token delta changes none of these.
         let session_id_now = self.state.active_session_id.clone();
         let session_switched = self.transcript_session != session_id_now;
         if session_switched
@@ -48,10 +40,6 @@ impl RiApp {
             TranscriptSync::Reset(want) => {
                 self.transcript_session = session_id;
                 self.expanded.clear();
-                // `reset_with_uniform_height`, not `reset` + `with_uniform_item_height`:
-                // the hint only rewrites items that already exist, so applying it to a
-                // freshly created empty list applies it to nothing. It has to be set at
-                // the moment the items come into being.
                 self.transcript
                     .reset_with_uniform_height(want, px(TRANSCRIPT_HEIGHT_HINT));
                 self.transcript_extent_px = TRANSCRIPT_HEIGHT_HINT;
@@ -64,22 +52,14 @@ impl RiApp {
             }
             TranscriptSync::Append { from, count } => {
                 self.transcript.splice(from..from, count);
-                // A new tool turns the previous aside into a collapsed member.
-                // Its height changes, and splice only measures the new rows.
                 self.remeasure_turn(want);
             }
-            // A shrink is not a width change: keep the average the transcript
-            // had, so the reduced list starts with a plausible extent instead
-            // of counting every off-screen row as zero.
             TranscriptSync::Shrink(want) => self
                 .transcript
                 .reset_with_uniform_height(want, px(self.transcript_extent_px)),
             TranscriptSync::Unchanged => {}
         }
 
-        // Answer tokens only change the height of the final streaming row;
-        // reasoning tokens grow on the work-log head, and live-state flips
-        // change every member's height in the active turn.
         let stream_changed = stream_len != self.transcript_stream_len;
         let stream_started = self.transcript_stream_len == 0 && stream_len > 0;
         let reason_changed = reason_len != self.transcript_reason_len;
@@ -97,16 +77,6 @@ impl RiApp {
         want
     }
 
-    /// What the jump-to-latest pill should say this frame, remembering where
-    /// the tail was for the next one.
-    ///
-    /// Two readings of the list, both already kept for other reasons: the
-    /// distance from the bottom, from the scroll offset and its maximum, and
-    /// how many items exist. While the viewport sits at the tail the item count
-    /// is recorded; everything past that recorded count arrived below the
-    /// reader, which is the number the pill shows. That is why it is not the
-    /// session's unread total: this counts what appeared below *this* viewport
-    /// after the reader left the tail.
     pub(super) fn refresh_jump_pill(&mut self) -> LatestPill {
         let items = self.transcript.item_count();
         let max = f32::from(self.transcript.max_offset_for_scrollbar().y);
@@ -114,9 +84,6 @@ impl RiApp {
         let distance = distance_from_tail(max, offset);
         let pill = latest_pill(distance, items.saturating_sub(self.transcript_tail_items));
         match pill {
-            // At the tail - or in a session too short to scroll: the tail is
-            // what the reader is looking at, so the count starts over and a
-            // dismissal no longer applies.
             LatestPill::Hidden => {
                 self.transcript_tail_items = items;
                 self.latest_pill_dismissed = false;
@@ -130,40 +97,16 @@ impl RiApp {
         pill
     }
 
-    /// Keep the transcript's scroll extent proportional to the panel it is
-    /// drawn in when that panel's width changes.
-    ///
-    /// Item heights are a function of width: narrower panes wrap more, wider
-    /// ones less. GPUI invalidates every cached height when the width changes,
-    /// but then re-measures only the rows that fit in one viewport, so without
-    /// help the rest of the history counts as zero height and the scrollbar
-    /// collapses to a handful of screens - the reader can no longer scroll the
-    /// transcript they had.
-    ///
-    /// The width is observed from the laid-out list (`ListFrame::observed_width`)
-    /// rather than computed from the window: opening the files, artifact, PDF or
-    /// browser pane changes the transcript's width without changing the window.
-    /// By the time a new width is visible here, the list has already discarded
-    /// its heights for one frame, so the average from before the reflow is kept
-    /// and reapplied as a per-item height hint. Rows measured from then on
-    /// replace the hint with their real height.
-    ///
-    /// Height-only resizes need nothing here: GPUI keeps the measured rows and
-    /// adjusts the extent by exactly the viewport delta.
     pub(super) fn sync_transcript_width(&mut self) {
         let observed = self.transcript_observed_width.get();
         if observed <= 0. {
             return;
         }
         if self.transcript_pane_width <= 0. {
-            // First layout: the reset that filled the list already seeded its
-            // extent. Remember the width without disturbing those heights.
             self.transcript_pane_width = observed;
             return;
         }
         if (observed - self.transcript_pane_width).abs() < 0.5 {
-            // The extent describes this width. Keep its average current for
-            // the next reflow, and leave the list alone.
             if let Some(average) = self.transcript_extent_estimate() {
                 self.transcript_extent_px = average;
             }
@@ -171,21 +114,11 @@ impl RiApp {
         }
 
         self.transcript_pane_width = observed;
-        // The clone shares the list's `Rc`; `with_uniform_item_height` consumes
-        // the handle it is called on, so this rewrites the live state without
-        // moving it out of the app.
         self.transcript
             .clone()
             .with_uniform_item_height(px(self.transcript_extent_px));
     }
 
-    /// The average item height the transcript had before a reflow, or `None`
-    /// when there is nothing measured to average yet.
-    ///
-    /// Taken while the extent still describes the old width, this is the best
-    /// estimate available for the new one. It is clamped to a plausible row
-    /// height so a not-yet-measured or corrupted extent cannot turn every row
-    /// into zero or a whole screen.
     fn transcript_extent_estimate(&self) -> Option<f32> {
         let count = self.transcript.item_count();
         let viewport = self.transcript.viewport_bounds();
@@ -305,9 +238,6 @@ impl RiApp {
         rc
     }
 
-    /// Pre-warm recent finalized Markdown/code blocks and the session's latest
-    /// large diff on Tokio's blocking pool, transferring owned results back to
-    /// the UI thread to wrap in `Rc` (zero atomic refcount overhead on paint).
     fn schedule_background_prewarm(
         &mut self,
         sid: Option<&str>,
@@ -425,9 +355,6 @@ impl RiApp {
 }
 
 impl RiApp {
-    /// Single zero-clone row accessor for the virtualized list. Reads the app
-    /// entity once per visible row, borrows `&Message`, and resolves run,
-    /// carried-run, and work-head metadata in O(1) from precomputed tables.
     pub(super) fn transcript_accessors(&self, cx: &Context<Self>) -> TranscriptAccessors {
         let entity = cx.entity();
         let with_row = move |ix: usize,

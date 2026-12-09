@@ -1,5 +1,3 @@
-//! Queued prompts above the composer and the attachment chips inside it.
-
 use crate::callbacks::{ClickHandler, QuedMoveHandler, StrHandler};
 
 use gpui::{
@@ -13,9 +11,6 @@ use crate::state::QueuedPrompt;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::chat::truncate;
 
-/// The qued prompts above the composer. Each row carries a `Steer` control on
-/// its right: it promotes that prompt out of the queue and into the running
-/// answer instead of waiting for the current turn to finish.
 pub(super) fn queued_prompts(
     theme: Theme,
     queued: Vec<QueuedPrompt>,
@@ -30,7 +25,6 @@ pub(super) fn queued_prompts(
         .flex_col()
         .gap(px(5.))
         .mb(px(8.))
-        // The count is the queue's own state, so it is stated once, above it.
         .child(
             div()
                 .id("qued-head")
@@ -101,8 +95,6 @@ pub(super) fn queued_prompts(
                             truncate(&qp.content, 80)
                         )),
                 )
-                // Order is the point of a queue, so reordering is a control and
-                // not a gesture: no drag, no hover-only affordance.
                 .child(qued_control(
                     theme,
                     up_selector,
@@ -145,8 +137,6 @@ pub(super) fn queued_prompts(
         }))
 }
 
-/// One queue control. Disabled at the ends of the list rather than removed, so
-/// the row does not reflow as prompts move.
 fn qued_control(
     theme: Theme,
     id: String,
@@ -229,8 +219,6 @@ pub(super) fn attachment_row(
         }))
 }
 
-/// The skill staged for the next prompt. It sits inside the composer because it
-/// is part of what will be sent, not an attachment to the window.
 pub(super) fn selected_skill_chip(
     theme: Theme,
     skill: &Skill,

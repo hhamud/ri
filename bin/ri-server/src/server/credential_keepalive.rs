@@ -257,8 +257,6 @@ async fn openai_rejects_api_keys_and_requires_subscription_sign_in() {
     ));
     assert!(db.get_provider("custom-name").await.unwrap().is_none());
 
-    // Old installations may already have a minted API key. Never use it for
-    // requests, and let the next browser sign-in replace it atomically.
     db.upsert_provider(&legacy).await.unwrap();
     assert!(matches!(
         db.resolve_provider_credential(

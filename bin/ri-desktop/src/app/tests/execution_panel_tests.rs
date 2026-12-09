@@ -1,9 +1,3 @@
-//! The execution-checklist panel beside the thread is resizeable.
-//!
-//! Contract: a plan's step titles are readable at the width the reader drags
-//! to, and widening it never pushes the transcript out of the window. The
-//! panel is docked to the window's right edge, so its left edge is the handle.
-
 use gpui::{
     AppContext, Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, ScrollSource,
     TestAppContext, TouchPhase, VisualTestContext, point, px, size,
@@ -49,8 +43,6 @@ fn authenticated(session_id: &str) -> TransportEvent {
     ))
 }
 
-/// A session whose latest successful tool result is an execution plan, which
-/// is what mounts the checklist.
 fn with_plan(desktop: &Desktop, cx: &mut VisualTestContext, step: &str) {
     with_plan_message(desktop, cx, plan_message(step));
 }
@@ -137,8 +129,6 @@ fn boot_with_plan(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) 
     (desktop, cx)
 }
 
-/// A plan mounts the checklist at its design width, with a handle on its left
-/// edge and no clipping of the panel's own frame.
 #[gpui::test]
 fn a_plan_mounts_the_panel_at_its_default_width(cx: &mut TestAppContext) {
     let (desktop, cx) = boot_with_plan(cx);
@@ -156,17 +146,12 @@ fn a_plan_mounts_the_panel_at_its_default_width(cx: &mut TestAppContext) {
         cx.debug_bounds("execution-resize-handle").is_some(),
         "the panel's left edge is grabbable"
     );
-    // The docked panel folds too now. It has the window's height, but a plan
-    // that has been read once should still be able to get out of the way.
     assert!(
         cx.debug_bounds("execution-collapse-toggle").is_some(),
         "the docked panel offers the same named fold"
     );
 }
 
-/// Below the wide-panel breakpoint the checklist sits above the composer
-/// instead. It must use the same centered reading column and rail inset as the
-/// input field: the card and the composer share left and right edges.
 #[gpui::test]
 fn the_checklist_above_the_composer_matches_the_composer_width(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -195,9 +180,6 @@ fn the_checklist_above_the_composer_matches_the_composer_width(cx: &mut TestAppC
     );
 }
 
-/// The card above the composer is a disclosure: folding it leaves one status
-/// line, and the transcript gets everything else back. The control opens it
-/// again without losing the plan.
 #[gpui::test]
 fn the_checklist_above_the_composer_collapses_to_its_header(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -272,8 +254,6 @@ fn the_checklist_above_the_composer_collapses_to_its_header(cx: &mut TestAppCont
     );
 }
 
-/// Dragging the left edge left widens the panel and dragging right narrows it,
-/// within the bounds the width type enforces.
 #[gpui::test]
 fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
     let (desktop, cx) = boot_with_plan(cx);
@@ -283,12 +263,8 @@ fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
         .debug_bounds("execution-resize-handle")
         .expect("the panel has a draggable left edge");
     let grab = handle.center();
-    // Hover first: hit testing follows the pointer, and a press only reaches
-    // the edge it is actually over.
     cx.simulate_mouse_move(grab, None, Modifiers::default());
     cx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
-    // Past the drag threshold: the move that starts the drag is spent on
-    // starting it, which is also what stops a click from resizing the panel.
     cx.simulate_mouse_move(
         point(grab.x - px(12.), grab.y),
         Some(MouseButton::Left),
@@ -319,8 +295,6 @@ fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
         "dragging right narrows it again"
     );
 
-    // Right past the window edge, the panel stops at its minimum rather than
-    // vanishing or spilling out of the frame.
     cx.simulate_mouse_move(
         point(px(1430.), grab.y),
         Some(MouseButton::Left),
@@ -329,7 +303,6 @@ fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(panel_width(&desktop.app, cx), EXECUTION_PANEL_MIN);
 
-    // And far left it stops at its maximum, leaving the thread readable.
     cx.simulate_mouse_move(
         point(px(300.), grab.y),
         Some(MouseButton::Left),
@@ -338,7 +311,6 @@ fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(panel_width(&desktop.app, cx), EXECUTION_PANEL_MAX);
 
-    // Released, it keeps the width it reached.
     cx.simulate_mouse_up(grab, MouseButton::Left, Modifiers::default());
     cx.run_until_parked();
     let released = panel_width(&desktop.app, cx);
@@ -346,8 +318,6 @@ fn dragging_the_left_edge_resizes_the_panel(cx: &mut TestAppContext) {
     assert_eq!(panel_width(&desktop.app, cx), released);
 }
 
-/// The panel is hidden when the window is too narrow to hold both it and a
-/// readable transcript; its last width comes back with the room.
 #[gpui::test]
 fn the_panel_returns_at_its_dragged_width(cx: &mut TestAppContext) {
     let (desktop, cx) = boot_with_plan(cx);
@@ -383,8 +353,6 @@ fn the_panel_returns_at_its_dragged_width(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("execution-panel").is_some());
 }
 
-/// A title longer than the panel is wrapped, not clipped: the row grows with
-/// every line, and neither the row nor the title spills past the panel.
 #[gpui::test]
 fn a_long_step_title_wraps_inside_the_panel(cx: &mut TestAppContext) {
     let (_desktop, cx) = boot_with_plan(cx);
@@ -417,8 +385,6 @@ fn a_long_step_title_wraps_inside_the_panel(cx: &mut TestAppContext) {
     );
 }
 
-/// A title that fits keeps the single-line row height. A short plan sizes the
-/// list to its last row, so the docked card does not leave a blank block.
 #[gpui::test]
 fn short_rows_keep_their_height_and_the_list_hugs_a_short_plan(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -456,9 +422,6 @@ fn short_rows_keep_their_height_and_the_list_hugs_a_short_plan(cx: &mut TestAppC
     );
 }
 
-/// Docked, the panel itself is the scrollport: the whole card - header, goal,
-/// summary, steps and footer - scrolls together. The step list is not a scroll
-/// region of its own.
 #[gpui::test]
 fn the_docked_panel_scrolls_the_whole_card(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -492,7 +455,6 @@ fn the_docked_panel_scrolls_the_whole_card(cx: &mut TestAppContext) {
         row.size.height
     );
 
-    // A wheel gesture over the panel moves the whole card, not just the rows.
     let before = cx.debug_bounds("execution-checklist").expect("the card");
     cx.simulate_event(ScrollEvent {
         position: panel.center(),
@@ -511,9 +473,6 @@ fn the_docked_panel_scrolls_the_whole_card(cx: &mut TestAppContext) {
     );
 }
 
-/// The docked panel's scroll range follows a window resize: the content keeps
-/// its height, the panel gets shorter, and scrolling to the end still lands the
-/// card's bottom inset on the new bottom edge.
 #[gpui::test]
 fn the_docked_panel_scroll_range_follows_a_height_resize(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -539,8 +498,6 @@ fn the_docked_panel_scroll_range_follows_a_height_resize(cx: &mut TestAppContext
         f32::from(card.size.height)
     );
 
-    // Scroll past the end; the panel clamps, and the card's bottom inset is
-    // what meets the bottom edge.
     cx.simulate_event(ScrollEvent {
         position: panel.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
@@ -559,8 +516,6 @@ fn the_docked_panel_scroll_range_follows_a_height_resize(cx: &mut TestAppContext
     );
 }
 
-/// The card above the composer is not docked against the window's bottom, so
-/// it keeps the fixed cap that leaves the transcript room.
 #[gpui::test]
 fn the_in_thread_checklist_keeps_its_scroll_cap(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -578,8 +533,6 @@ fn the_in_thread_checklist_keeps_its_scroll_cap(cx: &mut TestAppContext) {
     );
 }
 
-/// A plan that turns Blocked reopens a folded checklist, and says why: folding
-/// hides detail, never a request for the reader.
 #[gpui::test]
 fn a_blocked_plan_reopens_a_folded_checklist(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -598,8 +551,6 @@ fn a_blocked_plan_reopens_a_folded_checklist(cx: &mut TestAppContext) {
         "the fold hides the steps"
     );
 
-    // Append the new plan to the session rather than resetting it: this test is
-    // about a fold that survives, so the session must survive too.
     let blocked = plan_message_status(&["Answer the question"], ExecutionStatus::Blocked);
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
@@ -624,8 +575,6 @@ fn a_blocked_plan_reopens_a_folded_checklist(cx: &mut TestAppContext) {
     );
 }
 
-/// The fold belongs to the session it was set in. Folding one session must not
-/// fold the next one.
 #[gpui::test]
 fn the_fold_is_remembered_per_session(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

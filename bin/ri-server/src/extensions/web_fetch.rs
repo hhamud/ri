@@ -1,29 +1,3 @@
-//! `web_fetch` — one search result's page as readable text.
-//!
-//! `web_search` returns snippets; answering from a snippet alone means guessing
-//! at what the page actually said. This tool reads the page: it fetches the
-//! HTML from the server process, throws away the parts a reader skips (nav,
-//! headers, cookie banners, scripts), and hands back the prose as Markdown.
-//!
-//! It is an extension rather than a bash recipe for two reasons. Extraction is
-//! shared work that should not be re-derived per turn, and the fallback path —
-//! pages that ship an empty shell and render with JavaScript — has to drive the
-//! embedded browser panel, which is reachable only from the server's event
-//! channel. Unlike `web_search` it holds no credential, so it adds no secret to
-//! the server process.
-//!
-//! Two constraints shape the surface:
-//!
-//! * Tool output is bounded before it reaches the prompt
-//!   (`ri_engine::text::elide_to_tokens`, a head plus a tail with the cut
-//!   stated in band), so a whole page never survives the trip to the model. The
-//!   tool pages by character offset instead, and reports `total_chars` and
-//!   `next_offset` so the model can keep reading.
-//! * A page is read once. Later slices come from an in-process cache keyed by
-//!   url, so following `next_offset` costs no network.
-//!
-//! Because the fetch happens in the server process rather than the cage, the
-//! URL guard matters: see `check_url` and `forbidden_ip`.
 use crate::extensions::browser::BrowserExtension;
 use crate::server::db::Database;
 use anyhow::Result;
@@ -36,43 +10,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use url::Url;
 
-/// One page's worth of text the model reads in a single call. Sized to the
-/// 4 KiB head window so a full slice arrives intact rather than truncated.
 const DEFAULT_LIMIT: usize = 4_000;
 const MAX_LIMIT: usize = 20_000;
 const MAX_URL_CHARS: usize = 2_048;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_REDIRECTS: usize = 5;
-/// Bound on retained pages: enough for a research session, small enough that a
-/// long-lived server cannot grow without limit.
 const MAX_CACHED_PAGES: usize = 32;
-/// A ceiling on any single page, so one pathological document cannot pin
-/// memory. Well past anything a model should read in full.
 const MAX_PAGE_CHARS: usize = 400_000;
-/// Below this much text a page is treated as a JavaScript shell rather than an
-/// article — an empty `<div id="app">` plus a bundle yields almost nothing.
 const MIN_USEFUL_CHARS: usize = 200;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36 ri-web-fetch";
 
-/// Elements whose contents are never prose.
 const CHROME_TAGS: [&str; 14] = [
     "script", "style", "noscript", "template", "iframe", "svg", "canvas", "form", "button", "nav",
     "header", "footer", "aside", "dialog",
 ];
 
-/// Block elements rendered with their own prefix and a blank line between.
 const BLOCK_SELECTOR: &str = "h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td,th,dd,dt,figcaption,summary";
 
-/// Where the article starts, best first. `body` catches everything else.
 const ROOT_SELECTOR: &str = "article, main, [role=main], body";
 
-// ---------------------------------------------------------------------------
-// Transport
-// ---------------------------------------------------------------------------
-
-/// One HTTP hop: status, content type, redirect target and body.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Fetched {
     pub status: u16,
@@ -81,31 +39,20 @@ pub(crate) struct Fetched {
     pub body: String,
 }
 
-/// The transport boundary, kept behind a trait so redirects, statuses and
-/// bodies can be exercised without a socket.
 #[async_trait]
 trait Http: Send + Sync {
     async fn get(&self, url: &str) -> std::result::Result<Fetched, String>;
 }
 
-/// The real transport. Redirects are followed by hand so every hop passes the
-/// same guard as the first.
 struct HttpClient {
     client: reqwest::Client,
 }
 
 impl HttpClient {
     fn new() -> Self {
-        // A dedicated client, not the shared one, because `redirect::Policy::
-        // none()` is per client and this tool must see every hop: reqwest would
-        // otherwise follow a redirect to `169.254.169.254` before we could
-        // refuse it.
         let builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT);
-        // Sandboxed tests cannot query macOS SystemConfiguration, and reqwest
-        // aborts the process on a NULL dynamic store rather than returning an
-        // error. Production keeps normal system proxy discovery.
         #[cfg(test)]
         let builder = builder.no_proxy();
         Self {
@@ -159,8 +106,6 @@ impl Http for HttpClient {
     }
 }
 
-/// Follow redirects by hand, guarding each hop. `Http::get` makes exactly one
-/// request, so this loop is the only place a hop is authorised.
 async fn fetch(http: &dyn Http, start: &str) -> std::result::Result<Fetched, String> {
     let mut url = check_url(start)?;
     for _ in 0..MAX_REDIRECTS {
@@ -181,10 +126,6 @@ async fn fetch(http: &dyn Http, start: &str) -> std::result::Result<Fetched, Str
     Err(format!("Gave up after {MAX_REDIRECTS} redirects"))
 }
 
-/// Accept only absolute HTTP(S) URLs with a host and no embedded credentials.
-///
-/// Pure: the DNS check lives in [`resolve_guard`], because it needs a resolver
-/// and this is called for every redirect hop.
 fn check_url(value: &str) -> std::result::Result<Url, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -219,9 +160,6 @@ fn check_url(value: &str) -> std::result::Result<Url, String> {
     Ok(parsed)
 }
 
-/// Refuse anything that is this machine, its network, or a cloud metadata
-/// endpoint. The server process is not inside the cage policy, so this is the
-/// only barrier between a model-supplied url and an internal service.
 fn forbidden_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => forbidden_v4(v4),
@@ -229,12 +167,10 @@ fn forbidden_ip(ip: IpAddr) -> bool {
             if v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() {
                 return true;
             }
-            // Unique local (fc00::/7) and link local (fe80::/10).
             let first = v6.segments()[0];
             if (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 {
                 return true;
             }
-            // An IPv4 address wearing an IPv6 hat, e.g. ::ffff:127.0.0.1.
             match v6.to_ipv4_mapped() {
                 Some(v4) => forbidden_v4(v4),
                 None => false,
@@ -252,15 +188,10 @@ fn forbidden_v4(ip: Ipv4Addr) -> bool {
         || ip.is_broadcast()
         || ip.is_documentation()
         || ip.is_multicast()
-        // 100.64.0.0/10 carrier-grade NAT, which `is_private` does not cover.
         || (octets[0] == 100 && (64..128).contains(&octets[1]))
-        // 0.0.0.0/8 "this network".
         || octets[0] == 0
 }
 
-/// Resolve and refuse if any address is internal. A DNS name that resolves to
-/// loopback is the same attack as a literal ip, so the check has to happen
-/// after resolution too.
 async fn resolve_guard(url: &Url) -> std::result::Result<(), String> {
     let host = url.host_str().ok_or("url must include a host")?;
     let host = host.trim_matches(['[', ']']);
@@ -290,23 +221,12 @@ async fn resolve_guard(url: &Url) -> std::result::Result<(), String> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Extraction
-// ---------------------------------------------------------------------------
-
-/// The readable part of a page.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Extracted {
     title: Option<String>,
     text: String,
 }
 
-/// Turn a page into the prose a reader would see: headings, paragraphs, list
-/// items, quotes and preformatted blocks, document order preserved.
-///
-/// Inline markup is flattened to text. Links and images are deliberately
-/// dropped: `web_search` already carries the urls, and an inline
-/// `[text](https://…)` per anchor doubles the length of a link-heavy page.
 fn extract(html: &str) -> Extracted {
     use scraper::{Html, Selector};
 
@@ -338,16 +258,11 @@ fn extract(html: &str) -> Extracted {
         };
     };
 
-    // Every block inside the root, so nesting can be detected by identity.
     let matched: Vec<_> = root.select(&blocks).collect();
     let ids: std::collections::HashSet<_> = matched.iter().map(|element| element.id()).collect();
-    // `(line, is_list_item)` pairs: consecutive bullets are joined with a
-    // single newline so the output stays a Markdown list.
     let mut lines: Vec<(String, bool)> = Vec::new();
 
     for element in matched {
-        // A <p> inside an <li>, or a <pre> inside a <blockquote>, would
-        // otherwise be emitted twice: once for the parent, once for itself.
         if element
             .ancestors()
             .filter_map(scraper::ElementRef::wrap)
@@ -396,9 +311,6 @@ fn extract(html: &str) -> Extracted {
     Extracted { title, text }
 }
 
-/// The text a reader sees inside `element`: every text node whose ancestors are
-/// all visible. `ElementRef::text()` concatenates blindly, which is how an
-/// inline `<style>` block ends up quoted as if it were prose.
 fn visible_text(element: &scraper::ElementRef<'_>) -> String {
     let mut text = String::new();
     for node in element.descendants() {
@@ -412,10 +324,6 @@ fn visible_text(element: &scraper::ElementRef<'_>) -> String {
         if hidden {
             continue;
         }
-        // Inline nodes are separate text nodes with no whitespace between them
-        // ("Champ de " + "Mars" + ", 2009"), so a separator is only needed
-        // between two word characters. Everywhere else it would pad the
-        // punctuation: "( French )", "Mars , 2009".
         let needs_space = match (text.chars().last(), chunk.text.chars().next()) {
             (Some(left), Some(right)) => left.is_alphanumeric() && right.is_alphanumeric(),
             _ => false,
@@ -428,17 +336,10 @@ fn visible_text(element: &scraper::ElementRef<'_>) -> String {
     text
 }
 
-/// Collapse every run of whitespace to one space, as a browser renders it.
 fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-// ---------------------------------------------------------------------------
-// Pages and caching
-// ---------------------------------------------------------------------------
-
-/// Where a page's text came from. Carried in the reply so the model knows
-/// whether it is reading the HTML or the rendered DOM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Source {
     Http,
@@ -454,13 +355,11 @@ impl Source {
     }
 }
 
-/// One page, resolved once and read in slices.
 #[derive(Debug)]
 struct Page {
     title: Option<String>,
     body: String,
     source: Source,
-    /// Length before the [`MAX_PAGE_CHARS`] ceiling, when it applied.
     truncated_from: Option<usize>,
 }
 
@@ -484,9 +383,6 @@ impl Page {
     }
 }
 
-/// Bounded, oldest-first eviction. A `std` mutex is enough: the critical
-/// section is a map lookup, and holding it across a request would serialise
-/// exactly the fetches this tool exists to parallelise.
 #[derive(Default)]
 struct Cache {
     pages: HashMap<String, Arc<Page>>,
@@ -512,8 +408,6 @@ impl Cache {
     }
 }
 
-/// The embedded browser, behind a trait so the SPA path is testable without a
-/// desktop.
 #[async_trait]
 trait Panel: Send + Sync {
     async fn page_text(&self, url: &str, ctx: &ToolContext) -> std::result::Result<String, String>;
@@ -530,8 +424,6 @@ pub struct WebFetchExtension {
     http: Arc<dyn Http>,
     panel: Arc<dyn Panel>,
     cache: Mutex<Cache>,
-    /// Serialises the panel's navigate-then-extract pair. Only the browser path
-    /// takes it, so HTTP fetches still run concurrently.
     panel_lock: tokio::sync::Mutex<()>,
 }
 
@@ -552,7 +444,6 @@ impl WebFetchExtension {
         }
     }
 
-    /// The page at `url`, from the cache when this process already read it.
     async fn page(
         &self,
         url: &str,
@@ -566,32 +457,28 @@ impl WebFetchExtension {
 
         let page = match render {
             Render::Browser => self.render(url, ctx).await?,
-            Render::Http | Render::Auto => {
-                match self.over_http(url).await {
-                    Ok(page) => page,
-                    Err(Failure::Thin(html_len)) if render == Render::Auto => {
-                        // An empty shell: the text lives in the DOM the browser
-                        // builds. Read it there and say so in the reply.
-                        match self.render(url, ctx).await {
-                            Ok(page) => page,
-                            Err(why) => {
-                                return Err(format!(
+            Render::Http | Render::Auto => match self.over_http(url).await {
+                Ok(page) => page,
+                Err(Failure::Thin(html_len)) if render == Render::Auto => {
+                    match self.render(url, ctx).await {
+                        Ok(page) => page,
+                        Err(why) => {
+                            return Err(format!(
                                 "{url} served {html_len} bytes of HTML with little readable text \
                                  (JavaScript-rendered?), and the embedded browser could not read \
                                  it either: {why}"
                             ))
-                            }
                         }
                     }
-                    Err(Failure::Message(message)) => return Err(message),
-                    Err(Failure::Thin(_)) => {
-                        return Err(format!(
-                            "{url} served little readable text (JavaScript-rendered?). Re-call \
-                             with render=\"browser\" to read it in the embedded browser."
-                        ))
-                    }
                 }
-            }
+                Err(Failure::Message(message)) => return Err(message),
+                Err(Failure::Thin(_)) => {
+                    return Err(format!(
+                        "{url} served little readable text (JavaScript-rendered?). Re-call \
+                             with render=\"browser\" to read it in the embedded browser."
+                    ))
+                }
+            },
         };
 
         let page = Arc::new(page);
@@ -599,7 +486,6 @@ impl WebFetchExtension {
         Ok(page)
     }
 
-    /// The plain HTTP path: fetch, then reduce the HTML to prose.
     async fn over_http(&self, url: &str) -> std::result::Result<Page, Failure> {
         let fetched = fetch(self.http.as_ref(), url)
             .await
@@ -625,8 +511,6 @@ impl WebFetchExtension {
         }
 
         if !is_markup {
-            // Markdown, plain text, a JSON API: the body is the content, and a
-            // short one is still a complete answer.
             let trimmed = fetched.body.trim();
             if trimmed.is_empty() {
                 return Err(Failure::Message(format!("{url} returned an empty body")));
@@ -638,13 +522,11 @@ impl WebFetchExtension {
         let trimmed = extracted.text.trim();
         let chars = trimmed.chars().count();
         if chars < MIN_USEFUL_CHARS {
-            // Not an error yet: `auto` turns this into a browser attempt.
             return Err(Failure::Thin(fetched.body.len()));
         }
         Ok(Page::new(extracted.title, trimmed.to_owned(), Source::Http))
     }
 
-    /// The SPA path: let the embedded browser render, then read its DOM.
     async fn render(&self, url: &str, ctx: &ToolContext) -> std::result::Result<Page, String> {
         let _serialised = self.panel_lock.lock().await;
         let text = self.panel.page_text(url, ctx).await?;
@@ -659,25 +541,15 @@ impl WebFetchExtension {
     }
 }
 
-/// Why the HTTP path produced no page. `Thin` is the JavaScript-shell case that
-/// `render: "auto"` retries in the browser; everything else is final.
 enum Failure {
     Thin(usize),
     Message(String),
 }
 
-// ---------------------------------------------------------------------------
-// Arguments and output
-// ---------------------------------------------------------------------------
-
-/// How to obtain the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Render {
-    /// HTTP first, embedded browser if the page looks JavaScript-rendered.
     Auto,
-    /// HTTP only.
     Http,
-    /// Embedded browser only.
     Browser,
 }
 
@@ -705,23 +577,15 @@ impl Render {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// The page to read, from a web_search result.
     url: String,
-    /// Character offset to start at. Defaults to 0; use `next_offset` from a
-    /// previous call to continue.
     #[serde(default)]
     offset: Option<usize>,
-    /// How many characters to return, 1-20000. Defaults to 4000.
     #[serde(default)]
     limit: Option<usize>,
-    /// "auto" (default) reads the HTML and falls back to the embedded browser
-    /// for JavaScript-rendered pages; "http" never opens the browser; "browser"
-    /// always renders.
     #[serde(default)]
     render: Option<String>,
 }
 
-/// Arguments that passed validation, ready to use.
 #[derive(Debug, PartialEq, Eq)]
 struct Query {
     url: String,
@@ -749,23 +613,17 @@ struct Output {
     url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
-    /// "http" or "browser": which path produced the text.
     source: &'static str,
-    /// Characters available for this page, in total.
     total_chars: usize,
     offset: usize,
     returned_chars: usize,
-    /// Where to resume; absent on the last slice.
     #[serde(skip_serializing_if = "Option::is_none")]
     next_offset: Option<usize>,
-    /// Set when the page exceeded the size ceiling and was cut.
     #[serde(skip_serializing_if = "Option::is_none")]
     source_chars: Option<usize>,
     text: String,
 }
 
-/// Slice by characters, not bytes: a limit landing mid-`é` must not panic or
-/// produce broken UTF-8.
 fn slice(page: &Page, url: &str, offset: usize, limit: usize) -> Output {
     let total_chars = page.body.chars().count();
     let text: String = page.body.chars().skip(offset).take(limit).collect();
@@ -792,8 +650,6 @@ impl Extension for WebFetchExtension {
     fn is_available(&self) -> bool {
         true
     }
-    /// A fetch touches only the network and the page cache; the browser path
-    /// serialises itself, so a batch of lookups may run concurrently.
     fn parallel_safe(&self, _args: &ToolArguments) -> bool {
         true
     }
@@ -870,7 +726,6 @@ mod tests {
         format!(r#"{{"url":"{raw}"}}"#)
     }
 
-    /// The result the model receives, read back off the wire.
     #[derive(Debug, Deserialize)]
     struct Reply {
         url: String,
@@ -900,10 +755,6 @@ mod tests {
         }
     }
 
-    // -- transport fakes ----------------------------------------------------
-
-    /// A scripted server: each request pops the next response, repeating the
-    /// last one when the script runs out.
     struct FakeHttp {
         responses: Mutex<Vec<Fetched>>,
         seen: Mutex<Vec<String>>,
@@ -969,7 +820,6 @@ mod tests {
         }
     }
 
-    /// Stands in for the embedded browser.
     struct FakePanel {
         text: String,
         fail_with: Option<String>,
@@ -1032,8 +882,6 @@ mod tests {
     fn tool(http: Arc<FakeHttp>, panel: Arc<FakePanel>) -> WebFetchExtension {
         WebFetchExtension::with_parts(http, panel)
     }
-
-    // -- arguments ----------------------------------------------------------
 
     #[tokio::test]
     async fn the_tool_is_advertised_with_its_arguments() {
@@ -1192,8 +1040,6 @@ mod tests {
         );
     }
 
-    // -- extraction ---------------------------------------------------------
-
     #[test]
     fn extraction_keeps_prose_and_drops_chrome() {
         let page = extract(
@@ -1280,11 +1126,8 @@ mod tests {
         assert!(page.text.is_empty(), "{}", page.text);
     }
 
-    // -- paging -------------------------------------------------------------
-
     #[test]
     fn slicing_never_splits_a_character() {
-        // Byte length (6) exceeds char count (3): a byte-wise slice would panic.
         let page = Page::new(None, "ééé".to_owned(), Source::Http);
         let out = slice(&page, "https://a.example", 1, 1);
         assert_eq!(out.text, "é");
@@ -1334,8 +1177,6 @@ mod tests {
         assert!(cache.get("https://a.example/new").is_some());
         assert_eq!(cache.pages.len(), MAX_CACHED_PAGES);
     }
-
-    // -- the HTTP path ------------------------------------------------------
 
     #[tokio::test]
     async fn a_page_is_read_in_slices_that_join_back_together() {
@@ -1661,8 +1502,6 @@ mod tests {
         assert!(error.contains("dns goblin"), "{error}");
     }
 
-    // -- the browser path ---------------------------------------------------
-
     #[tokio::test]
     async fn a_thin_page_is_rendered_in_the_browser_when_auto() {
         let http = FakeHttp::page(&html_page(r#"<div id="root"></div>"#));
@@ -1809,12 +1648,8 @@ mod tests {
         assert_eq!(panel.seen().len(), 1);
     }
 
-    // -- concurrency --------------------------------------------------------
-
     #[tokio::test]
     async fn concurrent_http_fetches_run_at_the_same_time() {
-        // The engine batches parallel-safe calls; this asserts the fetches
-        // actually overlap rather than queueing behind a lock.
         let http = FakeHttp::page(&html_page(&"<p>shared body</p>".repeat(30)));
         let http = http.slow(Duration::from_millis(40));
         let tool = Arc::new(tool(http.clone(), FakePanel::returning("unused")));
@@ -1845,9 +1680,6 @@ mod tests {
 
     #[tokio::test]
     async fn the_browser_path_is_serialised_because_the_panel_is_shared() {
-        // Navigate and extract are two panel calls; interleaving two pages
-        // would have one extract read the other's DOM. Concurrent browser
-        // fetches therefore queue, while HTTP fetches do not.
         let http = FakeHttp::page(&html_page(r#"<div id="root"></div>"#));
         let panel = FakePanel::returning(&"rendered text. ".repeat(40));
         let tool = Arc::new(tool(http, panel.clone()));

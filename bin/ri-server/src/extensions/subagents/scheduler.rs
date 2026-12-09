@@ -10,12 +10,7 @@ use tokio_util::sync::CancellationToken;
 #[serde(deny_unknown_fields)]
 pub(super) struct Dag {
     pub tasks: Vec<Node>,
-    /// Optional simultaneous-child throttle. Omitted starts every ready node as it
-    /// unblocks, which is what high-concurrency providers such as DeepSeek accept.
-    /// Set it only for providers that meter requests per minute (OpenAI), where an
-    /// unthrottled burst fails nodes on HTTP 429.
     pub max_parallel: Option<usize>,
-    /// Per-child wall-clock limit (1..900 seconds).
     #[serde(default = "default_timeout")]
     pub timeout_secs: u64,
 }
@@ -26,15 +21,11 @@ fn default_timeout() -> u64 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Node {
-    /// Unique task identifier within this graph.
     pub id: String,
-    /// Self-contained assignment including context, file ownership, and acceptance criteria.
     pub prompt: String,
     #[serde(default)]
     pub depends_on: Vec<String>,
-    /// Configured LLM provider name; omitted means the parent's active provider.
     pub provider: Option<String>,
-    /// Model ID. Required when selecting a provider, otherwise inherits the active model.
     pub model: Option<String>,
 }
 
@@ -149,12 +140,6 @@ pub(super) trait Runner: Sync {
     ) -> NodeResult;
 }
 
-/// Execute only validated DAGs. A completed node immediately unlocks successors;
-/// unrelated slow nodes never impose a level/barrier on the critical path.
-///
-/// Every terminal node is also published on `progress` as soon as it is known,
-/// so a supervisor can record output while the rest of the graph is still
-/// running instead of after the fact.
 pub(super) async fn run(
     graph: &Dag,
     runner: &impl Runner,
@@ -194,12 +179,9 @@ pub(super) async fn run(
             }
         }
         if let Some(result) = active.next().await {
-            // A closed receiver only means nobody is supervising any more; the
-            // graph still has to finish for its own sake.
             let _ = progress.send(result.clone());
             results.insert(result.id.clone(), result);
         } else if results.len() < graph.tasks.len() {
-            // Blocking can propagate backwards through input order; rescan.
             continue;
         }
     }
@@ -214,11 +196,6 @@ pub(super) async fn run(
         .collect()
 }
 
-/// Drive a graph on a detached task and hand the caller its completion stream.
-///
-/// The tool that starts a run must not keep its caller alive for the graph, so
-/// the graph owns itself here: `progress` closes when every node has reported,
-/// which is the only signal a supervisor needs to know the run is over.
 pub(super) fn spawn(
     graph: Dag,
     runner: impl Runner + Send + 'static,
@@ -229,7 +206,6 @@ pub(super) fn spawn(
 }
 
 #[cfg(test)]
-// Test fixtures are literal provider JSON; the production paths stay typed.
 #[allow(clippy::disallowed_types)]
 mod tests {
     use super::*;
@@ -243,8 +219,6 @@ mod tests {
         serde_json::from_value(serde_json::json!({"tasks": tasks})).unwrap()
     }
 
-    /// Every node must reach `progress`; the tests that ignore the stream still
-    /// assert that nothing panics when the receiver is dropped immediately.
     fn sink() -> mpsc::UnboundedSender<NodeResult> {
         mpsc::unbounded_channel().0
     }

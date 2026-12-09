@@ -1,4 +1,3 @@
-//! Retry replayable provider requests and interrupted model streams.
 use anyhow::Result;
 use ri_sdk::{engine_event::EngineEvent, protocol::ConnectionRetryStatus};
 use std::time::Duration;
@@ -20,11 +19,6 @@ pub fn retry_delay(attempt: u32, response: Option<&reqwest::Response>) -> Durati
     Duration::from_secs(seconds.clamp(1, 30))
 }
 
-/// Messages the transport layer uses for a socket that was already dead when
-/// the request was written to it. `h2` words these in its stream state machine
-/// ("stream closed because of a broken pipe"), `hyper` wraps them, and `reqwest`
-/// renders them behind "error sending request for url (...)" without exposing a
-/// typed cause, so the chain is also matched by name. Lowercase.
 const DEAD_CONNECTION_MARKERS: [&str; 5] = [
     "broken pipe",
     "connection reset",
@@ -43,10 +37,6 @@ fn is_dead_socket_kind(kind: std::io::ErrorKind) -> bool {
     )
 }
 
-/// The cause when the connection died underneath a request that never reached
-/// the provider: broken pipe, connection reset, or an aborted sent body.
-///
-/// A request that lost its socket was not processed, so it is safe to replay.
 pub fn dead_connection_cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     let mut link = Some(error);
     while let Some(current) = link {
@@ -67,14 +57,10 @@ pub fn dead_connection_cause(error: &(dyn std::error::Error + 'static)) -> Optio
     None
 }
 
-/// Reason to retry a request that produced no response, or `None` when the
-/// failure is final (a malformed request, a body that started streaming, TLS).
 pub fn transport_retry_reason(error: &reqwest::Error) -> Option<String> {
     if error.is_timeout() {
         return Some("Connection timed out".to_string());
     }
-    // Only a request that never got a response can be replayed. Anything else
-    // (body, decode, redirect, builder) is final, whatever its wording.
     if !error.is_request() && !error.is_connect() {
         return None;
     }
@@ -84,14 +70,10 @@ pub fn transport_retry_reason(error: &reqwest::Error) -> Option<String> {
     Some(if error.is_connect() {
         "Connection failed".to_string()
     } else {
-        // A truncated response head or a cancelled send: no output reached the
-        // turn, so replaying is still safe.
         "Request failed before a response arrived".to_string()
     })
 }
 
-/// Retry request setup. The prompt loop separately retries interrupted bodies.
-/// The remote provider may already have accepted a request when transport fails.
 pub async fn send(
     request: reqwest::RequestBuilder,
     events: &UnboundedSender<EngineEvent>,
@@ -120,11 +102,9 @@ pub async fn send(
                 return result.map_err(Into::into);
             };
             if attempt == MAX_ATTEMPTS {
-                // Preserve HTTP responses for the existing sanitized provider error path.
                 return result.map_err(Into::into);
             }
             let delay = retry_delay(attempt, result.as_ref().ok());
-            // Release failed responses/connections before backing off.
             drop(result);
             retrying = true;
             log::warn!(
@@ -154,7 +134,6 @@ pub async fn send(
     result
 }
 
-/// Only transport/truncation errors are transient, not oversized or invalid data.
 pub fn retryable_stream_error(error: &anyhow::Error) -> bool {
     use ri_sdk::api::sse::SseError;
     match error.downcast_ref::<SseError>() {
@@ -215,8 +194,6 @@ mod tests {
         assert_eq!(retry_delay(3, None), Duration::from_secs(4));
     }
 
-    /// An error chain shaped like the one `reqwest` hands to the engine: the
-    /// outer link is the rendered request URL, the causes carry the transport.
     struct ChainError {
         message: &'static str,
         cause: Option<Box<dyn std::error::Error + 'static>>,
@@ -249,8 +226,6 @@ mod tests {
         }
     }
 
-    /// The reported failure: the provider closed the pooled keep-alive socket
-    /// and `h2` failed the request with a broken pipe. It must stay retryable.
     #[test]
     fn classifies_a_provider_that_closed_the_connection() {
         let broken_pipe = request_error(Box::new(ChainError {
@@ -271,8 +246,6 @@ mod tests {
             Some("connection reset")
         );
 
-        // `hyper` reports a socket closed before the response head as an
-        // incomplete message rather than a named io error.
         let incomplete = request_error(Box::new(ChainError {
             message: "connection closed before message completed",
             cause: None,
@@ -326,7 +299,6 @@ mod tests {
     #[tokio::test]
     async fn sse_body_read_failure_reaches_the_retry_classifier() {
         use futures::StreamExt;
-        // Same wrapping used for reqwest body errors in the prompt loop.
         let input = futures::stream::iter([
             Ok::<_, std::io::Error>(&b"data: partial"[..]),
             Err(std::io::Error::other("request or response body error: stream error received: unexpected internal error encountered")),
@@ -396,8 +368,6 @@ mod tests {
                     &bytes[..bytes.iter().position(|b| *b == b'\r').unwrap_or(0)],
                 )
                 .to_string();
-                // Count provider posts only: the environment probes open ports
-                // with HEAD /, and that is not a retry.
                 if !request_line.starts_with("POST ") {
                     let _ = socket
                         .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
@@ -451,9 +421,6 @@ mod tests {
         assert_eq!(status.attempt, 2);
         assert_eq!(status.max_attempts, 4);
         assert_eq!(status.delay_ms, 1000);
-        // The dead-connection classifier, not the generic fallback, described
-        // the failure: the server accepted the request and closed without a
-        // response head.
         assert!(
             status.reason.starts_with("Provider closed the connection"),
             "unexpected retry reason: {}",

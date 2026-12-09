@@ -38,15 +38,11 @@ pub struct SettingsHandlers {
     pub on_open_limits: ClickHandler,
     pub on_open_files: ClickHandler,
     pub on_section: SettingsSectionHandler,
-    /// The footer's Save: the current section, in one press.
     pub on_save_section: ClickHandler,
-    /// The footer's Discard: put the current section's fields back.
     pub on_discard: ClickHandler,
     pub on_back: ClickHandler,
 }
 
-/// Fields and panels the settings page embeds. Built by the caller so the page
-/// stays a pure function of its inputs.
 pub struct SettingsInputs {
     pub backend: AnyElement,
     pub token: AnyElement,
@@ -182,9 +178,6 @@ pub fn settings_page(
                                     .cursor_pointer()
                                     .on_click(move |e, w, cx| on_section(item, e, w, cx))
                                     .child(item.as_str())
-                                    // A dot, not a count: the reader needs to
-                                    // know where the edits are, and the footer
-                                    // says how many.
                                     .when(unsaved > 0, move |el| {
                                         el.child(
                                             div()
@@ -212,8 +205,6 @@ pub fn settings_page(
                         .min_h_0()
                         .overflow_y_scroll()
                         .p_6()
-                        // The footer is a sibling, never an overlay; the room
-                        // below the last field is for reading, not for room.
                         .pb_8()
                         .flex()
                         .flex_col()
@@ -262,9 +253,6 @@ pub fn settings_page(
                                             .flex()
                                             .items_center()
                                             .gap_2()
-                                            // A Save that would be refused is not
-                                            // offered: the footer says why, and
-                                            // the field says where.
                                             .child(primary_btn_enabled(
                                                 theme,
                                                 "save-connection",
@@ -775,13 +763,6 @@ pub fn settings_page(
         )
 }
 
-/// The footer the whole page shares: what is unsaved, the one control that
-/// writes it, and the one that throws it away.
-///
-/// It is a sibling of the scrolling body rather than a layer over it, so it can
-/// never sit on the last field. It appears only when there is something to say —
-/// unsaved edits in the section on screen, or the confirmation of a save that
-/// just landed.
 fn settings_footer(
     theme: Theme,
     draft: &SettingsDraft,
@@ -836,8 +817,6 @@ fn settings_footer(
                     .flex_col()
                     .gap(px(2.))
                     .child(match blocker {
-                        // The reason Save is not offered, in the field's own
-                        // words.
                         Some((field, problem)) => div()
                             .id("settings-footer-blocker")
                             .debug_selector(|| "settings-footer-blocker".to_string())

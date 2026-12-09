@@ -18,15 +18,10 @@ impl RiApp {
         });
         self.dispatch(ChatAction::ModelChanged { model_id }, cx);
         self.dispatch(ChatAction::CloseMenus, cx);
-        // The filter belongs to the opening it was typed in; a chosen model
-        // must not leave a stale query behind the next time the menu opens.
         self.model_filter.update(cx, |input, cx| input.clear(cx));
     }
 
     pub(super) fn select_thinking(&mut self, level: ThinkingLevel, cx: &mut Context<Self>) {
-        // A level belongs to a session. With none on screen the change is held
-        // for the session about to arrive: sending it now would name whichever
-        // session the connection still holds, and could move the reader there.
         match self.state.active_session_id.clone() {
             Some(session_id) if !self.has_pending_new_session() => {
                 self.transport
@@ -41,15 +36,12 @@ impl RiApp {
         self.dispatch(ChatAction::CloseMenus, cx);
     }
 
-    /// Save the selected address locally, then pass it directly to transport.
     pub(super) fn save_connection(&mut self, cx: &mut Context<Self>) {
         let result = (|| -> anyhow::Result<BootstrapConfig> {
             let backend =
                 crate::platform::config::validate_backend(&self.backend_input.read(cx).text())?;
             let config = BootstrapConfig {
                 backend: Some(backend),
-                // Saving the address must not forget where the local server's
-                // data lives.
                 ..self.bootstrap.clone()
             };
             let token = self.token_input.read(cx).text();
@@ -82,8 +74,6 @@ impl RiApp {
                     self.accumulators = Default::default();
                 }
                 self.backend = resolved_backend(&config);
-                // The field now holds the saved spelling, not the typed one, so
-                // a normalised URL does not stay "unsaved" forever.
                 let saved_backend = self.backend.clone();
                 self.backend_input
                     .update(cx, |input, cx| input.set_text(saved_backend, cx));
@@ -93,7 +83,6 @@ impl RiApp {
                 self.token_input.update(cx, |input, cx| input.clear(cx));
                 self.state.connection_error = None;
                 self.transport.configure(self.bootstrap.clone());
-                // Sessions belong to a server and must not be attached to a different gateway.
                 self.transport.connect(session_id);
                 self.dispatch(
                     ChatAction::SetStatus {
@@ -110,9 +99,6 @@ impl RiApp {
         }
     }
 
-    /// Store or clear the Serper key. The reply is the server's `server_config`
-    /// message, so the "configured" flag reflects what was actually persisted
-    /// rather than what was typed.
     pub(super) fn save_serper_key(&mut self, cx: &mut Context<Self>) {
         let key = self.serper_key_input.read(cx).text();
         let key = key.trim().to_owned();
@@ -121,8 +107,6 @@ impl RiApp {
         self.transport.send(ClientMessage::SetSerperKey {
             api_key: (!key.is_empty()).then_some(key),
         });
-        // The field is the draft: clearing it is the save as far as the page is
-        // concerned, and the reply only confirms what was persisted.
         self.settings_saved("Serper key saved", cx);
     }
 
@@ -136,8 +120,6 @@ impl RiApp {
         );
     }
 
-    /// The confirmation a save earns: the footer's line, and the toast every
-    /// other success in the app announces itself with.
     fn settings_saved(&mut self, message: &str, cx: &mut Context<Self>) {
         self.dispatch(ChatAction::SettingsSaved, cx);
         self.dispatch(
@@ -149,9 +131,6 @@ impl RiApp {
         );
     }
 
-    /// The page's draft: every editable field as it is now, beside the value
-    /// last saved. Nothing is stored — the inputs are the draft, which is why it
-    /// survives a section switch.
     pub(super) fn settings_draft(&self, cx: &App) -> SettingsDraft {
         let policy = &self.state.cage_policy;
         let text = |input: &Entity<TextInput>| input.read(cx).text();
@@ -162,8 +141,6 @@ impl RiApp {
                 text(&self.backend_input),
                 self.backend.clone(),
             ),
-            // A secret is saved by clearing its field, so an empty field is what
-            // "saved" looks like.
             DraftField::new(SettingsField::AuthToken, text(&self.token_input), ""),
             DraftField::new(SettingsField::SerperKey, text(&self.serper_key_input), ""),
             DraftField::new(
@@ -196,8 +173,6 @@ impl RiApp {
                 text(&self.cage_timeout_input),
                 settings_draft::saved_timeout(policy.timeout_secs),
             ),
-            // The loopback switch is state rather than text, but it is still a
-            // draft until the section is saved.
             DraftField::new(
                 SettingsField::ConnectLoopback,
                 loopback(self.state.cage_connect_loopback),
@@ -221,8 +196,6 @@ impl RiApp {
         ])
     }
 
-    /// The draft as the page draws it: a field the reader has left, or one a
-    /// refused save asked about, is due a message.
     pub(super) fn settings_draft_in(&self, window: &Window, cx: &App) -> SettingsDraft {
         let asked = self.state.settings_save_attempted;
         self.settings_draft(cx).marking_left(|field| {
@@ -233,7 +206,6 @@ impl RiApp {
         })
     }
 
-    /// The field's own text box, where it has one. Toggle switches do not.
     fn settings_field_input(&self, field: SettingsField) -> Option<&Entity<TextInput>> {
         Some(match field {
             SettingsField::BackendUrl => &self.backend_input,
@@ -252,10 +224,6 @@ impl RiApp {
         })
     }
 
-    /// Put the current section's fields back to what is saved.
-    ///
-    /// Only the section on screen: a draft in another section is the reader's,
-    /// and its dot says it is still there.
     pub(super) fn discard_settings(&mut self, cx: &mut Context<Self>) {
         let policy = self.state.cage_policy.clone();
         match self.state.settings_section {
@@ -266,8 +234,6 @@ impl RiApp {
                 self.token_input.update(cx, |input, cx| input.clear(cx));
                 self.serper_key_input
                     .update(cx, |input, cx| input.clear(cx));
-                // An error from the refused save goes with the draft it was
-                // about.
                 self.state.connection_error = None;
             }
             SettingsSection::Development => {
@@ -292,11 +258,6 @@ impl RiApp {
         self.dispatch(ChatAction::DiscardSettings, cx);
     }
 
-    /// Save the section on screen: the footer's button and ⌘S both land here.
-    ///
-    /// A section with a field that cannot be saved is not saved. The footer
-    /// already says why and the field says where, so this only marks the
-    /// messages as due.
     pub(super) fn save_settings_section(&mut self, cx: &mut Context<Self>) {
         let section = self.state.settings_section;
         let draft = self.settings_draft(cx);
@@ -320,8 +281,6 @@ impl RiApp {
         }
     }
 
-    /// ⌘S. Bounded to the settings page: elsewhere the key belongs to whatever
-    /// the reader is doing, and nothing here writes a file it does not own.
     pub(super) fn save_settings(
         &mut self,
         _: &SaveSettings,
@@ -369,9 +328,6 @@ impl RiApp {
         self.dispatch(ChatAction::SetNetPosture { posture }, cx);
     }
 
-    /// Persist the cage-policy defaults. These are server settings: the running
-    /// cage config is updated without a restart, so they only apply to sessions
-    /// provisioned afterwards.
     pub(super) fn save_cage_settings(&mut self, cx: &mut Context<Self>) {
         let mut settings = self.state.cage_policy.clone();
         settings.connect_loopback = self.state.cage_connect_loopback;
@@ -423,13 +379,9 @@ impl RiApp {
             settings: settings.clone(),
         });
         self.dispatch(ChatAction::CageSettingsLoaded { settings }, cx);
-        // The saved copy is what the fields are compared against, so this is
-        // also what clears the dots and the footer.
         self.settings_saved("Development settings saved", cx);
     }
 
-    /// Put the server-owned defaults into the editor fields. Called when the
-    /// server sends its settings and whenever the Development section opens.
     pub(super) fn fill_cage_inputs(
         &mut self,
         settings: &ri_sdk::protocol::CagePolicySettings,
@@ -524,9 +476,6 @@ impl RiApp {
         self.dispatch(ChatAction::SetCageRules { rules }, cx);
     }
 
-    /// Turn the finished-turn ping on or off. The choice is device-local, so
-    /// it is written next to the connection pointer rather than sent to the
-    /// server; a failed write still leaves this sitting working.
     pub(super) fn set_completion_ping(&mut self, ping: CompletionPing, cx: &mut Context<Self>) {
         self.dispatch(ChatAction::SetCompletionPing { ping }, cx);
         let prefs = crate::platform::DesktopPrefs {
@@ -537,7 +486,6 @@ impl RiApp {
         }
     }
 
-    /// Local toggle for the loopback setting; `save_cage_settings` persists it.
     pub(super) fn set_cage_loopback(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.dispatch(
             ChatAction::SetCageSettings {
@@ -547,7 +495,6 @@ impl RiApp {
         );
     }
 
-    /// Local toggle for the server-level Full Computer mode gate; Save persists it.
     pub(super) fn set_cage_allow_unrestricted_host(
         &mut self,
         enabled: bool,
@@ -563,7 +510,6 @@ impl RiApp {
         );
     }
 
-    /// Local toggle for pre-selecting Credential Guard in Full Computer mode; Save persists it.
     pub(super) fn set_cage_default_credential_guard(
         &mut self,
         enabled: bool,
@@ -579,7 +525,6 @@ impl RiApp {
         );
     }
 
-    /// Commit a per-session execution access policy to the server and close the popover.
     pub(super) fn apply_session_access(
         &mut self,
         policy: ri_sdk::protocol::SessionAccessPolicy,
@@ -612,12 +557,10 @@ impl RiApp {
         );
     }
 
-    /// Immediately re-lock the active session back to Workspace Cage.
     pub(super) fn relock_session_access(&mut self, cx: &mut Context<Self>) {
         self.apply_session_access(ri_sdk::protocol::SessionAccessPolicy::workspace(), cx);
     }
 
-    /// Add the path typed in the Custom Access popover's input to `access_draft.extra_fs_rules`.
     pub(super) fn add_access_draft_rule(&mut self, cx: &mut Context<Self>) {
         let raw = self
             .access_rule_path_input
@@ -663,7 +606,6 @@ impl RiApp {
         self.dispatch(ChatAction::SetAccessDraft { policy }, cx);
     }
 
-    /// Start a new session directly in Full Computer mode (cwd = `$HOME`).
     pub(super) fn new_host_session(&mut self, cx: &mut Context<Self>) {
         let guard = self.state.cage_policy.default_credential_guard;
         let policy = ri_sdk::protocol::SessionAccessPolicy::full_host(

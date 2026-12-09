@@ -17,7 +17,6 @@ pub fn models(data: &[u8]) {
     let _ = serde_json::from_slice::<ModelConfig>(data);
     let _ = serde_json::from_slice::<ServerConfig>(data);
     let _ = serde_json::from_slice::<WebConfig>(data);
-    // TOML config documents
     if let Ok(s) = std::str::from_utf8(data) {
         let _ = toml::from_str::<ServerConfig>(s);
         let _ = toml::from_str::<ModelConfig>(s);

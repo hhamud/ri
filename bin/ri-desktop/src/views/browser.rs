@@ -9,9 +9,6 @@ use crate::platform::browser::embedded::EmbeddedBrowser;
 use crate::state::{AppState, BrowserWidth};
 use crate::theme::{BROWSER_RESIZE_HANDLE, FONT_SANS, Theme};
 
-/// The pane itself: the native page, how wide the reader dragged it, and
-/// whether it is the thing composited on screen. They travel together because
-/// a caller that has one of them has all three.
 #[derive(Clone)]
 pub struct BrowserPane {
     pub host: EmbeddedBrowser,
@@ -19,15 +16,12 @@ pub struct BrowserPane {
     pub drawing: PaneDrawing,
 }
 
-/// Whether the pane is painted. A covered pane keeps its page — the native view
-/// is hidden, not destroyed — so this says what is composited, not what exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneDrawing {
     Painted,
     Hidden,
 }
 
-/// Address-bar actions: navigate, close the panel, open in the system browser.
 pub struct BrowserHandlers {
     pub on_go: ClickHandler,
     pub on_back: ClickHandler,
@@ -64,8 +58,6 @@ pub fn browser_panel(
     let location = host.location(state.active_session_id.as_deref().unwrap_or_default());
     div()
         .id("browser-panel")
-        // Named so a test can tell a mounted panel from a painted one: state
-        // saying "open" is exactly what used to pass for success.
         .debug_selector(|| "browser-panel".into())
         .w(px(width.px()))
         .flex_shrink_0()
@@ -212,11 +204,6 @@ fn browser_content(
         .child("Embedded browsing is currently available on macOS. Use Open to view this page in your system browser.")
 }
 
-/// The pane's left edge: drag it and the browser widens or narrows.
-///
-/// The handle only reports the drag — the position of the pointer decides the
-/// width — so it holds no state of its own and the pane follows the pointer
-/// from the first move, however wide it already was.
 pub fn browser_resize_handle(
     theme: Theme,
     on_drag_move: impl Fn(&gpui::DragMoveEvent<()>, &mut gpui::Window, &mut gpui::App) + 'static,
@@ -228,15 +215,11 @@ pub fn browser_resize_handle(
         .h_full()
         .flex_shrink_0()
         .cursor(CursorStyle::ResizeLeftRight)
-        // The panel keeps its own hairline seam; the hit area only lights up
-        // when the reader is about to grab it.
         .hover(move |el| el.bg(theme.info))
         .on_drag((), |_, _, _, cx| cx.new(|_| BrowserResizeGhost))
         .on_drag_move(on_drag_move)
 }
 
-/// There is nothing to show under the pointer while the edge is dragged: the
-/// pane itself is what moves.
 struct BrowserResizeGhost;
 
 impl Render for BrowserResizeGhost {

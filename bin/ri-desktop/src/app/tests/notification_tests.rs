@@ -1,9 +1,3 @@
-//! The finished-turn ping: default on, switchable from Settings, remembered
-//! across launches, and driven by the server's completion event rather than by
-//! anything local to the machine running the turn. The sound itself is the
-//! platform's alert, so these tests cover the state, the control, the file it
-//! is written to, and the cue being asked for exactly once.
-
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ServerMessage, TokenUsage};
 
@@ -28,9 +22,6 @@ fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     (Desktop { app, inject }, cx)
 }
 
-/// Deliver what the transport delivers. The scripted handle stands in for the
-/// WebSocket client, so a completion arriving here is the same value a gateway
-/// on another machine sends after a turn.
 fn push(desktop: &Desktop, cx: &mut VisualTestContext, message: ServerMessage) {
     desktop
         .inject
@@ -85,8 +76,6 @@ fn ping(app: &Entity<RiApp>, cx: &mut VisualTestContext) -> CompletionPing {
     cx.read_entity(app, |app, _| app.state.completion_ping)
 }
 
-/// A turn finished on the server, wherever that server is, and the window is
-/// waiting on the reader: exactly one cue, however many chunks preceded it.
 #[gpui::test]
 fn a_server_completion_asks_for_one_cue(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -129,7 +118,6 @@ fn a_server_completion_asks_for_one_cue(cx: &mut TestAppContext) {
     );
 }
 
-/// Off silences the cue without silencing the completion itself.
 #[gpui::test]
 fn switching_the_ping_off_keeps_the_turn_finishing_quietly(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -167,8 +155,6 @@ fn switching_the_ping_off_keeps_the_turn_finishing_quietly(cx: &mut TestAppConte
     );
 }
 
-/// Both states exist in Settings, and each one selects its own value. The
-/// pick is written to the device-local file the next launch reads.
 #[gpui::test]
 fn settings_switch_turns_the_ping_off_and_persists_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -203,9 +189,6 @@ fn settings_switch_turns_the_ping_off_and_persists_it(cx: &mut TestAppContext) {
     );
 }
 
-/// The control belongs inside the card at every supported width. A long
-/// description that widens the row would push the buttons off the window,
-/// where they cannot be clicked.
 #[gpui::test]
 fn the_switch_stays_inside_a_narrow_window(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

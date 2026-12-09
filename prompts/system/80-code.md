@@ -71,5 +71,6 @@ the test pass.
   truncation all change the width. Advance a scanner by the width you consumed.
 - Cancellation is a path, not an afterthought: take the caller's token, derive a child, and
   select on it. Move blocking work off the async runtime.
-- A new module opens with a `//!` paragraph stating its contract, and an `unsafe` block
-  whose invariant is not obvious carries a `// SAFETY:` note naming that invariant.
+- The code is the explanation. Where the workspace strips comments from Rust sources, a
+  contract that only a comment carries does not exist: put it in a type, a name, a test, or a
+  narrower `unsafe` block.

@@ -1,6 +1,3 @@
-//! Control-plane: unix stream socket serving JSON lines.
-//! Auth: SO_PEERCRED, root-only (v1).
-
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
@@ -64,8 +61,6 @@ async fn handle(mut stream: UnixStream, daemon: Arc<Daemon>) -> Result<()> {
                 };
                 let execution = dispatch(req, &daemon);
                 tokio::pin!(execution);
-                // Poll execution first so launch cannot race ahead of a kill.
-                // Both cancellation and disconnect terminate the entire cgroup.
                 tokio::select! {
                     biased;
                     response = &mut execution => response,
@@ -183,8 +178,6 @@ async fn dispatch(req: Request, daemon: &Daemon) -> Response {
             match session::spawn(daemon, &session, &command, timeout, cwd.as_deref()).await {
                 Ok(r) => {
                     daemon.workers.mark_session_dirty(&session_id);
-                    // Tool-attributed spawn audit record (plan §6.4): one
-                    // JSONL line per spawn, alongside the eBPF denial events.
                     crate::daemon::record_spawn(
                         daemon,
                         &session,

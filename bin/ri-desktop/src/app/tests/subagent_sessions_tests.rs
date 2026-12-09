@@ -1,10 +1,3 @@
-//! GPUI interaction tests for delegated sessions in the drawer: nesting under
-//! the parent, the disclosure, and the way back from a child conversation.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ClientMessage, SessionSummaryData};
 
@@ -74,9 +67,6 @@ fn active_session(desktop: &Desktop, cx: &mut VisualTestContext) -> Option<Strin
     cx.update(|_, cx| desktop.app.read(cx).state.active_session_id.clone())
 }
 
-/// R1, R2: a delegated session is listed beneath the session that delegated it
-/// and not again at the top level; the disclosure collapses it without
-/// changing the selected conversation.
 #[gpui::test]
 fn children_nest_under_the_parent_and_the_disclosure_only_hides_them(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -90,7 +80,6 @@ fn children_nest_under_the_parent_and_the_disclosure_only_hides_them(cx: &mut Te
         ],
     );
 
-    // The child is a row of its own, nested; it is not duplicated top-level.
     assert!(mounted(cx, "main") && mounted(cx, "other"));
     assert!(mounted(cx, "child-kid"), "the child renders nested");
     assert!(!mounted(cx, "kid"), "the child is not also a top-level row");
@@ -103,8 +92,6 @@ fn children_nest_under_the_parent_and_the_disclosure_only_hides_them(cx: &mut Te
         "a parent with no children has nothing to disclose"
     );
 
-    // Select the child, then collapse the group: the conversation must not
-    // change under the pointer.
     click(cx, "child-kid");
     assert_eq!(active_session(&desktop, cx).as_deref(), Some("kid"));
     click(cx, "disclose-main");
@@ -126,8 +113,6 @@ fn children_nest_under_the_parent_and_the_disclosure_only_hides_them(cx: &mut Te
         "the breadcrumb keeps orientation while the group is collapsed"
     );
 
-    // Expanding brings the rows back, still nested: the collapsed summary is a
-    // button too, so the group can be reopened wherever it is legible.
     click(cx, "summary-main");
     assert!(
         mounted(cx, "child-kid"),
@@ -136,8 +121,6 @@ fn children_nest_under_the_parent_and_the_disclosure_only_hides_them(cx: &mut Te
     assert!(!mounted(cx, "summary-main"), "an open group has no summary");
 }
 
-/// R3: a delegated session carries its lineage in the header and above the
-/// transcript, and both routes lead back to the parent's conversation.
 #[gpui::test]
 fn a_child_shows_its_lineage_and_routes_back_to_the_parent(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -159,8 +142,6 @@ fn a_child_shows_its_lineage_and_routes_back_to_the_parent(cx: &mut TestAppConte
     );
 }
 
-/// R4: sending from a child's composer addresses the child's conversation. The
-/// prompt carries the selected session id, not the parent's.
 #[gpui::test]
 fn a_message_from_a_child_targets_that_child(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -184,9 +165,6 @@ fn a_message_from_a_child_targets_that_child(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, "send");
 
-    // The prompt itself carries no session: the conversation it belongs to is
-    // the attached one, so the attach that precedes it is the assertion. A
-    // prompt sent from a child's composer must never ride on the parent.
     let recorded = desktop.transport.take_recorded();
     let attached = recorded.iter().rev().find_map(|message| match message {
         ClientMessage::AttachSession { session_id } => Some(session_id.clone()),

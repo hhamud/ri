@@ -16,21 +16,15 @@ pub(super) fn short_model_name(id: &str) -> String {
     }
 }
 
-/// The menu grows a filter once the list is long enough to scroll past.
 pub(crate) const MODEL_FILTER_MIN: usize = 6;
 
-/// One row the model menu draws, in drawing order.
 pub(crate) struct ModelChoice {
     pub(crate) id: String,
     pub(crate) provider: String,
-    /// `128K`, or nothing when the provider did not report a window.
     pub(crate) context: Option<String>,
-    /// The provider header drawn above this row, when it opens a group.
     pub(crate) header: Option<String>,
 }
 
-/// A model is worth showing when the query appears in its id or in the name of
-/// the provider it comes from, case-insensitively.
 fn choice_matches(id: &str, provider: &str, query: &str) -> bool {
     query.is_empty() || id.to_lowercase().contains(query) || provider.to_lowercase().contains(query)
 }
@@ -48,8 +42,6 @@ fn context_window_label(window: Option<u32>) -> Option<String> {
     }
 }
 
-/// Providers whose models can be run from the composer. Local endpoints declare
-/// no category but serve `/v1`, which is what `provider_panel` treats as an LLM.
 fn llm_providers(state: &AppState) -> Vec<String> {
     state
         .providers
@@ -64,8 +56,6 @@ fn llm_providers(state: &AppState) -> Vec<String> {
 fn model_choices_for(state: &AppState, query: &str) -> Vec<ModelChoice> {
     let mut rows = Vec::new();
     for provider in llm_providers(state) {
-        // Every provider renders its models as one group, so the header goes on
-        // the first row that survives the filter.
         let mut opening = true;
         for model in state.models.iter().filter(|m| m.provider == provider) {
             if !choice_matches(&model.id, &provider, query) {
@@ -83,20 +73,14 @@ fn model_choices_for(state: &AppState, query: &str) -> Vec<ModelChoice> {
     rows
 }
 
-/// The rows the menu draws, in the order it draws them. One definition, because
-/// the keyboard moves through exactly what is drawn.
 pub(crate) fn filtered_models(state: &AppState) -> Vec<ModelChoice> {
     model_choices_for(state, &state.model_query.trim().to_lowercase())
 }
 
-/// Whether the menu is long enough to be worth a filter field. Counts the
-/// unfiltered list: the field must not disappear because of what was typed.
 pub(crate) fn model_filter_shown(state: &AppState) -> bool {
     model_choices_for(state, "").len() > MODEL_FILTER_MIN
 }
 
-/// Which child of the scroll port the nth row is: provider headers are
-/// children too, and the row's own header is drawn before it.
 pub(crate) fn model_row_item_index(rows: &[ModelChoice], index: usize) -> usize {
     index
         + rows
@@ -120,8 +104,6 @@ fn group_header(theme: Theme, provider: String) -> AnyElement {
         .into_any_element()
 }
 
-/// A provider's initial, so rows stay scannable once the header has scrolled
-/// past. The letter carries the information; the tint only groups it.
 fn provider_tile(theme: Theme, provider: &str) -> impl IntoElement {
     let initial = provider
         .chars()
@@ -154,8 +136,6 @@ fn empty_row(theme: Theme, id: String, text: impl Into<String>) -> AnyElement {
         .into_any_element()
 }
 
-/// What the list says when the filter hides every model, or when a provider has
-/// none. The first case offers the way back to the full list.
 fn no_match_row(theme: Theme, on_clear: ClickHandler) -> AnyElement {
     div()
         .id("model-no-match")
@@ -185,8 +165,6 @@ fn no_match_row(theme: Theme, on_clear: ClickHandler) -> AnyElement {
         .into_any_element()
 }
 
-/// The menu's last row: where a provider is configured, since the list can only
-/// show what is already set up.
 fn manage_row(theme: Theme, on_manage: ClickHandler) -> impl IntoElement {
     div()
         .id("model-manage-providers")
@@ -257,8 +235,6 @@ pub(super) fn model_menu(
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
                 .on_click(move |e, w, cx| on_select(id.clone(), Some(provider.clone()), e, w, cx))
-                // The check is a second, non-colour mark of the model in use:
-                // a tinted row is also the row under the keyboard's cursor.
                 .child(
                     div()
                         .w(px(12.))
@@ -445,7 +421,6 @@ mod tests {
                 header: Some("b".into()),
             },
         ];
-        // Each row sits after the header that opens its group.
         assert_eq!(model_row_item_index(&rows, 0), 1);
         assert_eq!(model_row_item_index(&rows, 1), 2);
         assert_eq!(model_row_item_index(&rows, 2), 4);

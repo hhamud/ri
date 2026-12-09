@@ -1,15 +1,7 @@
-//! Text and token sizing helpers shared by the engine crates.
-
 use ri_sdk::content::{ContentBlock, ContentField};
 use ri_sdk::context::TokenEstimator;
 use ri_sdk::message::MessageRole;
 
-/// Marker that replaces text dropped from something the model reads.
-///
-/// Elision is stated in band rather than hidden: a model that sees it knows the
-/// rest exists and can re-read the file or re-run the command, instead of
-/// concluding the output ended there. The full output is never lost — it is in
-/// the session record and the UI.
 pub fn elision_marker(dropped_bytes: usize) -> String {
     format!(
         "\n…[{dropped_bytes} bytes elided — the full text is in the session record; \
@@ -17,10 +9,6 @@ pub fn elision_marker(dropped_bytes: usize) -> String {
     )
 }
 
-/// Shorten `text` to roughly `keep_bytes`, keeping both ends.
-///
-/// Both ends matter: a command's failure is at the head and its result at the
-/// tail, so cutting one end alone throws away exactly what the agent needs.
 pub fn elide_middle(text: &str, keep_bytes: usize) -> String {
     if text.len() <= keep_bytes {
         return text.to_string();
@@ -42,12 +30,8 @@ pub fn elide_middle(text: &str, keep_bytes: usize) -> String {
     )
 }
 
-/// Prefix of engine-local synthetic user messages carrying images produced by a
-/// tool call (see [`crate::context::push_tool_result_messages`]).
 pub const TOOL_IMAGES_PREFIX: &str = "Images produced by tool `";
 
-/// Whether `message` is an engine-local synthetic user wrapper carrying tool
-/// image attachments (never persisted as its own session entry).
 pub fn is_synthetic_tool_image_message(message: &crate::api_types::ChatMessage) -> bool {
     if message.role != MessageRole::User {
         return false;
@@ -78,14 +62,6 @@ enum ElisionProbe {
     },
 }
 
-/// Decide whether `text` exceeds `ceiling_tokens` and bracket the search range.
-///
-/// Running BPE across a 15 MB tool output takes seconds. When `text` is far
-/// larger than `ceiling_tokens` can plausibly hold, sample a bounded head+tail
-/// window first: if that sample alone already exceeds `ceiling_tokens`, we know
-/// `text` cannot fit and `keep_bytes <= sample_bytes`, so the middle megabytes
-/// are never tokenized at all. If the sample fits (e.g. a word-count estimator
-/// on spaceless input), fall back to measuring the full text.
 fn probe_text_elision(
     estimator: &dyn TokenEstimator,
     text: &str,
@@ -167,9 +143,6 @@ where
     }
 
     while low <= high {
-        // Once we have a fitting non-trivial prefix, stop within ~3% of exact
-        // byte optimality rather than spending extra full BPE passes on the
-        // last few bytes.
         if low >= 256 && high.saturating_sub(low) <= low / 32 {
             break;
         }
@@ -187,12 +160,6 @@ where
     best
 }
 
-/// Shorten `text` until it costs at most `ceiling_tokens`, keeping both ends.
-///
-/// This is the one bound that stops a single message from being larger than the
-/// model window. A message that big cannot be compacted — summarising it means
-/// sending it — so it must never reach the transcript in the first place. Text
-/// that already fits is returned untouched.
 pub fn elide_to_tokens(
     estimator: &dyn TokenEstimator,
     text: &str,
@@ -235,13 +202,6 @@ struct ElidedToolArguments {
     preview: String,
 }
 
-/// Shorten a JSON tool-call argument string to fit `ceiling_tokens` while
-/// keeping it valid JSON.
-///
-/// Providers and OpenAI-compatible gateways often parse historical
-/// `tool_calls[].function.arguments` as JSON; slicing raw JSON text in place or
-/// inserting unescaped newlines turns an overflow recovery into an HTTP 400
-/// parse failure. Arguments that already fit are returned untouched.
 pub fn elide_tool_arguments(
     estimator: &dyn TokenEstimator,
     arguments: &str,
@@ -299,10 +259,6 @@ fn elide_tool_arguments_with_bounds(
     }
 }
 
-/// Compute the uniform per-item cap `c` such that `sum(cost.min(c)) <= budget`.
-///
-/// Items already below the cap stay untouched while oversized items split the
-/// remaining room evenly.
 pub fn water_fill_cap(costs: &[usize], budget: usize) -> usize {
     if costs.is_empty() {
         return usize::MAX;
@@ -323,8 +279,6 @@ pub fn water_fill_cap(costs: &[usize], budget: usize) -> usize {
     usize::MAX
 }
 
-/// Token cost of the re-obtainable parts of `message` (tool results, tool-call
-/// arguments, and reasoning).
 pub fn reobtainable_tokens(
     estimator: &dyn TokenEstimator,
     message: &crate::api_types::ChatMessage,
@@ -349,8 +303,6 @@ pub fn reobtainable_tokens(
     total
 }
 
-/// Count the fixed (non-elidable) tokens and the number of re-obtainable parts
-/// in `message` without tokenizing any re-obtainable payload.
 fn fixed_tokens_and_part_count(
     estimator: &dyn TokenEstimator,
     message: &crate::api_types::ChatMessage,
@@ -378,11 +330,6 @@ fn fixed_tokens_and_part_count(
     (fixed, parts)
 }
 
-/// Elide the re-obtainable parts of `message` so their combined cost fits
-/// inside `reobtainable_budget`.
-///
-/// Parts that already fit under the water-filled share are left verbatim, and
-/// tool-call arguments stay valid JSON. Returns whether the message changed.
 pub fn elide_message_reobtainable(
     estimator: &dyn TokenEstimator,
     message: &mut crate::api_types::ChatMessage,
@@ -395,9 +342,6 @@ pub fn elide_message_reobtainable(
     if part_count == 0 {
         return false;
     }
-    // Single re-obtainable part (the common tool-result or single tool-call
-    // case): skip scanning the full payload and let `elide_to_tokens` /
-    // `elide_tool_arguments` use the bounded head+tail probe directly.
     if part_count == 1 {
         if message.role == MessageRole::Tool {
             let mut blocks = Vec::with_capacity(message.content.blocks().len());
@@ -495,21 +439,6 @@ pub fn elide_message_reobtainable(
     changed
 }
 
-/// Elide the parts of one message that may be re-obtained.
-///
-/// A tool result and a tool call's arguments are a record of work that already
-/// happened: the file can be read again and the command re-run, so trimming
-/// them loses nothing the agent cannot recover. Authored prose — the system
-/// persona, the user's instruction, the model's own answer — is deliberately
-/// never rewritten here, because trimming it silently changes what the turn is
-/// about; a request that is still too big for that reason is refused instead
-/// (see `compaction::enforce_budget`).
-///
-/// The budget is shared across all re-obtainable parts of the message rather
-/// than granted independently to each field, so a multi-call assistant message
-/// or multi-block tool result stays inside `ceiling_tokens` as a whole.
-///
-/// Returns whether the message changed.
 pub fn elide_message(
     estimator: &dyn TokenEstimator,
     message: &mut crate::api_types::ChatMessage,
@@ -526,7 +455,6 @@ pub fn elide_message(
     elide_message_reobtainable(estimator, message, budget)
 }
 
-/// Token cost of a structured content field, images included.
 pub fn total_text_tokens(estimator: &dyn TokenEstimator, content: &ContentField) -> usize {
     content
         .blocks()
@@ -538,7 +466,6 @@ pub fn total_text_tokens(estimator: &dyn TokenEstimator, content: &ContentField)
         .sum()
 }
 
-/// Largest char-boundary index <= `idx` (never splits a UTF-8 char).
 pub fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
     while idx > 0 && !s.is_char_boundary(idx) {
         idx -= 1;
@@ -546,7 +473,6 @@ pub fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
     idx
 }
 
-/// Smallest char-boundary index >= `idx` (never splits a UTF-8 char).
 pub fn ceil_char_boundary(s: &str, mut idx: usize) -> usize {
     while idx < s.len() && !s.is_char_boundary(idx) {
         idx += 1;
@@ -603,7 +529,6 @@ pub fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-/// Estimated token cost of a single chat message.
 pub fn estimate_message_tokens(
     estimator: &dyn TokenEstimator,
     message: &crate::api_types::ChatMessage,
@@ -622,7 +547,6 @@ pub fn estimate_message_tokens(
     total
 }
 
-/// Estimated token cost of the offered tool schemas.
 pub fn estimate_tools_tokens(
     estimator: &dyn TokenEstimator,
     tools: &[crate::api_types::ToolDefinition],
@@ -638,9 +562,6 @@ pub fn estimate_tools_tokens(
     total
 }
 
-/// Incremental per-message + tool-schema token cache used across prompt loop
-/// rounds so `enforce_budget` only tokenizes newly appended messages instead of
-/// re-scanning the full transcript and re-serializing JSON schemas every turn.
 #[derive(Debug, Default)]
 pub struct TokenEstimateCache {
     message_tokens: Vec<usize>,
@@ -667,7 +588,6 @@ impl TokenEstimateCache {
         tools: &[crate::api_types::ToolDefinition],
         reserved_output: usize,
     ) -> usize {
-        // If compaction or history mutation shrank `messages`, reset the cached prefix.
         if messages.len() < self.message_tokens.len() {
             self.invalidate_messages();
         }
@@ -689,7 +609,6 @@ impl TokenEstimateCache {
     }
 }
 
-/// Estimated token cost of a message sequence.
 pub fn message_tokens(
     estimator: &dyn TokenEstimator,
     messages: &[crate::api_types::ChatMessage],
@@ -697,7 +616,6 @@ pub fn message_tokens(
     estimate_request(estimator, messages, &[], 0)
 }
 
-/// Estimated cost of a request: messages, tool schemas and the completion.
 pub fn estimate_request(
     estimator: &dyn TokenEstimator,
     messages: &[crate::api_types::ChatMessage],
@@ -712,9 +630,6 @@ pub fn estimate_request(
     total
 }
 
-/// First message index a compaction may keep as live tail.
-/// Last safe point to cut a request: never orphan an assistant tool call
-/// from the results that follow it.
 pub fn safe_tail_start(messages: &[crate::api_types::ChatMessage]) -> usize {
     messages
         .iter()
@@ -723,16 +638,6 @@ pub fn safe_tail_start(messages: &[crate::api_types::ChatMessage]) -> usize {
         .max(1)
 }
 
-/// First message index a hard fold may keep: the instruction this request is for.
-///
-/// `safe_tail_start` protects the round in flight, which is not enough when the
-/// round itself is what outgrew the window — one oversized tool result is
-/// enough. This keeps the system prompt, the summary and the user instruction
-/// (plus anything after it) and folds the rest, so the request still carries
-/// what it is for instead of dying on its own transcript.
-///
-/// Image-bearing user turns are excluded: a tool that produced images adds one,
-/// so it is tool output in disguise and belongs in the folded slice.
 pub fn instruction_start(messages: &[crate::api_types::ChatMessage]) -> Option<usize> {
     messages
         .iter()
@@ -798,8 +703,6 @@ mod tests {
 
     #[test]
     fn elision_is_bounded_by_tokens_not_by_bytes() {
-        // Multibyte text: cutting on bytes alone would either split a char or
-        // land far from the token ceiling.
         let text = "é ".repeat(20_000);
         let estimator = ri_sdk::context::WordCountEstimator;
         let elided = elide_to_tokens(&estimator, &text, 500);
@@ -921,8 +824,6 @@ mod tests {
         let est = CountingEstimator {
             calls: AtomicUsize::new(0),
         };
-        // ~100k tokens trimmed slightly to 65k: a naive 0..len binary search
-        // needs ~20 full scans, while ratio-guided search finishes in a few.
         let large = "token ".repeat(100_000);
         let elided = elide_to_tokens(&est, &large, 65_000);
         assert!(est.count_tokens(&elided) <= 65_000);
@@ -940,7 +841,6 @@ mod tests {
         );
     }
 
-    /// Seeded fuzz: arbitrary text must be elided to the ceiling without panicking.
     #[test]
     fn elision_never_panics_on_arbitrary_text() {
         struct Rng(u64);
@@ -967,8 +867,6 @@ mod tests {
             let ceiling = (rng.next() % 400) as usize + 1;
             let elided = std::panic::catch_unwind(|| elide_to_tokens(&estimator, &text, ceiling))
                 .expect("elision must never panic");
-            // Either it fits the ceiling, or the ceiling is smaller than the
-            // marker itself and only the marker is left.
             assert!(
                 estimator.count_tokens(&elided) <= ceiling || elided.len() <= 256,
                 "elision must bound the text or reduce it to the marker"
@@ -1003,11 +901,9 @@ mod tests {
         messages.push(msg(MessageRole::Assistant, "reading now"));
         let second = cache.estimate_request(&est, &messages, &tools, 128);
         let calls_after = est.calls.load(Ordering::Relaxed);
-        // Only the 1 newly appended message (role + content = 2 count_tokens calls) should run!
         assert_eq!(calls_after - calls_before, 2);
         assert_eq!(second, estimate_request(&est, &messages, &tools, 128));
 
-        // Compaction shrinking messages invalidates and matches fresh estimate.
         messages.truncate(1);
         let after_shrink = cache.estimate_request(&est, &messages, &tools, 128);
         assert_eq!(after_shrink, estimate_request(&est, &messages, &tools, 128));

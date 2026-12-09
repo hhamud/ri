@@ -5,8 +5,6 @@ use crate::platform::config::BootstrapConfig;
 use crate::state::ChatAction;
 use crate::transport::TransportHandle;
 
-/// Independent of the layout. Close origin, three 14px buttons, 8px between
-/// them, then 12px before the first app control.
 fn reserved_right() -> f32 {
     14.0 + 3.0 * 14.0 + 2.0 * 8.0 + 12.0
 }

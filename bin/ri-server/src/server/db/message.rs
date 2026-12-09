@@ -4,7 +4,6 @@ use sqlx::prelude::FromRow;
 use crate::server::db::Database;
 
 impl Database {
-    /// Insert or replace a message row for a session.
     pub async fn append_message(
         &self,
         session_id: &str,
@@ -129,7 +128,6 @@ impl MessageRepository for Database {
             .await
     }
 
-    /// Build a session context (messages) from the DB — returns only the current branch.
     async fn build_session_context(
         &self,
         session_id: &str,
@@ -161,8 +159,6 @@ impl MessageRepository for Database {
     }
 }
 
-/// Raw row from messages table for building session context.
-/// JSON columns are stored as strings; deserialized in conversion.
 #[derive(Debug, Clone, FromRow)]
 struct SessionMessageRow {
     role: ri_sdk::message::MessageRole,
@@ -179,7 +175,6 @@ struct SessionMessageRow {
     content_blocks: Option<String>,
 }
 
-/// Returned by build_session_context() — a single chat message for history replay.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionMessage {
     pub role: ri_sdk::message::MessageRole,
@@ -195,8 +190,6 @@ pub struct SessionMessage {
     pub tool_presentation: Option<ri_sdk::tool::ToolPresentation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
-    /// JSON-encoded content blocks (multimodal vision messages). The frontend
-    /// parses this to render inline images on history replay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_blocks: Option<Vec<ri_sdk::content::ContentBlock>>,
 }
@@ -256,9 +249,6 @@ mod tests {
         assert_eq!(msgs[0].role, ri_sdk::message::MessageRole::User);
     }
 
-    /// Legacy rows for entries without a conversational role stored the old
-    /// column default (`role = ''`). Decoding a row as `MessageRole` used to
-    /// fail the whole history load, so `Database::open` repairs them first.
     #[tokio::test]
     async fn legacy_empty_roles_are_repaired_on_open() {
         let dir = TempDir::new().unwrap();
@@ -307,7 +297,6 @@ mod tests {
                 MessageRole::User,
             ]
         );
-        // Both the history reader and provider context must remain readable.
         let context = db.build_session_context("s-legacy").await.unwrap();
         assert_eq!(context.len(), 6);
         assert_eq!(context[1].role, MessageRole::Assistant);

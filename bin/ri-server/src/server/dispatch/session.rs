@@ -1,6 +1,3 @@
-//! Session dispatch handlers extracted for readability.
-//! Each function handles a ClientMessage variant related to session lifecycle, tree, and messages.
-
 use super::super::{db, session_engine::SessionEngineHandle, subscribe_to_session};
 use crate::server::helpers::{
     apply_profile_defaults, hydrate_active_model_from_provider, persist_active_model,
@@ -42,15 +39,6 @@ pub(crate) struct DispatchCtx<'a> {
     pub(crate) cage_coordinator: &'a Arc<crate::cage::CageCoordinator>,
 }
 
-/// Owned snapshot of the dispatch context for work that outlives a single
-/// request.
-///
-/// The per-connection loop serialises messages that touch connection-scoped
-/// state (selected session, model, profile). Commands that only touch shared
-/// server state — archive cleanup, provider/config changes, workspace queries,
-/// usage — can run on their own task. Cloning the shared handles here lets
-/// those commands outlive the request while the connection keeps serving
-/// session switches and attaches.
 pub(crate) struct OwnedDispatchCtx {
     pub(crate) runtime: Arc<crate::runtime_config::RuntimeConfig>,
     pub(crate) tx: mpsc::UnboundedSender<ServerMessage>,
@@ -86,11 +74,6 @@ impl OwnedDispatchCtx {
         }
     }
 
-    /// Borrow this snapshot as a full client-message context.
-    ///
-    /// Used for detached dispatches. The connection's `edit_handle` is
-    /// intentionally absent: detached messages are connection-independent and
-    /// must not mutate the in-flight edit slot.
     pub(crate) fn as_client_context(&self) -> crate::server::types::ClientMessageContext<'_> {
         crate::server::types::ClientMessageContext {
             runtime: self.runtime.clone(),
@@ -111,10 +94,6 @@ impl OwnedDispatchCtx {
     }
 }
 
-/// Registered workspace for this session, or the session cwd.
-///
-/// Prompts and direct tool calls both run here. The cage policy allows
-/// this directory and denies the rest.
 pub(crate) async fn direct_tool_working_dir(
     db: &db::Database,
     session: Option<&Arc<SessionManager>>,
@@ -171,12 +150,6 @@ pub(crate) async fn direct_tool_working_dir(
     Ok(session.get_cwd().to_path_buf())
 }
 
-/// Resolve the working directory taking the session's active `SessionAccessPolicy`
-/// into account.
-///
-/// In `FullHost` mode, sessions not attached to a specific project workspace
-/// (i.e. `"general"` or unset, with no managed worktree or subagent run) start
-/// in `$HOME` rather than the internal `"general"` scratch workspace.
 pub(crate) async fn direct_tool_working_dir_for_access(
     db: &db::Database,
     session: Option<&Arc<SessionManager>>,
@@ -211,8 +184,6 @@ pub(crate) async fn direct_tool_working_dir_for_access(
     direct_tool_working_dir(db, session).await
 }
 
-/// Resolve a displayable `effective_cwd` for a session ID (used in
-/// `SessionAccessUpdated` broadcasts).
 pub(crate) async fn effective_cwd_for_session_id(
     db: &db::Database,
     sessions: &crate::server::session_hub::SessionHub,
@@ -382,7 +353,6 @@ pub(crate) async fn handle_return_to_parent(
                 )
                 .await;
             } else if ctx.db.as_ref().session_exists(&parent_id).await {
-                // Load parent from DB
                 let new_session = SessionManager::create(
                     ctx.db.pool().clone().into(),
                     ctx.cwd,
@@ -428,7 +398,7 @@ pub(crate) async fn handle_return_to_parent(
                     "Parent session not found".to_string(),
                 ));
             }
-            let _ = tool_registry; // used if needed
+            let _ = tool_registry;
         } else {
             let _ = tx.send(ServerMessage::error(
                 ErrorCode::InvalidMessage,
@@ -459,7 +429,6 @@ pub(crate) async fn handle_fork(
             Ok(()) => match session.create_fork(&entry_id).await {
                 Ok(forked_session) => {
                     let forked_id = forked_session.get_session_id().to_string();
-                    // Capture before *current_session is reassigned to the fork.
                     let parent_id = session.get_session_id().to_string();
                     let forked_arc = Arc::new(forked_session);
                     {
@@ -468,8 +437,6 @@ pub(crate) async fn handle_fork(
                     }
                     *current_session = Some(forked_arc.clone());
 
-                    // Persist the forked session to the DB so it appears in the
-                    // session drawer and survives restarts.
                     let parent_workspace = ctx.db.as_ref().get_session_workspace(&parent_id).await;
                     if let Some(workspace_id) = parent_workspace {
                         let _ = ctx
@@ -484,8 +451,6 @@ pub(crate) async fn handle_fork(
                         log::error!("failed to persist forked session: {e}");
                     }
 
-                    // Name the fork so the drawer can show the [fork] badge.
-                    // generate_session_title skips non-empty titles, so this sticks.
                     let parent_title = ctx
                         .db
                         .as_ref()
@@ -536,7 +501,6 @@ pub(crate) async fn handle_fork(
                         parent_name: Some(parent_title),
                     });
 
-                    // Broadcast updated session list to all connected clients
                     broadcast_sessions_list(ctx.db.as_ref(), ctx.subscribers, ctx.session_engines)
                         .await;
                 }
@@ -557,16 +521,8 @@ pub(crate) async fn handle_fork(
     }
 }
 
-/// Clients treat the newest list as the truth about what is running, so a
-/// snapshot must never overtake a newer one. Two turns ending at once can
-/// otherwise send a list taken while a session was still busy after the list
-/// that announced it idle, and the session reads as Running again. Every
-/// snapshot is built and sent while holding this, which makes build order send
-/// order for every client.
 static LIST_SNAPSHOT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Build a SessionsList ServerMessage from the database.
-/// Uses a COUNT query per session instead of loading full message rows.
 pub(crate) async fn build_sessions_list(
     db: &db::Database,
     engines: &RwLock<HashMap<String, SessionEngineHandle>>,
@@ -585,8 +541,6 @@ pub(crate) async fn build_sessions_list(
     }
 
     let running = engines.read().await;
-    // Fetch sessions, subagent lineage, and per-session message counts in one
-    // query (covering index scan on idx_messages_session) instead of N+2 queries.
     let rows: Vec<SessionListRow> = sqlx::query_as(
         "SELECT s.id, s.title, s.is_pinned, s.created_at, s.workspace_id,
                 (s.archived_at IS NOT NULL) AS archived,
@@ -665,9 +619,6 @@ fn parse_effective_access_mode(raw: &str) -> ri_sdk::protocol::SessionAccessMode
     policy.mode
 }
 
-/// Broadcast SessionsList to all connected WebSocket clients.
-/// Prunes dead senders (closed channels) to prevent memory leaks from
-/// disconnected WebSocket connections. Removes empty Vec entries.
 pub(crate) async fn broadcast_sessions_list(
     db: &db::Database,
     subscribers: &RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>,
@@ -692,12 +643,8 @@ pub(crate) async fn handle_getsessions(
     let list = build_sessions_list(ctx.db.as_ref(), ctx.session_engines).await;
     let _ = ctx.tx.send(list);
     drop(serialized);
-    // The client just asked what is running, so it is about to work in one of
-    // these projects. Refresh them off the request path and the new session that
-    // follows forks without paying a network round trip.
     let db = ctx.db.clone();
     let token = crate::workspaces::github::read_token(&ctx.runtime.github);
-    // Detached: the list is already sent, and warming never blocks it.
     drop(tokio::spawn(async move {
         crate::workspaces::session_worktrees::prefetch_registered(db.as_ref(), token).await;
     }));
@@ -724,9 +671,6 @@ pub(crate) async fn handle_runtool(
         Some(id) => ctx.cage_coordinator.effective_session_access(id).await,
         None => ri_sdk::protocol::SessionAccessPolicy::default(),
     };
-    // Direct tool calls must resolve workspace files from the registered
-    // workspace root, while falling back to the session cwd for legacy and
-    // unregistered sessions (or $HOME in FullHost general sessions).
     let working_dir = match direct_tool_working_dir_for_access(
         ctx.db.as_ref(),
         current_session.as_ref(),
@@ -837,12 +781,9 @@ pub(crate) async fn handle_newsession(
 
     subscribe_to_session(ctx.subscribers.as_ref(), &session_id, ctx.tx.clone()).await;
 
-    // Broadcast updated session list to all connected clients
     broadcast_sessions_list(ctx.db.as_ref(), ctx.subscribers, ctx.session_engines).await;
 }
 
-/// Create a new host-scoped ("Full Computer") session rooted at `$HOME` rather
-/// than a specific project workspace. Gated by `allow_unrestricted_host`.
 pub(crate) async fn handle_new_host_session(
     ctx: &DispatchCtx<'_>,
     current_session: &mut Option<Arc<SessionManager>>,
@@ -976,7 +917,6 @@ pub(crate) async fn handle_set_session_access(
         policy: effective,
         effective_cwd,
     };
-    // Reply to the caller and broadcast to every subscriber attached to this session.
     let _ = ctx.tx.send(update.clone());
     {
         let mut subs = ctx.subscribers.write().await;
@@ -1012,11 +952,6 @@ pub(crate) async fn handle_get_session_access(ctx: &DispatchCtx<'_>, session_id:
     });
 }
 
-/// The text a client should see for a tool result. A failed tool carries its
-/// reason in `error` (the cage maps a non-zero exit's combined output there),
-/// so forwarding `output` alone renders an empty failure in the desktop.
-/// Precedence mirrors the engine's, keeping a partial output only when no
-/// error text exists.
 fn tool_result_output(result: &ri_sdk::extension::ToolResult) -> String {
     if result.is_success() {
         return result.output.clone();
@@ -1039,8 +974,6 @@ mod tests {
     use std::collections::HashMap;
     use tokio::sync::RwLock;
 
-    /// The drawer can only nest what the server tells it about: the sessions
-    /// list has to carry lineage, and a main session must stay unmarked.
     #[tokio::test]
     async fn the_sessions_list_carries_subagent_lineage() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -1078,19 +1011,14 @@ mod tests {
 
     #[test]
     fn failed_tool_results_keep_their_message() {
-        // The cage's non-zero-exit mapping puts the combined output in `error`.
         assert_eq!(tool_result_output(&ToolResult::error("boom")), "boom");
 
-        // A tool that reports a partial output with an empty error still
-        // surfaces what it produced.
         let mut partial = ToolResult::error("");
         partial.output = "partial stdout".to_string();
         assert_eq!(tool_result_output(&partial), "partial stdout");
 
-        // A failure with nothing to say is still legible.
         assert_eq!(tool_result_output(&ToolResult::error("")), "Unknown error");
 
-        // Successes are untouched.
         assert_eq!(tool_result_output(&ToolResult::success("ok")), "ok");
     }
 }

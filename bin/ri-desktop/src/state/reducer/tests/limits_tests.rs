@@ -1,6 +1,3 @@
-//! The Limits page's state: what a reply stores, and what an edit in progress
-//! must not lose.
-
 use super::*;
 use ri_sdk::protocol::{LimitSource, LimitWindow, PlanKind, PlanLimits, PlanStatus, UsageWindow};
 
@@ -57,7 +54,6 @@ fn a_reply_replaces_the_page_and_stamps_when_it_landed() {
         snapshot.received_at > 1_699_999_000,
         "stamped with the local clock"
     );
-    // Freshly received, so the page says "just now" rather than a negative age.
     assert_eq!(snapshot.age_secs(snapshot.received_at), 0);
     assert_eq!(snapshot.age_secs(snapshot.received_at - 30), 0);
     assert_eq!(snapshot.age_secs(snapshot.received_at + 30), 30);
@@ -100,8 +96,6 @@ fn the_editor_opens_clean_and_a_failed_save_leaves_it_open() {
         "an old complaint does not follow the editor"
     );
 
-    // A rejected number keeps the editor (and the target) so it can be fixed,
-    // rather than closing over a change that never happened.
     let state = apply_action(
         state,
         ChatAction::SetLimitsError {
@@ -160,8 +154,6 @@ fn the_ring_shows_the_active_providers_own_window_and_never_another_providers() 
                 PlanStatus::Healthy,
                 vec![window(LimitWindow::FiveHour, 900, Some(1_000), None)],
             ),
-            // An API key: the server sends it no windows, because it is billed
-            // by the token rather than against a rolling window.
             plan("openai", PlanStatus::PerToken, Vec::new()),
         ],
         generated_at: 0,
@@ -263,8 +255,6 @@ fn the_composer_ring_follows_the_most_constrained_metered_window() {
 
 #[test]
 fn a_provider_with_no_ceiling_never_wins_the_tightest_window() {
-    // Everything unmetered: there is no "tightest", so the ring stays empty
-    // rather than picking whichever provider happens to be first.
     let snapshot = LimitsSnapshot {
         plans: vec![plan(
             "openai",

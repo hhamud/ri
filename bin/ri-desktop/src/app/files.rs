@@ -11,8 +11,6 @@ pub(super) enum PreviewError {
 
 impl RiApp {
     pub(super) fn delete_file(&mut self, path: String, cx: &mut Context<Self>) {
-        // The confirmation asked for this, so it closes with the answer — and
-        // so does the row menu behind it.
         self.dispatch(ChatAction::DismissDeleteFile, cx);
         self.dispatch(ChatAction::SetFileMenu { path: None }, cx);
         if let Some(workspace_id) = self.folder_workspace_id() {
@@ -34,7 +32,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Open one row's menu, or close the one that is open.
     pub(super) fn toggle_file_menu(&mut self, path: String, cx: &mut Context<Self>) {
         let next = if self.state.file_menu.as_deref() == Some(path.as_str()) {
             None
@@ -44,8 +41,6 @@ impl RiApp {
         self.dispatch(ChatAction::SetFileMenu { path: next }, cx);
     }
 
-    /// Ask before deleting a file. The row menu's Delete calls this, never
-    /// `delete_file`: a deleted file is gone from the workspace for everyone.
     pub(super) fn request_delete_file(&mut self, path: String, cx: &mut Context<Self>) {
         let name = self
             .state
@@ -61,7 +56,6 @@ impl RiApp {
         self.dispatch(ChatAction::DismissDeleteFile, cx);
     }
 
-    /// Copy a file's workspace path, saying so the way every other copy does.
     pub(super) fn copy_file_path(&mut self, path: String, cx: &mut Context<Self>) {
         self.copy_text(path, cx);
     }
@@ -372,7 +366,6 @@ impl RiApp {
                 data_b64,
             },
         });
-        // The server writes `shared/<name>`. A bare filename never resolves.
         self.dispatch(
             ChatAction::AddAttachment {
                 name: safe,

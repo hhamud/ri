@@ -43,6 +43,6 @@ review: specific, plain, and shorter than the first draft.
 
 - Commits and pull requests: what changed and why, in the imperative. Include what you did not
   do and what you could not verify.
-- Comments: explain why the code is this way, not what the next line obviously does.
+- Comments: only where the workspace keeps them, and then the reason the code cannot say.
 - Reports: result first, evidence second, open items last. Never claim a test passed that you
   did not run.

@@ -1,62 +1,25 @@
-//! Agent Skills: protocol directories the composer can attach to a prompt.
-//!
-//! Skills are local files, not server records, so the list is available while
-//! disconnected and editing is just editing a file. The only search roots are
-//! the Agent Skills locations:
-//!
-//! - `<workspace>/.agents/skills` for project skills
-//! - `~/.agents/skills` for global skills
-//!
-//! Every skill is a directory containing `SKILL.md`; a project skill shadows a
-//! global one with the same name.
-//!
-//! ```text
-//! ---
-//! name: review
-//! description: Review a diff for correctness and missing tests
-//! ---
-//! Read the diff, list concrete defects first, then ...
-//! ```
-//!
-//! The body is what reaches the model. Frontmatter is stripped before sending.
-
 use std::path::{Path, PathBuf};
 
-/// The composer command that opens the picker.
 pub const COMMAND: &str = "/skills";
 
-/// A skill directory must contain this file.
 pub const SKILL_FILE: &str = "SKILL.md";
 
-/// Longest derived description kept for the picker row.
 const DESCRIPTION_PREVIEW_CHARS: usize = 140;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
-    /// Stable identity: what `/skills` selection and dedupe key on.
     pub name: String,
-    /// One line shown beside the name and matched by the filter.
     pub description: String,
-    /// The instructions sent to the model. Frontmatter is stripped.
     pub body: String,
-    /// Absolute path to `SKILL.md`.
     pub path: PathBuf,
 }
 
 impl Skill {
-    /// The skill's own directory, where `scripts/`, `references/` and
-    /// `assets/` live.
     pub fn dir(&self) -> &Path {
         self.path.parent().unwrap_or(Path::new(""))
     }
 }
 
-/// Where the picker searches, most specific first.
-///
-/// `global` is normally [`global_dir`]; callers pass it explicitly so a test
-/// run never reads or writes the real home folder. An empty or missing
-/// directory is not an error: skills are optional and the picker's empty state
-/// says where to put one.
 pub fn roots(workspace_root: Option<&Path>, global: Option<PathBuf>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(root) = workspace_root.filter(|root| !root.as_os_str().is_empty()) {
@@ -66,12 +29,10 @@ pub fn roots(workspace_root: Option<&Path>, global: Option<PathBuf>) -> Vec<Path
     roots
 }
 
-/// `~/.agents/skills`, the path that exists regardless of the open workspace.
 pub fn global_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".agents").join("skills"))
 }
 
-/// Every skill in every root, project shadows global, sorted by name.
 pub fn load(roots: &[PathBuf]) -> Vec<Skill> {
     let mut skills: Vec<Skill> = Vec::new();
     for root in roots {
@@ -85,11 +46,6 @@ pub fn load(roots: &[PathBuf]) -> Vec<Skill> {
     skills
 }
 
-/// Read the skill directories in one root.
-///
-/// Only `<name>/SKILL.md` counts. Flat markdown files, hidden directories, and
-/// directories without a `SKILL.md` are ignored so the folder can hold notes
-/// without inventing skills.
 pub fn discover(root: &Path) -> Vec<Skill> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -114,22 +70,10 @@ pub fn discover(root: &Path) -> Vec<Skill> {
     skills
 }
 
-/// Read one skill again from the file it was loaded from.
-///
-/// The picker's list is a snapshot: a staged skill carries the body that was on
-/// disk when the list was scanned, and the file can be edited after that (in
-/// the in-app editor, in `$EDITOR`, by a branch switch). Sending re-reads so the
-/// model gets what the file says now. `None` means the file is gone or
-/// unreadable, and the caller keeps what it already had.
 pub fn reread(skill: &Skill) -> Option<Skill> {
     read_skill(&skill.path, skill.name.clone())
 }
 
-/// What a rescan found different from the list the picker was showing.
-///
-/// A refresh is worth reporting even when it finds nothing: "no changes" is the
-/// answer to "did my edit land", and silence would read the same as a refresh
-/// that never ran.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
     added: Vec<String>,
@@ -138,8 +82,6 @@ pub struct Changes {
 }
 
 impl Changes {
-    /// Compare the loaded list with a fresh scan. Names are the identity, so a
-    /// rename reads as one removal and one addition.
     pub fn between(previous: &[Skill], current: &[Skill]) -> Self {
         let mut changes = Changes::default();
         for skill in current {
@@ -165,8 +107,6 @@ impl Changes {
         self.added.is_empty() && self.edited.is_empty() && self.removed.is_empty()
     }
 
-    /// One line for the palette footer. Counts only: the rows underneath already
-    /// name the skills, so this answers "did anything change" and nothing more.
     pub fn describe(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         for (count, label) in [
@@ -185,10 +125,6 @@ impl Changes {
     }
 }
 
-/// The query typed after `/skills`, or `None` when the draft is not a command.
-///
-/// `/skills` and `/skills ` both yield an empty query, so the picker opens
-/// with every skill listed before the first character of a filter.
 pub fn command_query(draft: &str) -> Option<&str> {
     let rest = draft.strip_prefix(COMMAND)?;
     if rest.is_empty() {
@@ -198,7 +134,6 @@ pub fn command_query(draft: &str) -> Option<&str> {
     }
 }
 
-/// Filter and rank skills for the picker. An empty query keeps every skill.
 pub fn filter<'a>(skills: &'a [Skill], query: &str) -> Vec<&'a Skill> {
     let needle = query.trim().to_lowercase();
     let mut matched: Vec<(MatchRank, &Skill)> = skills
@@ -213,9 +148,6 @@ pub fn filter<'a>(skills: &'a [Skill], query: &str) -> Vec<&'a Skill> {
     matched.into_iter().map(|(_, skill)| skill).collect()
 }
 
-/// The prompt handed to the model: the skill body first, then what the person
-/// typed. Wrapping the body in a tag keeps a long skill from reading as if the
-/// person wrote it.
 pub fn compose_prompt(skill: &Skill, prompt: &str) -> String {
     let mut out = format!(
         "<skill name=\"{}\">\n{}\n</skill>",
@@ -230,10 +162,6 @@ pub fn compose_prompt(skill: &Skill, prompt: &str) -> String {
     out
 }
 
-/// Create `<dir>/<slug>/SKILL.md` and return the file path.
-///
-/// An existing skill is never overwritten: repeated calls land on `name-2`,
-/// `name-3`, and so on. The new skill is a protocol directory from the start.
 pub fn create(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
     use anyhow::Context;
 
@@ -262,11 +190,6 @@ pub fn create(dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
     unreachable!("the loop only returns")
 }
 
-/// Save an existing skill after an in-app edit.
-///
-/// The name is slugified and becomes the directory name; renaming moves the
-/// whole skill directory so `scripts/`, `references/` and `assets/` travel with
-/// it. Unknown frontmatter keys are preserved. Returns the `SKILL.md` path.
 pub fn save(
     original: &Skill,
     name: &str,
@@ -327,8 +250,6 @@ pub fn save(
     Ok(path)
 }
 
-/// What one bulk import did. Paths are not returned because the picker
-/// rescans the target root immediately afterwards.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportReport {
     pub imported: usize,
@@ -336,14 +257,6 @@ pub struct ImportReport {
     pub failed: Vec<String>,
 }
 
-/// Copy Claude Code skills, Claude commands, and legacy Codex prompts into
-/// `target`.
-///
-/// Standard Claude skill directories are copied verbatim, including their
-/// `scripts/`, `references/`, and `assets/`. Flat command files are converted
-/// to `<name>/SKILL.md`; their `$ARGUMENTS` / `$1` placeholders are left as
-/// written because ri passes the typed prompt after the skill body. Existing
-/// names are skipped, never overwritten.
 pub fn import_external(
     target: &Path,
     workspace_root: Option<&Path>,
@@ -484,15 +397,11 @@ fn read_skill(path: &Path, fallback_name: String) -> Option<Skill> {
     Some(parse(&raw, fallback_name, path.to_path_buf()))
 }
 
-/// Split frontmatter from its body. `None` means the file has no complete
-/// fenced header, so the whole file is instructions.
 fn split_frontmatter(raw: &str) -> (Option<&str>, &str) {
-    // Editors on Windows may save a byte-order mark ahead of the fence.
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let Some(rest) = raw.strip_prefix("---") else {
         return (None, raw);
     };
-    // The opening fence must be the whole first line.
     let Some(rest) = rest
         .strip_prefix("\r\n")
         .or_else(|| rest.strip_prefix('\n'))
@@ -504,7 +413,6 @@ fn split_frontmatter(raw: &str) -> (Option<&str>, &str) {
     };
     let header = &rest[..header_end];
     let after = &rest[header_end + 4..];
-    // Consume the rest of the closing fence line.
     let body = after
         .strip_prefix('\r')
         .unwrap_or(after)
@@ -597,7 +505,6 @@ fn first_line_preview(body: &str) -> String {
     }
 }
 
-/// `Review Diff!` becomes `review-diff`, which is also the default skill name.
 fn slugify(name: &str) -> String {
     let mut slug = String::new();
     let mut pending_dash = false;
@@ -763,11 +670,8 @@ mod tests {
         let root = dir.path().join("skills");
         write_skill(&root, "review", "Review body.");
         write_skill(&root, "explain", "---\nname: explain\n---\nExplain body.");
-        // A flat markdown file is not a protocol skill.
         std::fs::write(root.join("legacy.md"), "Legacy body.").unwrap();
-        // A directory without SKILL.md is a note folder, not a skill.
         std::fs::create_dir_all(root.join("notes")).unwrap();
-        // Hidden directories never load.
         write_skill(&root, ".hidden", "Hidden body.");
 
         let skills = discover(&root);

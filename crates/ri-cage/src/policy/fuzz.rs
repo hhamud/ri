@@ -1,8 +1,3 @@
-//! Seeded pseudo-fuzzers for the policy pipeline (CI-friendly, no
-//! libFuzzer dependency). Iteration count via RI_FUZZ_ITERS (default
-//! 10_000; `RI_FUZZ_ITERS=500000 cargo test -p ri-cage-policy -- --nocapture`
-//! for a deep run).
-
 #![cfg(test)]
 
 use super::{
@@ -62,9 +57,7 @@ fn fuzz_canonical_path() {
     for _ in 0..iters() {
         let p = random_path(&mut rng);
         let c1 = canonical_path(&p);
-        // Idempotent.
         assert_eq!(c1, canonical_path(&c1), "not idempotent: {p:?}");
-        // Normalized: no trailing slash (except root), no dot components.
         assert!(
             !(c1.len() > 1 && c1.ends_with('/')),
             "trailing slash: {p:?} -> {c1:?}"
@@ -73,9 +66,7 @@ fn fuzz_canonical_path() {
             assert_ne!(comp, ".", "{p:?} -> {c1:?}");
             assert_ne!(comp, "..", "{p:?} -> {c1:?}");
         }
-        // Must start with '/'.
         assert!(c1.starts_with('/'), "{p:?} -> {c1:?}");
-        // The root rule is within everything canonical.
         assert!(is_within(&c1, "/"));
     }
 }
@@ -88,7 +79,6 @@ fn fuzz_within_consistency() {
         let b = canonical_path(&random_path(&mut rng));
         let expect = b == "/" || a == b || a.starts_with(&format!("{b}/"));
         assert_eq!(is_within(&a, &b), expect, "a={a:?} b={b:?}");
-        // Reflexive.
         assert!(is_within(&a, &a));
     }
 }
@@ -172,7 +162,7 @@ fn fuzz_compile_never_panics_and_respects_bounds() {
         }));
         let updates = match result {
             Ok(Ok(u)) => u,
-            Ok(Err(_)) => continue, // over-limit paths/rules are fine — must error, not panic
+            Ok(Err(_)) => continue,
             Err(_) => panic!("compile_session panicked on {doc:?}"),
         };
         let mut n_paths = 0u32;
@@ -201,7 +191,6 @@ fn fuzz_compile_never_panics_and_respects_bounds() {
             crate::policy::merge::canonicalize_fs(&doc.fs).len(),
             "n_paths mismatch for {doc:?}"
         );
-        // allowlist + default DNS rule
         let expect_net = doc.net.allowlist.len() as u32 + 1;
         assert_eq!(net_rules, expect_net);
     }
@@ -220,10 +209,8 @@ fn fuzz_merge_deny_wins() {
             Ok(m) => m,
             Err(_) => panic!("merge panicked on {lower:?} {higher:?}"),
         };
-        // Higher layer wins on scalars.
         assert_eq!(merged.default_deny, higher.default_deny);
         assert_eq!(merged.net.mode, higher.net.mode);
-        // Explicit denies from EITHER layer survive (deny always wins).
         for rule in lower.fs.iter().chain(higher.fs.iter()) {
             if rule.mode.is_none() {
                 let c = canonical_path(&rule.path);
@@ -275,8 +262,6 @@ fn fuzz_grant_validation() {
             Err(_) => panic!("validate_manifest panicked on {session:?} {manifest:?}"),
         };
         if let Err(crate::policy::grant::GrantRejection::FsOutsideCeiling { path, .. }) = &outcome {
-            // The rejected path really is outside every non-deny ceiling
-            // rule (with the requested mode bits covered).
             let c = canonical_path(path);
             let manifest_rule = manifest
                 .caps

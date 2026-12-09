@@ -1,8 +1,3 @@
-//! Per-workspace kanban todos (plan §5.2): CRUD, columns, sub-todos,
-//! links, due dates, priority, complete/archive. The agent creates todos and
-//! sub-todos freely; completing/removing is user-controlled (enforced at the
-//! dispatch layer, not here).
-
 use ri_sdk::protocol::workspace::{TodoData, TodoLink};
 use sqlx::Row;
 use uuid::Uuid;
@@ -51,7 +46,6 @@ struct TodoSnapshot<'a> {
 }
 
 impl TodoRepository {
-    /// Load links for a set of todo ids (one query).
     async fn load_links(
         &self,
         todo_ids: &[String],
@@ -112,8 +106,6 @@ impl TodoRepository {
             .await
     }
 
-    /// Record a history snapshot (§6.11) — the todo row as it looks now,
-    /// so the previous state can be restored by UndoTodo.
     async fn record_history(&self, id: &str, action: &str) -> Result<(), sqlx::Error> {
         let Some(row) = self.fetch_one(id).await? else {
             return Ok(());
@@ -141,7 +133,6 @@ impl TodoRepository {
         .bind(action)
         .execute(&self.pool)
         .await?;
-        // Keep the last 50 snapshots per todo.
         sqlx::query(
             "DELETE FROM todo_history WHERE todo_id = ? AND id NOT IN (
                 SELECT id FROM todo_history WHERE todo_id = ? ORDER BY id DESC LIMIT 50
@@ -154,7 +145,6 @@ impl TodoRepository {
         Ok(())
     }
 
-    /// Insert or update the FTS row for a todo.
     async fn sync_fts(&self, id: &str) -> Result<(), sqlx::Error> {
         let Some(row) = self.fetch_one(id).await? else {
             return Ok(());
@@ -164,7 +154,6 @@ impl TodoRepository {
         let column = row.column.clone();
         let workspace_id = row.workspace_id.clone();
         let updated_at = row.updated_at.clone();
-        // Replace existing FTS row.
         sqlx::query("DELETE FROM workspace_fts WHERE kind = 'todo' AND ref_id = ?")
             .bind(id)
             .execute(&self.pool)
@@ -191,7 +180,6 @@ impl TodoRepository {
         Ok(())
     }
 
-    /// Create a todo (or sub-todo when `parent_todo_id` is set).
     #[allow(clippy::too_many_arguments)]
     pub async fn create(
         &self,
@@ -205,7 +193,6 @@ impl TodoRepository {
         links: Option<&[TodoLink]>,
         session_id: Option<&str>,
     ) -> Result<TodoData, sqlx::Error> {
-        // Resolve column: explicit, else parent's column, else first column.
         let column = match column {
             Some(c) => c.to_string(),
             None => {
@@ -224,7 +211,6 @@ impl TodoRepository {
         };
         let id = Uuid::new_v4().to_string();
         let priority = priority.unwrap_or(3).clamp(1, 5);
-        // Sub-todos sort below siblings within the same parent.
         let sort_order: f64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(sort_order), 0) + 1.0 FROM todos WHERE workspace_id = ? AND COALESCE(parent_todo_id, '') = COALESCE(?, '')",
         )
@@ -273,7 +259,6 @@ impl TodoRepository {
         ))
     }
 
-    /// List a workspace's todos: parents with one level of sub-todos.
     pub async fn list(&self, workspace_id: &str) -> Result<Vec<TodoData>, sqlx::Error> {
         let rows: Vec<TodoRow> = sqlx::query_as(&format!(
             "SELECT {} FROM todos WHERE workspace_id = ? ORDER BY column, sort_order",
@@ -322,7 +307,6 @@ impl TodoRepository {
         Ok(out)
     }
 
-    /// Get one todo with sub-todos.
     pub async fn get(&self, id: &str) -> Result<Option<TodoData>, sqlx::Error> {
         let Some(row) = self.fetch_one(id).await? else {
             return Ok(None);
@@ -359,7 +343,6 @@ impl TodoRepository {
         )))
     }
 
-    /// Update mutable fields; None leaves a field unchanged.
     pub async fn update(
         &self,
         id: &str,
@@ -389,7 +372,6 @@ impl TodoRepository {
                 .bind(id)
                 .execute(&self.pool)
                 .await?;
-            // Sub-todos follow their parent's column.
             sqlx::query(
                 "UPDATE todos SET column = ?, updated_at = datetime('now') WHERE parent_todo_id = ?",
             )
@@ -417,7 +399,6 @@ impl TodoRepository {
         self.get(id).await
     }
 
-    /// Move to a column (optionally with an explicit sort order).
     pub async fn move_to(
         &self,
         id: &str,
@@ -444,7 +425,6 @@ impl TodoRepository {
         .bind(id)
         .execute(&self.pool)
         .await?;
-        // Keep sub-todos in the same column.
         sqlx::query(
             "UPDATE todos SET column = ?, updated_at = datetime('now') WHERE parent_todo_id = ?",
         )
@@ -457,7 +437,6 @@ impl TodoRepository {
         self.get(id).await
     }
 
-    /// Set completion state (user-controlled per plan §5.2).
     pub async fn set_completed(
         &self,
         id: &str,
@@ -484,7 +463,6 @@ impl TodoRepository {
         self.get(id).await
     }
 
-    /// Archive a todo (removes it from the active board view).
     pub async fn archive(&self, id: &str) -> Result<(), sqlx::Error> {
         self.record_history(id, "archive").await?;
         sqlx::query("UPDATE todos SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
@@ -494,9 +472,6 @@ impl TodoRepository {
         Ok(())
     }
 
-    /// Undo the last mutation (§6.11): restores the previous snapshot.
-    /// For a deleted todo this resurrects it from the tombstone snapshot.
-    /// Returns the restored todo, or None when there is nothing to undo.
     pub async fn undo(&self, id: &str) -> Result<Option<TodoData>, sqlx::Error> {
         #[derive(sqlx::FromRow)]
         struct Snap {
@@ -518,11 +493,9 @@ impl TodoRepository {
             .await
             .unwrap_or(0)
             != 0;
-        // Deleted todos resurrect from the newest snapshot; live todos walk
-        // back one step (the second-newest).
         let (snap_id, snap_json) = if exists {
             let Some(prev) = snaps.get(1) else {
-                return Ok(None); // only the create snapshot exists — nothing to undo
+                return Ok(None);
             };
             (prev.id, prev.snapshot_json.clone())
         } else {
@@ -572,7 +545,6 @@ impl TodoRepository {
             archived_at: None,
         });
 
-        // Restore (upsert): recreates the row when it was deleted.
         sqlx::query(
             "INSERT INTO todos
                (id, workspace_id, parent_todo_id, title, notes, column, priority, sort_order,
@@ -602,7 +574,6 @@ impl TodoRepository {
         .execute(&self.pool)
         .await?;
 
-        // Drop the undone snapshot so repeated undo walks further back.
         sqlx::query("DELETE FROM todo_history WHERE id = ?")
             .bind(snap_id)
             .execute(&self.pool)
@@ -612,9 +583,7 @@ impl TodoRepository {
         self.get(id).await
     }
 
-    /// Hard-delete a todo and its sub-todos/links (user-confirmed).
     pub async fn delete(&self, id: &str) -> Result<(), sqlx::Error> {
-        // Snapshot before the row disappears so UndoTodo can resurrect it.
         let workspace_id: Option<String> =
             sqlx::query_scalar("SELECT workspace_id FROM todos WHERE id = ?")
                 .bind(id)
@@ -622,7 +591,6 @@ impl TodoRepository {
                 .await?
                 .flatten();
         if let Some(ws) = &workspace_id {
-            // Keep a tombstone snapshot in the history (todo row may vanish).
             let Some(row) = self.fetch_one(id).await? else {
                 return Ok(());
             };
@@ -707,7 +675,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sub.parent_todo_id.as_deref(), Some(t.id.as_str()));
-        // Sub-todo inherits parent column.
         assert_eq!(sub.column, "Doing");
 
         let list = store.todos().list(&ws.id).await.unwrap();
@@ -808,16 +775,13 @@ mod tests {
         store.todos().move_to(&t.id, "Doing", None).await.unwrap();
         store.todos().set_completed(&t.id, true).await.unwrap();
 
-        // Undo the completion.
         let u1 = store.todos().undo(&t.id).await.unwrap().unwrap();
         assert!(u1.completed_at.is_none(), "undo must revert completion");
         assert_eq!(u1.column, "Doing");
 
-        // Undo the move.
         let u2 = store.todos().undo(&t.id).await.unwrap().unwrap();
         assert_eq!(u2.column, "To do");
 
-        // Nothing left to undo.
         assert!(store.todos().undo(&t.id).await.unwrap().is_none());
     }
 

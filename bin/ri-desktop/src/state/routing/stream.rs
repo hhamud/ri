@@ -1,7 +1,5 @@
 use super::*;
 
-/// The session an event belongs to: the server's tag when it carries one. The
-/// streaming stack is only a fallback for servers that do not tag their events.
 fn event_session(payload_session_id: &str, acc: &StreamingAccumulators) -> Option<String> {
     (!payload_session_id.is_empty())
         .then(|| payload_session_id.to_string())
@@ -16,7 +14,6 @@ pub(super) fn route_stream(
 ) {
     match msg {
         ServerMessage::StreamReset { session_id } => {
-            // These parsers hold only speculative text from the active stream.
             if acc.current_streaming_session_id() == Some(session_id.as_str()) {
                 acc.artifact_block_acc.clear();
                 acc.artifact_block_in_progress = false;
@@ -303,9 +300,6 @@ pub(super) fn route_stream(
             });
         }
         ServerMessage::Error { code, message } => {
-            // A refused ceiling belongs under the editor that asked for it, not
-            // on a chat banner: the message says which window the provider does
-            // not have, and only the Limits page can act on it.
             if app_state.ceiling_target.is_some() && *code == ErrorCode::InvalidRequest {
                 actions.push(ChatAction::SetLimitsError {
                     message: Some(message.clone()),
@@ -327,8 +321,6 @@ pub(super) fn route_stream(
             }
         }
         ServerMessage::Notice { message } => {
-            // Post-hoc state the server wants the reader to see once (a
-            // retained worktree, say) — a toast, never a transcript entry.
             actions.push(ChatAction::SetZedNotice {
                 notice: Some(message.clone()),
             });
@@ -341,8 +333,6 @@ pub(super) fn route_stream(
             tokens_after,
             reason,
         } => {
-            // Not a toast: the transcript below this point is the summary, so
-            // the fold has to sit where it happened.
             if let Some(sid) = event_session(session_id, acc) {
                 actions.push(ChatAction::ContextCompacted {
                     session_id: sid,

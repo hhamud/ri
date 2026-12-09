@@ -1,9 +1,3 @@
-//! The "add a workspace over SSH" flow.
-//!
-//! Step one is the command; step two is a folder on the machine that command
-//! reaches. These tests drive both steps through the real modal, and check the
-//! commands the desktop sends and the frames it renders after each reply.
-
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{
     ClientMessage, ErrorCode, ServerMessage, WorkspaceActionPayload, WorkspaceData,
@@ -88,7 +82,6 @@ fn push(desktop: &Desktop, cx: &mut VisualTestContext, event: TransportEvent) {
     cx.run_until_parked();
 }
 
-/// The SSH-related commands the desktop sent, in order.
 fn ssh_commands(transport: &TransportHandle) -> Vec<String> {
     transport
         .take_recorded()
@@ -123,7 +116,6 @@ fn set_command(desktop: &Desktop, cx: &mut VisualTestContext, text: &str) {
     cx.run_until_parked();
 }
 
-/// Drawer loaded in the projects view, where the "Add over SSH" row lives.
 fn load(desktop: &Desktop, cx: &mut VisualTestContext) {
     dispatch(
         &desktop.app,
@@ -371,7 +363,6 @@ fn p4_a_failed_connect_keeps_the_command_step(cx: &mut TestAppContext) {
     );
     assert!(!state.pending);
 
-    // The next attempt clears the old failure.
     desktop.transport.take_recorded();
     click(cx, "ssh-connect");
     assert_eq!(

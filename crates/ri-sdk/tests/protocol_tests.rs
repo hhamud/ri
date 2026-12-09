@@ -194,7 +194,7 @@ fn test_client_message_roundtrip() {
     let json = serde_json::to_string(&msg).unwrap();
     let deser: ClientMessage = serde_json::from_str(&json).unwrap();
     match deser {
-        ClientMessage::Interrupt => {} // ok
+        ClientMessage::Interrupt => {}
         _ => panic!("Expected Interrupt"),
     }
 }
@@ -276,8 +276,6 @@ mod limits_protocol {
         LimitSource, LimitWindow, PlanKind, PlanLimits, PlanStatus, UsageWindow,
     };
 
-    /// The four new variants cross the wire in snake_case, so a client from
-    /// before this feature can still decode a ceiling message it does not use.
     #[test]
     fn ceiling_requests_round_trip_and_omit_a_cleared_ceiling() {
         let set = ClientMessage::SetProviderCeiling {
@@ -364,8 +362,6 @@ mod limits_protocol {
         }
     }
 
-    /// A newer server may send fields this client does not know, and may omit
-    /// every optional one. Both have to decode.
     #[test]
     fn a_sparse_limits_payload_still_decodes() {
         let json = r#"{"type":"limits_data","payload":{"plans":[
@@ -384,8 +380,6 @@ mod limits_protocol {
         }
     }
 
-    /// Windows belong to subscriptions: an API key and a local model are billed
-    /// without one, and the page draws no meter for them.
     #[test]
     fn only_a_subscription_is_metered_in_windows() {
         assert_eq!(
@@ -399,8 +393,6 @@ mod limits_protocol {
         assert!(!PlanKind::Local.meters(LimitWindow::FiveHour));
     }
 
-    /// A windowless plan says so in a status of its own, and an older client
-    /// that does not know the variant still shows something usable.
     #[test]
     fn a_windowless_plan_crosses_the_wire_as_per_token() {
         let plan = PlanLimits {
@@ -425,8 +417,6 @@ mod limits_protocol {
         );
     }
 
-    /// Without a ceiling there is no denominator, so there is no percentage —
-    /// the distinction the whole page rests on.
     #[test]
     fn a_window_has_a_ratio_only_when_it_has_a_ceiling() {
         let mut window = UsageWindow {
@@ -444,19 +434,15 @@ mod limits_protocol {
         assert_eq!(window.used_ratio(), Some(0.5));
         assert!(!window.is_spent());
 
-        // Past the ceiling the ratio saturates rather than exceeding one bar.
         window.used_tokens = 4_000;
         assert_eq!(window.used_ratio(), Some(1.0));
         assert!(window.is_spent());
 
-        // A zero ceiling is "no ceiling", not "instantly spent".
         window.ceiling_tokens = Some(0);
         assert_eq!(window.used_ratio(), None);
         assert!(!window.is_spent());
     }
 
-    /// The card picks the window that is actually spent over the one that merely
-    /// has the larger count, so a paused plan cannot look idle.
     #[test]
     fn the_tightest_window_prefers_spent_then_busiest() {
         let window = |window, used_tokens, ceiling_tokens| UsageWindow {
@@ -501,7 +487,6 @@ mod limits_protocol {
         assert_eq!(LimitWindow::FiveHour.period_secs(), 5 * 3600);
         assert_eq!(LimitWindow::Weekly.period_secs(), 7 * 24 * 3600);
         assert_eq!(LimitWindow::FiveHour.label(), "5-hour window");
-        // Shorter first: the page draws 5-hour above weekly.
         assert_eq!(LimitWindow::ALL[0], LimitWindow::FiveHour);
         assert_eq!(LimitWindow::ALL[1], LimitWindow::Weekly);
     }

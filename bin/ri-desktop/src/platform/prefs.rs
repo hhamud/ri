@@ -1,11 +1,3 @@
-//! Device-local desktop preferences.
-//!
-//! These are things a person sets on *this* machine — whether a finished turn
-//! should make a sound — rather than properties of a server or a workspace, so
-//! they live in a small JSON file next to the connection pointer instead of in
-//! the server database. A missing or unreadable file is a first launch, not an
-//! error: the defaults apply.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -19,7 +11,6 @@ fn default_completion_ping() -> CompletionPing {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesktopPrefs {
-    /// Ping when a turn finishes and the session is waiting for input.
     #[serde(default = "default_completion_ping")]
     pub completion_ping: CompletionPing,
 }
@@ -37,8 +28,6 @@ pub fn prefs_path() -> PathBuf {
 }
 
 impl DesktopPrefs {
-    /// Read the saved preferences. Unknown fields are ignored so a newer
-    /// build's file still loads here.
     pub fn load_from(path: &Path) -> Result<Self> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
@@ -51,8 +40,6 @@ impl DesktopPrefs {
                 .with_context(|| format!("create {}", parent.display()))?;
         }
         let body = serde_json::to_string_pretty(self)?;
-        // Write then rename, so a crash mid-save leaves the previous file
-        // intact instead of a truncated one that reads back as defaults.
         let staging = path.with_extension("json.tmp");
         std::fs::write(&staging, body).with_context(|| format!("write {}", staging.display()))?;
         std::fs::rename(&staging, path).with_context(|| format!("replace {}", path.display()))

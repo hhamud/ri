@@ -1,6 +1,3 @@
-//! UI-thread-only per-session browser pages, authorization, deadlines and wire
-//! replies. Every conversation keeps its own non-persistent view, so a
-//! background agent drives its page without borrowing the one on screen.
 use super::command::{BrowserCommand, Screen};
 use gpui::{Bounds, Pixels, Window};
 use ri_sdk::protocol::{ClientMessage, ServerMessage, client::PanelImage};
@@ -12,28 +9,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What the host did with an inbound server message. `NotBrowser` messages
-/// fall through to normal routing; browser messages never do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intercept {
     NotBrowser,
-    /// Answered here — a refusal, a cancel, a malformed command. The window
-    /// owes this command nothing.
     Answered,
-    /// Accepted, so the agent is driving that session's own page. The caller
-    /// updates only that session's panel state; whether the page is composited
-    /// depends on which conversation the reader is looking at. `page` is the URL
-    /// the host accepted, which the address bar and canvas follow, and is `None`
-    /// for commands that move nothing.
     Driving {
         session: String,
         page: Option<String>,
     },
 }
 
-/// One reply from `native/browser.m`, already in the shape the protocol
-/// expects. Fields the bridge omits depend on the command: errors carry
-/// `error`, page commands carry `text`/`outer_html`/`image`, the rest are bare.
 #[derive(Debug, Default, Deserialize)]
 struct NativeReply {
     #[serde(default)]
@@ -46,8 +31,6 @@ struct NativeReply {
     outer_html: Option<String>,
     #[serde(default)]
     image: Option<PanelImage>,
-    /// Set by an event the view reports on its own rather than an answer to a
-    /// command, so it arrives outside any request's deadline.
     #[serde(default)]
     event: Option<String>,
     #[serde(default)]
@@ -61,9 +44,6 @@ struct NativeReply {
 #[derive(Clone, Default)]
 struct SessionBrowser(Rc<RefCell<Host>>);
 
-/// Whether a command has reached the native view yet. One accepted before the
-/// panel is painted waits in this state, which is what lets a deadline say
-/// whether it never ran or merely ran out of time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Dispatched {
     #[default]
@@ -80,13 +60,7 @@ struct Pending {
 #[derive(Default)]
 struct Host {
     native: Native,
-    /// What the view is showing, kept here rather than read back from the
-    /// address bar: a preview is not `about:blank`, and WebKit can lose the
-    /// document at any moment without the app asking it to.
     screen: Screen,
-    /// Set when WebKit reported that the document is gone. The next paint puts
-    /// the screen back instead of leaving a blank view that refuses every
-    /// command with a JavaScript exception.
     restore: bool,
     location: BrowserLocation,
     location_changed: bool,
@@ -94,30 +68,14 @@ struct Host {
     replies: VecDeque<ClientMessage>,
 }
 
-/// The event `native/browser.m` queues when WebKit restarts the web content
-/// process: the view survives, the document in it does not.
 const LOST_EVENT: &str = "terminated";
 
-/// Request id for the reload that puts a lost page back. It belongs to no
-/// agent command, so its reply is dropped rather than matched.
 const RESTORE_REQUEST: &str = "restore";
 
-/// What a page command is told while the document it wanted is being put back,
-/// instead of WebKit's "A JavaScript exception occurred" from evaluating
-/// against a view whose page is gone.
 const LOST_PAGE: &str = "The browser page was lost and is being restored; retry the command";
 
-/// How long one command may stay in flight before this side answers for it.
-///
-/// It must stay under the server's tool timeout (30 s by default, clamped to
-/// 60 by the caller): the server is the one that reports to the agent, so a
-/// deadline of our own that outlives it is never heard. When the two were
-/// inverted the desktop's explanation arrived 15 s after the server had
-/// already given up, and every failure read as an unexplained silence.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(20);
 
-/// What a deadline says about its own command. One that never reached the view
-/// has a reason worth naming; one that ran only needs to say it ran out of time.
 fn timeout_message(dispatched: Dispatched) -> &'static str {
     match dispatched {
         Dispatched::Sent => "Browser operation timed out",
@@ -134,10 +92,6 @@ fn failure(id: String, message: &str) -> ClientMessage {
         error: Some(message.into()),
     }
 }
-/// The wire answer for one completed native command. The bridge's own error
-/// wins over the command's shape, and a snapshot command always answers with
-/// one: a snapshot whose fields are all `None` is still the page it read, while
-/// an ack would leave the server waiting on content that already arrived.
 fn answer(id: String, command: &BrowserCommand, reply: NativeReply) -> ClientMessage {
     if let Some(error) = reply.error {
         return failure(id, &error);
@@ -172,9 +126,6 @@ impl Host {
         self.restore = false;
         self.location = BrowserLocation::default();
     }
-    /// The load a repaint owes the view, if any. A preview has no address, so
-    /// nothing a repaint knows how to load may take its place — including the
-    /// `about:blank` its own command left in the address bar.
     fn next_load(&mut self, url: &str) -> Option<String> {
         match &self.screen {
             Screen::Preview(_) => None,
@@ -188,15 +139,12 @@ impl Host {
             _ => None,
         }
     }
-    /// The command that puts back what was on screen before it was lost, taken
-    /// once so a run of lost documents does not reload the page in a loop.
     fn take_restore(&mut self) -> Option<BrowserCommand> {
         if !std::mem::take(&mut self.restore) {
             return None;
         }
         self.screen.restore()
     }
-    /// One reply or event from the bridge, matched to the command it answers.
     fn deliver(&mut self, reply: Result<NativeReply, serde_json::Error>) {
         if let Ok(known) = &reply
             && known.event.as_deref() == Some(LOST_EVENT)
@@ -235,9 +183,6 @@ impl Host {
                 self.replies
                     .push_back(answer(pending.id, &pending.command, reply));
             }
-            // A reply we cannot read carries no id to match on. Only one command
-            // is ever in flight, so it can only belong to that one: fail it now
-            // rather than let the deadline expire on an already-lost answer.
             Ok(_) => {}
             Err(_) => self
                 .replies
@@ -245,7 +190,6 @@ impl Host {
         }
     }
 }
-/// The URL and WebKit back/forward availability of one session's page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BrowserLocation {
     pub url: String,
@@ -260,8 +204,6 @@ struct Sessions {
     replies: VecDeque<ClientMessage>,
 }
 
-/// One isolated, non-persistent WKWebView per session. The registry never
-/// reassigns a view: switching only changes which retained view is composited.
 #[derive(Clone, Default)]
 pub struct EmbeddedBrowser(Rc<RefCell<Sessions>>);
 
@@ -290,13 +232,8 @@ impl EmbeddedBrowser {
         sessions.visible.is_some()
     }
 
-    /// Mount newly-created views, including background agents' views, without
-    /// showing them. A command must not depend on the reader selecting its tab.
     pub fn prepare(&self, window: &Window) {
         let sessions = self.0.borrow();
-        // A hidden page is still laid out: a zero-sized view would make
-        // element lookup, scrolling and screenshots behave differently from the
-        // page the reader will see, so default to the window viewport.
         let bounds = Bounds::new(Default::default(), window.viewport_size());
         for page in sessions.pages.values() {
             let mut host = page.0.borrow_mut();
@@ -344,8 +281,6 @@ impl EmbeddedBrowser {
         }
     }
 
-    /// Transport identity determines the target, never the currently selected
-    /// session. Unknown or missing identities cannot allocate or drive a page.
     pub fn receive<'a>(
         &self,
         message: &ServerMessage,
@@ -425,7 +360,6 @@ impl EmbeddedBrowser {
 
     pub fn paint(&self, session: &str, url: &str, bounds: Bounds<Pixels>, window: &Window) {
         let sessions = self.0.borrow();
-        // A stale canvas from the previous session must not reveal its view.
         if sessions.visible.as_deref() != Some(session) {
             return;
         }
@@ -525,8 +459,6 @@ impl SessionBrowser {
             }
         }
     }
-    /// Drained on the GPUI thread. Async WebKit callbacks never enter GPUI or
-    /// borrow this RefCell; they only append to the native host's result queue.
     pub fn poll(&self) -> Vec<ClientMessage> {
         let mut host = self.0.borrow_mut();
         if let Some(dispatched) = host
@@ -561,8 +493,6 @@ impl SessionBrowser {
         if host.pending.is_some() || !host.native.ready() {
             return;
         }
-        // The document was lost: the page comes back before anything else is
-        // painted over a blank view.
         if let Some(command) = host.take_restore() {
             host.native.command(&command.wire(RESTORE_REQUEST));
             return;
@@ -674,16 +604,12 @@ mod macos {
             }
         }
         pub(super) fn frame(&mut self, bounds: Bounds<Pixels>, window: &Window) {
-            // The inherent `Window::window_handle` returns a gpui handle, so ask
-            // the raw-window-handle trait impl for the AppKit view instead.
             let Ok(handle) = HasWindowHandle::window_handle(window) else {
                 return;
             };
             let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
                 return;
             };
-            // SAFETY: the handle belongs to this live GPUI window. The retained
-            // native controller is created, used and destroyed only on its UI thread.
             unsafe {
                 let parent = handle.ns_view.as_ptr();
                 if !self.ready() {
@@ -713,8 +639,6 @@ mod macos {
 mod tests {
     use super::*;
 
-    /// The reply shapes `native/browser.m` and `native/browser.js` send back;
-    /// changing these without changing those is a bug.
     #[test]
     fn native_replies_parse_as_the_bridge_sends_them() {
         let page: NativeReply = serde_json::from_str(
@@ -864,8 +788,6 @@ mod tests {
         }
     }
 
-    /// The one reply a refused command leaves for the server, so a refusal is
-    /// never mistaken for a timeout or a silently dropped request.
     fn refusal(host: &EmbeddedBrowser) -> String {
         match host.poll().as_slice() {
             [
@@ -894,8 +816,6 @@ mod tests {
         page(host, session).0.borrow().pending.is_some()
     }
 
-    /// A command that never reached the screen names that, instead of spending
-    /// the whole budget first; one that ran only reports the time it used.
     #[test]
     fn a_deadline_says_whether_the_command_ever_started() {
         assert_eq!(
@@ -908,15 +828,11 @@ mod tests {
         );
     }
 
-    /// The desktop has to answer before the server stops listening, or its reply
-    /// is written to nobody and the agent sees a bare silence.
     #[test]
     fn the_desktop_deadline_fires_while_the_server_is_still_listening() {
         assert!(COMMAND_DEADLINE < Duration::from_secs(30));
     }
 
-    /// No consent stands between the agent and the page: the first command for
-    /// a known session is accepted, and it is what opens the panel.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_command_for_a_known_session_is_accepted_and_asks_for_the_pane() {
@@ -934,9 +850,6 @@ mod tests {
         );
     }
 
-    /// The caller opens the panel for the command it just accepted, and that
-    /// paint finds the page already holding it. Mounting must not cancel the
-    /// very command that opened it.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_paint_that_opens_the_panel_keeps_the_command_it_was_opened_for() {
@@ -950,9 +863,6 @@ mod tests {
         assert!(pending(&host, "s"));
     }
 
-    /// Switching to another conversation hides this view; it does not reset it.
-    /// The page and the command in flight stay for the session that owns them,
-    /// and coming back composites the same page again.
     #[cfg(target_os = "macos")]
     #[test]
     fn looking_at_another_session_hides_the_page_without_losing_it() {
@@ -965,9 +875,6 @@ mod tests {
         assert!(host.sync(Some("s"), true), "back on its own pane");
     }
 
-    /// The whole point: a background agent drives its own page while the reader
-    /// looks at another conversation. The visible session neither owns nor
-    /// blocks that page.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_background_session_is_driven_without_taking_the_visible_pane() {
@@ -989,8 +896,6 @@ mod tests {
         assert!(host.poll().is_empty());
     }
 
-    /// Two sessions run at once: each has its own command in flight, and
-    /// neither is told the other is busy.
     #[cfg(target_os = "macos")]
     #[test]
     fn two_sessions_hold_independent_commands() {
@@ -1008,7 +913,6 @@ mod tests {
         assert!(host.poll().is_empty());
     }
 
-    /// A page command moves nothing, but it still needs that session's page.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_page_command_asks_for_the_pane_without_moving_it() {
@@ -1022,8 +926,6 @@ mod tests {
         );
     }
 
-    /// Identity is checked against sessions this connection knows. A stale or
-    /// invented one is refused, and it allocates nothing.
     #[test]
     fn an_unknown_session_is_refused_and_allocates_no_page() {
         let host = EmbeddedBrowser::default();
@@ -1038,8 +940,6 @@ mod tests {
         assert!(host.0.borrow().pages.is_empty());
     }
 
-    /// Where the native page cannot exist the command is still answered, not
-    /// dropped, so the agent is told why nothing happened.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_known_session_is_told_the_native_page_needs_macos() {
@@ -1065,7 +965,6 @@ mod tests {
         assert!(host.0.borrow().pages.is_empty());
     }
 
-    /// Cancelling one conversation's command must not answer another's.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_cancel_only_cancels_its_own_sessions_command() {
@@ -1091,7 +990,6 @@ mod tests {
         }
     }
 
-    /// A command for a session the list dropped leaves no view behind.
     #[cfg(target_os = "macos")]
     #[test]
     fn releasing_one_session_keeps_the_other_page() {
@@ -1106,8 +1004,6 @@ mod tests {
         assert_eq!(host.0.borrow().pages.len(), 1);
     }
 
-    /// Back/forward availability and the address are per page, and a location
-    /// event never consumes the command that is in flight.
     #[cfg(target_os = "macos")]
     #[test]
     fn webkit_location_events_are_tracked_per_session() {
@@ -1151,9 +1047,6 @@ mod tests {
         )
     }
 
-    /// The document a preview lives in can go away without the app asking, and
-    /// the address bar still says `about:blank` afterwards. Repainting must not
-    /// read that as "show the blank page" and paint over the preview.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_repaint_never_loads_over_a_preview() {
@@ -1186,7 +1079,6 @@ mod tests {
         );
     }
 
-    /// WebKit can lose the document in one page; the others are untouched.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_lost_page_is_restored_from_what_it_was_showing() {
@@ -1214,8 +1106,6 @@ mod tests {
         assert!(!page(&host, "b").0.borrow().restore);
     }
 
-    /// A navigation is restored by navigating again, and nothing is restored on
-    /// a blank screen.
     #[test]
     fn an_address_is_restored_by_navigating_again() {
         let mut host = Host {
@@ -1238,9 +1128,6 @@ mod tests {
         );
     }
 
-    /// A page command aimed at a lost page answers with the reason. WebKit's
-    /// own answer is "A JavaScript exception occurred", which says nothing
-    /// about what to do next.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_page_command_for_a_lost_page_says_what_happened() {

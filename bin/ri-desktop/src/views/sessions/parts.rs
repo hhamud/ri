@@ -8,11 +8,6 @@ pub(super) struct WorkspaceGroup {
     pub(super) sessions: Vec<SessionGroup>,
 }
 
-/// A parent session and the delegated sessions nested under it.
-///
-/// A delegated session is a normal session with a `parent_session_id`; the
-/// drawer keeps it under the session that delegated it rather than listing it
-/// twice in the day buckets.
 #[derive(Clone)]
 pub(super) struct SessionGroup {
     pub(super) parent: SessionSummaryData,
@@ -20,7 +15,6 @@ pub(super) struct SessionGroup {
 }
 
 impl SessionGroup {
-    /// How many children are mid-run, for the collapsed summary line.
     pub(super) fn running_children(&self) -> usize {
         self.children
             .iter()
@@ -28,8 +22,6 @@ impl SessionGroup {
             .count()
     }
 
-    /// `3 subagents · 1 running`, or `1 subagent · all idle`. A collapsed group
-    /// still reports progress, so nothing happens invisibly.
     pub(super) fn summary(&self) -> String {
         let total = self.children.len();
         let running = self.running_children();
@@ -42,7 +34,6 @@ impl SessionGroup {
         format!("{total} {noun} · {activity}")
     }
 
-    /// Whether the group matches a drawer query: the parent or any child.
     fn matches(&self, workspace: Option<&str>, query: &str) -> bool {
         matches_query(&self.parent, workspace, query)
             || self
@@ -52,14 +43,6 @@ impl SessionGroup {
     }
 }
 
-/// Nest delegated sessions under the parent that delegated them.
-///
-/// A child nests only when its parent is in the same batch of rows on screen.
-/// The parent may be archived, deleted, or filtered out by the workspace filter,
-/// and a child must never disappear with it: nesting is a presentation of
-/// lineage, not its only record.
-/// Count top-level archived sessions (matching `nest_sessions(&archived).len()`)
-/// without cloning every `SessionSummaryData` when the section is collapsed.
 pub(super) fn count_top_level_archived(sessions: &[SessionSummaryData]) -> usize {
     let archived_ids: std::collections::HashSet<&str> = sessions
         .iter()
@@ -230,9 +213,6 @@ pub(super) fn matches_query(
         || workspace.is_some_and(|workspace| workspace.to_lowercase().contains(query))
 }
 
-/// Whether a session belongs to the drawer's active list, before the query
-/// filter: non-archived sessions bound to the chosen workspace ("general"
-/// when unset). Archived sessions render in the section below the list.
 pub(super) fn session_in_active_list(
     session: &SessionSummaryData,
     chosen_workspace: Option<&str>,
@@ -352,7 +332,6 @@ pub(super) fn hover_hit(
         .child(label)
 }
 
-/// Known workspace display name. An unknown id yields no badge letter.
 pub(super) fn workspace_name(
     names: &BTreeMap<String, String>,
     workspace_id: &str,
@@ -419,8 +398,6 @@ pub(super) fn day_heading(day: Option<NaiveDate>, today: NaiveDate) -> String {
     }
 }
 
-/// Month spellings shared by the relative and absolute forms, so `Oct 14` and
-/// `Tue 14 Oct, 09:41` cannot disagree.
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -449,8 +426,6 @@ fn absolute_when_parsed(
     }
 }
 
-/// The absolute form against a caller-supplied "now", so the year rule can be
-/// tested without waiting for one.
 #[cfg(test)]
 pub(super) fn absolute_when_at(created_at: &str, now: DateTime<Local>) -> String {
     let now = now.fixed_offset();
@@ -460,17 +435,11 @@ pub(super) fn absolute_when_at(created_at: &str, now: DateTime<Local>) -> String
     absolute_when_parsed(created, now)
 }
 
-/// `1 message` / `12 messages`.
 #[cfg(test)]
 pub(super) fn message_count_label(count: usize) -> String {
     format!("{count} message{}", if count == 1 { "" } else { "s" })
 }
 
-/// The one metadata grammar every session row uses: `12 messages · 2h ago`.
-///
-/// A running session leads with the word its dot stands for, and a row in a
-/// list that spans workspaces leads with the workspace it came from. Parent and
-/// child rows both come through here, so the order is the same everywhere.
 pub(super) fn session_meta(
     theme: Theme,
     id: &str,
@@ -499,9 +468,6 @@ pub(super) fn session_meta(
         .child(session_when(theme, id, created_at, now))
 }
 
-/// The half of the metadata grammar before the time: the workspace when the
-/// list spans workspaces, the word `Running` while the session is mid-run, and
-/// the message count.
 pub(super) fn session_meta_lead(count: usize, running: bool, workspace: Option<&str>) -> String {
     use std::fmt::Write;
     let mut lead = String::with_capacity(32);
@@ -516,11 +482,6 @@ pub(super) fn session_meta_lead(count: usize, running: bool, workspace: Option<&
     lead
 }
 
-/// The relative time, with the absolute time a hover asks for.
-///
-/// The dotted underline is the affordance and the tooltip is the answer. The
-/// tooltip is a sibling rather than a wrapper, so the row never reflows and the
-/// label keeps its ellipsis.
 pub(super) fn session_when(
     theme: Theme,
     id: &str,
@@ -550,7 +511,6 @@ pub(super) fn session_when(
                         .border_dashed()
                         .border_color(gpui::rgba(0x00000000))
                         .hover(|style| style.border_color(theme.faint))
-                        // Nothing to hover for when the stamp did not parse.
                         .when(absolute, |el| el.cursor_default())
                         .child(relative),
                 )
@@ -610,7 +570,6 @@ pub(crate) fn relative_when(created_at: &str) -> String {
     relative_when_parsed(created, now)
 }
 
-/// A hairline between the active list and the archived section.
 pub(super) fn drawer_rule(theme: Theme) -> impl IntoElement {
     div()
         .mx(px(6.))
@@ -619,8 +578,6 @@ pub(super) fn drawer_rule(theme: Theme) -> impl IntoElement {
         .bg(theme.sidebar_border)
 }
 
-/// The drawer's `Archived` section header: chevron, label, count. Clicking it
-/// toggles the section, exactly like a workspace group.
 pub(super) fn archived_section_header(
     theme: Theme,
     open: bool,

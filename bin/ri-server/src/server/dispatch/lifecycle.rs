@@ -1,5 +1,3 @@
-//! Session lifecycle dispatch handlers — delete, delete all, toggle pin.
-
 use super::super::db::session::SessionRepository;
 use super::super::session_engine;
 use super::session::{broadcast_sessions_list, DispatchCtx};
@@ -29,19 +27,12 @@ pub(crate) async fn handle_delete_session(
                 let _ = ctx.db.delete_session(&session_id).await;
             },
             async {
-                // Deprovision the session's ri-cage (cgroup + map entries).
-                // Best-effort: sessions also die with ripd.
                 ctx.cage_coordinator.deprovision(&session_id).await;
-                // Reclaim the session scratch: tooling caches and any staged GitHub
-                // login it holds. Deleting the session is final, so the credential
-                // must not outlive it. Best-effort: the session is already gone from
-                // the database and the client's view.
                 if let Err(error) = ctx.cage_coordinator.cleanup_scratch(&session_id).await {
                     log::warn!("deleted session {session_id} scratch cleanup failed: {error:#}");
                 }
             },
         );
-        // Cancel the per-session engine
         {
             let mut engines = session_engines.write().await;
             if let Some(handle) = engines.remove(&session_id) {
@@ -51,7 +42,6 @@ pub(crate) async fn handle_delete_session(
         let _ = ctx.tx.send(ServerMessage::SessionDeleted {
             session_id: session_id.clone(),
         });
-        // Broadcast updated session list to all connected clients
         broadcast_sessions_list(ctx.db.as_ref(), ctx.subscribers, ctx.session_engines).await;
     } else {
         let _ = ctx.tx.send(ServerMessage::error(
@@ -76,7 +66,6 @@ pub(crate) async fn handle_delete_all_sessions(
         return;
     }
     if let Ok(ids) = ctx.db.get_session_ids().await {
-        // Cancel all engines
         let _cancelled_ids: Vec<String> = {
             let mut engines = session_engines.write().await;
             engines
@@ -94,8 +83,6 @@ pub(crate) async fn handle_delete_all_sessions(
                 }
             },
             futures::future::join_all(ids.iter().map(|id| async move {
-                // As in the single-session delete: the scratch holds the session's
-                // tooling caches and any staged GitHub login.
                 if let Err(error) = ctx.cage_coordinator.cleanup_scratch(id).await {
                     log::warn!("deleted session {id} scratch cleanup failed: {error:#}");
                 }
@@ -103,13 +90,11 @@ pub(crate) async fn handle_delete_all_sessions(
         );
     }
     let _ = ctx.tx.send(ServerMessage::AllSessionsDeleted);
-    // Broadcast empty session list to all connected clients
     broadcast_sessions_list(ctx.db.as_ref(), ctx.subscribers, ctx.session_engines).await;
 }
 
 pub(crate) async fn handle_toggle_pin(ctx: &DispatchCtx<'_>, session_id: String) {
     let _ = ctx.db.toggle_pin(&session_id).await;
-    // Broadcast updated session list so all clients see the pin change
     broadcast_sessions_list(ctx.db.as_ref(), ctx.subscribers, ctx.session_engines).await;
 }
 
@@ -125,9 +110,6 @@ mod tests {
     use tempfile::TempDir;
     use tokio::sync::{mpsc, RwLock};
 
-    /// Deleting a session is final, so the scratch that holds its tooling caches
-    /// and any staged GitHub login must not outlive it. Archiving already
-    /// reclaims the scratch; deleting used to leave it behind.
     #[tokio::test]
     async fn delete_session_reclaims_the_scratch_holding_the_staged_login() {
         let dir = TempDir::new().unwrap();

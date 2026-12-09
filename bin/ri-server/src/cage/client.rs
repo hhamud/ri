@@ -1,9 +1,3 @@
-//! Async wrapper around the ri-cage control-socket client.
-//!
-//! The control protocol is synchronous and cheap (a JSON line each way);
-//! wrapping it in `spawn_blocking` keeps the async server responsive and
-//! avoids blocking a tokio worker on a stalled daemon.
-
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,8 +10,6 @@ pub(crate) struct CageClient {
     pub socket: PathBuf,
 }
 
-/// Is ri-cage usable right now? Linux-only; the control socket must exist
-/// and answer a Status request.
 pub fn cage_available() -> bool {
     if !cfg!(all(target_os = "linux", feature = "linux-ebpf")) {
         return false;
@@ -25,7 +17,6 @@ pub fn cage_available() -> bool {
     cage_available_with(&crate::cage::CageConfig::default().socket)
 }
 
-/// Pure probe over a specific socket path (testable against a mock).
 pub fn cage_available_with(socket: &std::path::Path) -> bool {
     if !socket.exists() {
         return false;
@@ -41,16 +32,10 @@ impl CageClient {
         Self { socket }
     }
 
-    /// Deadline derives from the request: a Spawn only answers after the
-    /// command finishes, so a fixed timeout would kill legitimate long
-    /// commands (and, on timeout, the in-flight blocking task would still
-    /// send the request — an orphaned write that corrupts ordering).
     fn deadline_for(req: &Request) -> Duration {
         ri_cage::client::timeout_for(req)
     }
 
-    /// Keep the spawn connection alive through cancellation cleanup. A second
-    /// line on this connection cancels precisely this spawn, not a later job.
     pub async fn spawn_cancellable(
         &self,
         req: Request,
@@ -77,7 +62,6 @@ impl CageClient {
                 biased;
                 result = lines.next_line() => { result? }
                 _ = cancel.cancelled() => {
-                    // The daemon kills the cgroup before acknowledging the spawn.
                     wr.write_all(b"cancel\n").await?;
                     tokio::time::timeout(
                         ri_cage::client::DEFAULT_TIMEOUT,
@@ -96,11 +80,6 @@ impl CageClient {
     pub async fn request(&self, req: Request) -> Result<Response> {
         let socket = self.socket.clone();
         let deadline = Self::deadline_for(&req);
-        // Cancel-safe: on timeout we flag the in-flight blocking task so it
-        // skips the WRITE. Without the flag, a timed-out request would
-        // still be sent (the blocking closure runs to completion) — an
-        // orphaned request against a real daemon, and a corrupted script
-        // position against a test mock.
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancelled_flag = cancelled.clone();
         let task = tokio::task::spawn_blocking(move || {

@@ -55,8 +55,6 @@ impl RiApp {
     pub(super) fn pump_events(&self, cx: &mut Context<Self>) {
         let events = self.transport.events.clone();
         cx.spawn(async move |this, cx| {
-            // Drain ready events in bounded batches and coalesce adjacent
-            // token/tool deltas so bursts update state and repaint once.
             let mut batch: Vec<TransportEvent> = Vec::with_capacity(16);
             while let Ok(first) = events.recv().await {
                 batch.clear();
@@ -103,9 +101,6 @@ impl RiApp {
                     self.transport.send(ClientMessage::GetServerConfig);
                     self.transport.send(ClientMessage::GetNetPosture);
                     self.transport.send(ClientMessage::GetCageSettings);
-                    // The composer's limit ring is on screen from the first
-                    // frame, so its number is fetched with the rest of the shell
-                    // rather than when the Limits page is opened.
                     self.transport.send(ClientMessage::GetLimits);
                     self.transport.send(ClientMessage::WorkspaceAction {
                         action: WorkspaceActionPayload::ListWorkspaces,
@@ -123,7 +118,6 @@ impl RiApp {
                 match self.browser.receive(&msg, known) {
                     Intercept::NotBrowser => {}
                     handed => {
-                        // Replies are owed for every accepted or rejected request.
                         self.poll_browser(cx);
                         if let Intercept::Driving { session, page } = handed {
                             self.show_browser_page(&session, page, cx);
@@ -171,9 +165,6 @@ impl RiApp {
                                 },
                                 cx,
                             );
-                            // A level picked while no session was on screen was
-                            // held back for the session about to arrive; this is
-                            // it, and the change is addressed by its id.
                             if let Some(level) = self.state.pending_thinking_level {
                                 self.transport
                                     .send(ClientMessage::SetThinkingLevel { level });
@@ -268,8 +259,6 @@ impl RiApp {
                         }
                     }
                     ServerMessage::SshOperationFailed { .. } => {
-                        // A refused registration leaves the modal open, so the
-                        // reason is already in front of the person.
                         self.pending_ssh_workspace = false;
                     }
                     ServerMessage::GithubOperationFailed { message, .. } => {
@@ -294,9 +283,6 @@ impl RiApp {
                         }
                     }
                     ServerMessage::SessionsList { sessions } => {
-                        // A session that ends is what releases the browser it
-                        // was holding; the refreshed list is where that becomes
-                        // visible, whichever client deleted it.
                         self.release_ended_browser(sessions);
                         match session_list_outcome(
                             sessions,
@@ -362,9 +348,6 @@ impl RiApp {
         }
     }
 
-    /// Destroy only browsers whose sessions have been removed.
-    /// Archived sessions are still listed, so only a session the list no longer
-    /// carries counts as ended.
     fn release_ended_browser(&self, sessions: &[SessionSummaryData]) {
         self.browser.retain_sessions(
             &sessions
@@ -374,13 +357,6 @@ impl RiApp {
         );
     }
 
-    /// Show the page an accepted command drives in its own session's pane. The
-    /// agent opens the panel itself: a page it was told it may drive has to
-    /// exist, so an artifact or PDF covering that pane gives way to it, and
-    /// `page` is the URL the host accepted when the command navigated.
-    ///
-    /// Background commands update only their target session's panel state;
-    /// they never change the active session or its visible browser.
     fn show_browser_page(&mut self, session: &str, page: Option<String>, cx: &mut Context<Self>) {
         let session_id = session.to_owned();
         if self
@@ -390,8 +366,6 @@ impl RiApp {
             .is_some_and(|session| session.browser_shown())
         {
             if let Some(url) = page {
-                // Keep the address bar and canvas on the page the host
-                // accepted, not the one the reader had typed.
                 self.dispatch(ChatAction::BrowserNavigate { session_id, url }, cx);
             }
             return;
@@ -407,21 +381,13 @@ impl RiApp {
     }
 
     pub(super) fn dispatch(&mut self, action: ChatAction, cx: &mut Context<Self>) {
-        // Informational toasts expire; errors stay until dismissed, because a
-        // failure the reader did not see is a failure they will meet again.
         let expiring_toast = match &action {
             ChatAction::PushToast { tone, .. } if *tone != ToastTone::Error => Some(8),
             ChatAction::SetZedNotice { notice: Some(_) } => Some(8),
             _ => None,
         };
-        // Same shape as the notice: the flash is state, and a timer clears it so
-        // a copy on one block never leaves another block looking freshly copied.
         let clear_copied = matches!(&action, ChatAction::SetCopiedCode { id: Some(_) });
-        // `Saved just now` is a sentence about a moment. A timer takes it down,
-        // so it cannot still be claiming that an hour later.
         let clear_settings_saved = matches!(&action, ChatAction::SettingsSaved);
-        // Decided before the reducer settles the turn, which is what clears
-        // `is_processing`.
         let ping = crate::state::turn_wants_reader(&action, &self.state);
         let cage_settings = match &action {
             ChatAction::CageSettingsLoaded { settings } => Some(settings.clone()),
@@ -437,8 +403,6 @@ impl RiApp {
         if let Some(settings) = cage_settings {
             self.fill_cage_inputs(&settings, cx);
         } else if refresh_cage_inputs {
-            // A draft the reader has not saved survives a section switch:
-            // refilling from the server's copy would silently discard it.
             let draft = self.settings_draft(cx);
             if draft
                 .dirty_in(crate::state::SettingsSection::Development)
@@ -449,7 +413,6 @@ impl RiApp {
             }
         }
         if let Some(seconds) = expiring_toast {
-            // The newest toast is the one this dispatch added.
             let id = self
                 .state
                 .toasts

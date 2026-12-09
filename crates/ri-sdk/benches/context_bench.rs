@@ -1,10 +1,7 @@
-//! Performance benchmarks for context accounting
-
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use ri_sdk::context::{count_history_tokens, ContextConfig, TiktokenEstimator, WordCountEstimator};
 use ri_sdk::session::ChatMessageWrapper;
 
-/// Create test messages
 fn create_messages(count: usize) -> Vec<ChatMessageWrapper> {
     (0..count)
         .map(|i| {
@@ -30,7 +27,6 @@ fn benchmark_context_processing(c: &mut Criterion) {
     for size in [10, 50, 100, 500].iter() {
         let messages = create_messages(*size);
 
-        // The request budget check runs on every round-trip.
         group.bench_with_input(BenchmarkId::new("accounting", size), size, |b, _| {
             let config = ContextConfig::with_context_window(128_000);
             b.iter(|| config.utilization(count_history_tokens(&estimator, black_box(&messages))));
@@ -51,8 +47,6 @@ fn benchmark_token_estimation(c: &mut Criterion) {
             b.iter(|| count_history_tokens(&estimator, black_box(&messages)));
         });
 
-        // tiktoken init is not part of this benchmark: the engine builds the
-        // estimator once per request and reuses it for every budget check.
         group.bench_with_input(
             BenchmarkId::new("estimate_tokens_tiktoken", size),
             size,

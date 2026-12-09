@@ -34,7 +34,6 @@ pub(super) fn load_grok_cli_session() -> Result<GrokCliSession> {
 }
 
 pub(super) fn parse_grok_auth_json(text: &str) -> Result<GrokCliSession> {
-    // The file is either one entry or a map of client ids to entries.
     if let Ok(entry) = serde_json::from_str::<GrokEntry>(text)
         && entry.key.is_some()
         && entry.refresh_token.is_some()
@@ -51,8 +50,6 @@ pub(super) fn parse_grok_auth_json(text: &str) -> Result<GrokCliSession> {
             PlatformErrorKind::EmptyLoginFile(grok_auth_path()),
         ));
     }
-    // BTreeMap keeps the choice deterministic across runs; a file usually holds
-    // one usable entry, and the client id decides when it holds several.
     let mut fallback = None;
     for (key, slot) in entries {
         let GrokEntrySlot::Entry(entry) = slot else {
@@ -74,7 +71,6 @@ pub(super) fn parse_grok_auth_json(text: &str) -> Result<GrokCliSession> {
     })
 }
 
-/// One stored login. Unknown and wrongly typed siblings are ignored by serde.
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct GrokEntry {
     #[serde(default)]
@@ -87,8 +83,6 @@ pub(super) struct GrokEntry {
     oidc_client_id: Option<String>,
 }
 
-/// A map value that may or may not be a login entry; scalars and other shapes
-/// are skipped rather than failing the whole file.
 #[derive(Debug, serde::Deserialize)]
 #[serde(untagged)]
 enum GrokEntrySlot {

@@ -4,8 +4,6 @@ use pulldown_cmark::{Event, Options, Parser};
 
 use super::*;
 
-/// Normalize flat cell storage to a rectangular `rows * cols` buffer.
-/// Uniform rows (the common case) return `cells` untouched with zero copies.
 pub(super) fn finalize_table_cells(row_lens: &[usize], cells: Vec<String>) -> (usize, Vec<String>) {
     let cols = row_lens.iter().copied().max().unwrap_or(0);
     if cols == 0 {
@@ -29,9 +27,6 @@ pub(super) fn finalize_table_cells(row_lens: &[usize], cells: Vec<String>) -> (u
     (cols, padded)
 }
 
-/// Pulldown-cmark only starts a table when the header line begins with `|`,
-/// and the separator must have the same column count. Lift the other shapes
-/// models actually emit so the transcript does not show the pipe source.
 pub(super) fn promote_text_tables(text: &str) -> Vec<MdBlock> {
     let normalized = normalize_collapsed_tables(text);
     let lines: Vec<&str> = normalized.split('\n').collect();
@@ -232,8 +227,6 @@ fn inline_plain(src: &str) -> String {
     if out.is_empty() { src.to_string() } else { out }
 }
 
-/// One physical line that already holds the header, the rule, and the body,
-/// joined by `| |` or `||`.
 fn normalize_collapsed_tables(text: &str) -> Cow<'_, str> {
     if !text.contains("---") || !text.as_bytes().contains(&b'|') {
         return Cow::Borrowed(text);

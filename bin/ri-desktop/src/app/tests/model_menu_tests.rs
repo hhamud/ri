@@ -1,7 +1,3 @@
-//! The model menu: a filter over model ids and provider names, arrows that move
-//! a highlight Enter can pick, Escape that lets go, and a footer that lands on
-//! the section where providers are configured.
-
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::config::{ProviderCategory, ProviderCredentialKind, ProviderSummary};
 use ri_sdk::protocol::{ModelSummaryData, ServerMessage};
@@ -57,7 +53,6 @@ fn model(id: &str, provider: &str) -> ModelSummaryData {
     }
 }
 
-/// Two providers and eight models: enough for the menu to grow a filter.
 fn catalog(desktop: &Desktop, cx: &mut VisualTestContext) {
     push(
         desktop,
@@ -85,8 +80,6 @@ fn catalog(desktop: &Desktop, cx: &mut VisualTestContext) {
     );
 }
 
-/// The chip opens the menu with the field focused, so a filter starts with
-/// typing.
 #[gpui::test]
 fn the_filter_is_focused_when_the_menu_opens(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -111,7 +104,6 @@ fn the_filter_is_focused_when_the_menu_opens(cx: &mut TestAppContext) {
     );
 }
 
-/// The filter reads provider names as well as model ids.
 #[gpui::test]
 fn the_filter_matches_a_provider_name(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -128,7 +120,6 @@ fn the_filter_matches_a_provider_name(cx: &mut TestAppContext) {
     assert_eq!(rows, vec!["local/qwen-coder", "local/qwen-chat"]);
 }
 
-/// A filter that matches nothing says so and offers the way back.
 #[gpui::test]
 fn a_filter_that_matches_nothing_offers_the_clear(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -151,13 +142,9 @@ fn a_filter_that_matches_nothing_offers_the_clear(cx: &mut TestAppContext) {
     );
 }
 
-/// ↓ moves the highlight and Enter picks it, closing the menu on the model the
-/// reader chose rather than on the row under the mouse.
 #[gpui::test]
 fn arrows_move_the_highlight_and_enter_picks_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
-    // A session is what holds the active model, so one has to exist before the
-    // menu can change it.
     push(
         &desktop,
         cx,
@@ -171,7 +158,6 @@ fn arrows_move_the_highlight_and_enter_picks_it(cx: &mut TestAppContext) {
     );
     catalog(&desktop, cx);
     open_menu(&desktop, cx);
-    // The menu opens on the model in use, so one press of ↓ is the next row.
     cx.simulate_keystrokes("down");
     cx.run_until_parked();
     assert_eq!(
@@ -192,7 +178,6 @@ fn arrows_move_the_highlight_and_enter_picks_it(cx: &mut TestAppContext) {
     assert!(!open, "picking a model closes the menu");
 }
 
-/// Escape is the way out, and it takes the filter with it.
 #[gpui::test]
 fn escape_closes_the_menu_and_drops_the_filter(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -209,7 +194,6 @@ fn escape_closes_the_menu_and_drops_the_filter(cx: &mut TestAppContext) {
     assert_eq!(query, "", "and the next opening starts from every model");
 }
 
-/// The footer row is the way to add what the list cannot show.
 #[gpui::test]
 fn manage_providers_lands_on_the_providers_section(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -227,7 +211,6 @@ fn manage_providers_lands_on_the_providers_section(cx: &mut TestAppContext) {
     assert_eq!(section, crate::state::SettingsSection::Providers);
 }
 
-/// What the chip does: the same call the handler makes.
 fn open_menu(desktop: &Desktop, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         desktop

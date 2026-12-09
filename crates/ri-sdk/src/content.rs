@@ -1,10 +1,3 @@
-//! Multimodal content block types.
-//!
-//! Provides `ContentBlock` (text + image_url variants), `ImageUrlBlock`,
-//! the transparent `Content` wrapper (serializes as bare JSON array),
-//! and `ContentField` — a smart dual-format type for the `ChatMessage.content`
-//! wire field that collapses single-text messages to a bare JSON string.
-
 use serde::{
     de::{self, Deserializer, SeqAccess, Visitor},
     ser::SerializeSeq,
@@ -12,7 +5,6 @@ use serde::{
 };
 use std::fmt;
 
-/// A single content block within a multimodal message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
@@ -20,39 +12,24 @@ pub enum ContentBlock {
     ImageUrl { image_url: ImageUrlBlock },
 }
 
-/// Image URL block for multimodal messages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ImageUrlBlock {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// Original filename, kept so the UI can label a chip whose `url` is a
-    /// base64 `data:` URL (nothing left to take a basename from).
-    ///
-    /// UI/DB-only: the engine clears it when building the provider payload
-    /// (`prompt.rs`), so it never reaches a model and never affects replay
-    /// fidelity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
-/// Multimodal content list — serializes/deserializes as a bare JSON array of
-/// blocks (the OpenAI multimodal shape).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Content(pub Vec<ContentBlock>);
 
-// ---------------------------------------------------------------------------
-// Helpers on ContentBlock
-// ---------------------------------------------------------------------------
-
 impl ContentBlock {
-    /// Create a text content block.
     pub fn text(s: impl Into<String>) -> Self {
         Self::Text { text: s.into() }
     }
 
-    /// Create an image URL content block.
     pub fn image_url(url: impl Into<String>, detail: Option<String>) -> Self {
         Self::ImageUrl {
             image_url: ImageUrlBlock {
@@ -63,8 +40,6 @@ impl ContentBlock {
         }
     }
 
-    /// Create an image block that also carries the original filename for the
-    /// UI (`name` is stripped before the block reaches a provider).
     pub fn image_url_named(
         url: impl Into<String>,
         detail: Option<String>,
@@ -80,16 +55,6 @@ impl ContentBlock {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ContentField — dual-format ChatMessage.content wire type
-//
-// Serializes as a bare JSON string when there is exactly one Text block;
-// otherwise serializes as the array form.
-// Deserializes from either a string (→ single Text block) or an array.
-// ---------------------------------------------------------------------------
-
-/// The `ChatMessage.content` wire field that supports both the legacy
-/// plain-string form and the multimodal array form.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContentField(pub Vec<ContentBlock>);
 
@@ -151,17 +116,14 @@ impl<'de> Deserialize<'de> for ContentField {
 }
 
 impl ContentField {
-    /// Create a ContentField from a single text string.
     pub fn text(s: impl Into<String>) -> Self {
         Self(vec![ContentBlock::text(s)])
     }
 
-    /// Create a ContentField from a list of content blocks.
     pub fn from_blocks(blocks: Vec<ContentBlock>) -> Self {
         Self(blocks)
     }
 
-    /// If the field contains exactly one Text block, return its text; otherwise None.
     pub fn as_plain_text(&self) -> Option<&str> {
         if let [ContentBlock::Text { text }] = self.0.as_slice() {
             Some(text.as_str())
@@ -170,7 +132,6 @@ impl ContentField {
         }
     }
 
-    /// Return the underlying blocks slice.
     pub fn blocks(&self) -> &[ContentBlock] {
         &self.0
     }
@@ -181,10 +142,6 @@ impl From<String> for ContentField {
         Self(vec![ContentBlock::Text { text: s }])
     }
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {

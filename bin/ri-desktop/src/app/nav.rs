@@ -33,10 +33,6 @@ impl RiApp {
         }
     }
 
-    /// Toggle a disclosure row (reasoning, or a tool's output well).
-    ///
-    /// View state, so it does not go through the reducer: it is not part of the
-    /// transcript and must not be persisted or synced to the server.
     pub(super) fn toggle_disclosure(&mut self, id: String, cx: &mut Context<Self>) {
         if let Some(number) = worklog_number(&id) {
             let open_key = format!("worklog-{number}");
@@ -65,8 +61,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Work logs start closed. The toggle compares against this so the first
-    /// click opens the bar instead of recording a close on an already-closed log.
     pub(super) fn turn_auto_open(&self, _number: u32) -> bool {
         false
     }
@@ -75,8 +69,6 @@ impl RiApp {
         self.dispatch(ChatAction::ToggleTheme, cx);
     }
 
-    /// Steps the frost ladder. Reaches Off in three presses, so the reversible
-    /// level is always close by.
     pub(super) fn cycle_frost(&mut self, _: &CycleFrost, _: &mut Window, cx: &mut Context<Self>) {
         self.dispatch(ChatAction::CycleFrost, cx);
     }
@@ -98,7 +90,6 @@ impl RiApp {
     ) {
         self.dispatch(ChatAction::ToggleDrawer, cx);
         if self.state.drawer_open {
-            // Match Electron's onRequestSessions: refresh the list on open.
             self.transport.send(ClientMessage::GetSessions);
         }
     }
@@ -215,12 +206,8 @@ impl RiApp {
         self.open_limits(&OpenLimits, window, cx);
     }
 
-    /// Ask for the whole page. Ceilings, windows and resets move together, so
-    /// one round trip answers both the first paint and every later edit.
     pub(super) fn refresh_limits(&mut self, cx: &mut Context<Self>) {
         self.transport.send(ClientMessage::GetLimits);
-        // Credit is a separate query: the server has to ask the provider for it,
-        // and a slow provider must not hold up the page.
         self.transport.send(ClientMessage::GetBalance);
         cx.notify();
     }
@@ -234,8 +221,6 @@ impl RiApp {
         self.refresh_limits(cx);
     }
 
-    /// ctrl-r with the picker up: rescan the skill directories and report what
-    /// changed, without closing the picker or losing the typed prompt.
     pub(super) fn refresh_skills_action(
         &mut self,
         _: &RefreshSkills,
@@ -245,8 +230,6 @@ impl RiApp {
         self.refresh_skills(cx);
     }
 
-    /// Open the ceiling editor on one window, prefilled with what is stored so
-    /// an edit starts from the current number rather than an empty field.
     pub(super) fn edit_ceiling(
         &mut self,
         provider: String,
@@ -277,13 +260,9 @@ impl RiApp {
             },
             cx,
         );
-        // The point of opening the editor is typing in it, so the field takes
-        // focus rather than the shell keeping it.
         window.focus(&self.limit_input.read(cx).focus_handle(cx), cx);
     }
 
-    /// Store what is in the editor. An unparseable number stays in the field with
-    /// the reason beside it, rather than being silently dropped.
     pub(super) fn save_ceiling(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.state.ceiling_target.clone() else {
             return;
@@ -307,8 +286,6 @@ impl RiApp {
         }
     }
 
-    /// Drop the ceiling for the window being edited, which returns it to
-    /// "counted, not metered".
     pub(super) fn clear_ceiling(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.state.ceiling_target.clone() else {
             return;
@@ -344,8 +321,6 @@ impl RiApp {
         );
     }
 
-    /// The checklist fold, from anywhere on the shell. The card's own button
-    /// and this binding dispatch the same action, so there is one implementation.
     pub(super) fn toggle_checklist(
         &mut self,
         _: &ToggleChecklist,
@@ -356,7 +331,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// ⌘F. Focus goes to the dialog's field so a search starts with typing.
     pub(super) fn open_search(
         &mut self,
         _: &OpenSearch,
@@ -369,8 +343,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Empty the session search. The field is the source of truth, so clearing
-    /// state alone is undone by the next sync.
     pub(super) fn clear_search(&mut self, cx: &mut Context<Self>) {
         self.search.update(cx, |input, cx| input.clear(cx));
         self.dispatch(
@@ -382,13 +354,7 @@ impl RiApp {
         cx.notify();
     }
 
-    /// A press away from a menu or popover. The same way out Escape is, from
-    /// the other input device: the filter goes with the menu, so the next
-    /// opening starts from every model, and every anchored surface closes.
     pub(super) fn dismiss_popovers(&mut self, cx: &mut Context<Self>) {
-        // A dialog came from the surface behind it and sits over it: the press
-        // that answers the dialog is the dialog's, and the menu it was opened
-        // from is still there once it closes.
         if self.dialog_open() {
             return;
         }
@@ -396,9 +362,6 @@ impl RiApp {
         self.dispatch(ChatAction::CloseMenus, cx);
     }
 
-    /// Whether a confirmation, a picker or another whole-window dialog is up.
-    /// Each of these is drawn over everything else and answers its own
-    /// presses, so the app treats a press inside one as meant for it.
     fn dialog_open(&self) -> bool {
         self.search_open
             || self.skill_editor.is_some()
@@ -414,15 +377,10 @@ impl RiApp {
     }
 
     pub(super) fn close_panel(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
-        // The editor is drawn over the picker, so Escape dismisses it first and
-        // leaves the list underneath where it was.
         if self.skill_editor.is_some() {
             self.close_skill_editor(cx);
             return;
         }
-        // A menu opened from the composer is over the transcript, so it is the
-        // next thing Escape takes. The filter goes with it: reopening the menu
-        // starts from every model.
         if self.state.model_menu_open
             || self.state.thinking_menu_open
             || self.state.header_menu_open
@@ -431,8 +389,6 @@ impl RiApp {
             self.dismiss_popovers(cx);
             return;
         }
-        // Escape closes the picker next; the draft that named it stays, and
-        // the next keystroke opens it again with a fresh filter.
         let draft = self.composer.read(cx).text();
         if self.state.skill_palette.query(&draft).is_some() {
             self.dispatch(ChatAction::DismissSkillPalette { draft }, cx);
@@ -443,8 +399,6 @@ impl RiApp {
             cx.notify();
             return;
         }
-        // The confirmation is over everything else, so it is what Escape takes
-        // first; the row menu it came from is next.
         if self.state.session_delete.is_some() {
             self.dismiss_delete_session(cx);
             return;
@@ -498,10 +452,6 @@ impl RiApp {
             );
             self.dispatch(ChatAction::BrowserClose { session_id: sid }, cx);
         }
-        // The jump-to-latest pill is the last thing Escape takes: it is a
-        // position hint, not a surface. Dismissing it leaves the reader exactly
-        // where they were reading, and the next return to the tail offers it
-        // again.
         if self.jump_pill.shown() {
             self.jump_pill = LatestPill::Hidden;
             self.latest_pill_dismissed = true;
@@ -578,10 +528,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Open a session's `⋯` menu, or close the one that is open.
-    ///
-    /// One menu at a time: the drawer draws the menu inside the row it belongs
-    /// to, so a second open menu would overlap the first.
     pub(super) fn toggle_session_menu(&mut self, session_id: String, cx: &mut Context<Self>) {
         let next = if self.state.session_menu.as_deref() == Some(session_id.as_str()) {
             None
@@ -591,8 +537,6 @@ impl RiApp {
         self.dispatch(ChatAction::SetSessionMenu { session_id: next }, cx);
     }
 
-    /// Ask before ending a session. The menu's Delete item calls this, never
-    /// `delete_session`: a transcript cannot be recovered once it is gone.
     pub(super) fn request_delete_session(&mut self, session_id: String, cx: &mut Context<Self>) {
         let name = self
             .state
@@ -609,12 +553,8 @@ impl RiApp {
     }
 
     pub(super) fn delete_session(&mut self, session_id: String, cx: &mut Context<Self>) {
-        // The confirmation asked for this, so it closes with the answer —
-        // and so does the row menu it was asked from.
         self.dispatch(ChatAction::DismissDeleteSession, cx);
         self.dispatch(ChatAction::SetSessionMenu { session_id: None }, cx);
-        // Deleting ends the session, so the browser it was holding is released
-        // now rather than waiting for the list to come back without it.
         self.browser.release(&session_id);
         self.transport.send(ClientMessage::DeleteSession {
             session_id,
@@ -623,16 +563,12 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Archive one session. The session leaves the active list once the server
-    /// broadcasts the refreshed `SessionsList`.
     pub(super) fn archive_session(&mut self, session_id: String, cx: &mut Context<Self>) {
         self.transport.send(archive_command(&session_id));
-        // The menu this came from has done its job.
         self.dispatch(ChatAction::SetSessionMenu { session_id: None }, cx);
         cx.notify();
     }
 
-    /// Return one archived session to the active list.
     pub(super) fn unarchive_session(&mut self, session_id: String, cx: &mut Context<Self>) {
         self.transport.send(unarchive_command(&session_id));
         self.dispatch(ChatAction::SetSessionMenu { session_id: None }, cx);
@@ -665,7 +601,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Open the SSH workspace modal at step one, where the command goes.
     pub(super) fn open_ssh_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ssh_command_input
             .update(cx, |input, cx| input.clear(cx));
@@ -673,8 +608,6 @@ impl RiApp {
         window.focus(&self.ssh_command_input.focus_handle(cx), cx);
     }
 
-    /// Step one: hand the command to the server, which parses it, runs `ssh`
-    /// and answers with the remote home directory and its first listing.
     pub(super) fn connect_ssh(&mut self, cx: &mut Context<Self>) {
         let command = self.ssh_command_input.read(cx).text().trim().to_string();
         if command.is_empty() {
@@ -698,7 +631,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Step two: list another folder on the machine the command reaches.
     pub(super) fn navigate_ssh_picker(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(command) = self
             .state
@@ -715,7 +647,6 @@ impl RiApp {
         cx.notify();
     }
 
-    /// Step two: register the folder currently listed as a workspace.
     pub(super) fn register_picked_ssh_dir(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = self.state.ssh_picker.clone() else {
             return;
@@ -723,8 +654,6 @@ impl RiApp {
         if picker.command.is_empty() || picker.path.is_empty() {
             return;
         }
-        // The modal stays open until the server answers: a refused folder has
-        // to come back with its reason instead of disappearing with the modal.
         self.pending_ssh_workspace = true;
         self.dispatch(ChatAction::SshPickerPending, cx);
         self.transport.send(ClientMessage::WorkspaceAction {
@@ -823,8 +752,6 @@ impl RiApp {
     }
 
     pub(super) fn confirm_delete_all(&mut self, cx: &mut Context<Self>) {
-        // Electron only enables Delete All once the user types DELETE ALL;
-        // the server enforces the same confirmation string.
         if !delete_all_armed(&self.delete_confirm.read(cx).text()) {
             return;
         }
@@ -973,8 +900,6 @@ impl RiApp {
     }
 }
 
-/// The exact command that archives `session_id`. Kept pure so the wire shape is
-/// testable without a GPUI context.
 pub(super) fn archive_command(session_id: &str) -> ClientMessage {
     ClientMessage::WorkspaceAction {
         action: WorkspaceActionPayload::ArchiveSession {
@@ -983,7 +908,6 @@ pub(super) fn archive_command(session_id: &str) -> ClientMessage {
     }
 }
 
-/// The exact command that unarchives `session_id`.
 pub(super) fn unarchive_command(session_id: &str) -> ClientMessage {
     ClientMessage::WorkspaceAction {
         action: WorkspaceActionPayload::UnarchiveSession {
@@ -997,8 +921,6 @@ mod archive_command_tests {
     use super::{archive_command, unarchive_command};
     use ri_sdk::protocol::{ClientMessage, WorkspaceActionPayload};
 
-    /// R5: each control sends exactly one archive/unarchive command naming its
-    /// own session, wrapped in a `WorkspaceAction` like every workspace change.
     #[test]
     fn archive_and_unarchive_name_only_their_session() {
         match archive_command("s-1") {
@@ -1013,7 +935,6 @@ mod archive_command_tests {
             } => assert_eq!(session_id, "s-2"),
             other => panic!("unarchive sent {other:?}"),
         }
-        // The same id must not produce the same verb for both controls.
         assert!(matches!(
             archive_command("s-1"),
             ClientMessage::WorkspaceAction {

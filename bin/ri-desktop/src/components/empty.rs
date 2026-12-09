@@ -1,22 +1,13 @@
-//! One empty state, drawn the same way in the drawer, the files pane and search.
-//!
-//! An empty state is a question the reader arrived at by accident: the block
-//! answers it, names the object they were looking at, and offers the one control
-//! that gets them out. It stays inside the 242px drawer, so it has no room for a
-//! paragraph.
-
 use crate::callbacks::ClickHandler;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use gpui::{IntoElement, ParentElement, Styled, div, prelude::*, px};
 
 pub struct EmptyAction {
     pub label: &'static str,
-    /// The key that does the same thing, where one exists.
     pub shortcut: Option<&'static str>,
     pub handler: ClickHandler,
 }
 
-/// A quiet icon, a sentence, and at most one action.
 pub fn empty_state(
     theme: Theme,
     id: &'static str,

@@ -1,6 +1,5 @@
 use super::*;
 
-/// One stored message, as the server reports it.
 pub(super) struct HistoryEntryInput<'a> {
     pub(super) role: &'a str,
     pub(super) content: &'a str,
@@ -453,10 +452,6 @@ pub(super) fn apply_processing_status(
         };
     }
     if !active && queued == 0 {
-        // Leave the queue in place while the answer is still only in the
-        // stream buffer. InteractionComplete commits that answer first, then
-        // the follow-ups. Flushing here too would insert the follow-up above
-        // the answer, or insert it twice.
         if !answer_still_streaming {
             let flushed = flush_queued(&state);
             let mut messages = state.messages;

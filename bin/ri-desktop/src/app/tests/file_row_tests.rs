@@ -1,10 +1,3 @@
-//! The file row: a type tile, one metadata line, and actions that wait for a
-//! hover or a focus behind one labelled menu. Delete asks first.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{
     ClientMessage, WorkspaceFileActionPayload, WorkspaceFileData, WorkspaceSummary,
@@ -53,11 +46,6 @@ fn dispatch(app: &Entity<RiApp>, cx: &mut VisualTestContext, action: ChatAction)
     cx.run_until_parked();
 }
 
-/// The pane lists files for the active workspace, so the seed names one.
-///
-/// The workspace has no root directory on purpose: the shell looks a branch up
-/// with `git` whenever the active root changes, and a real subprocess in a test
-/// is activity on a thread the test scheduler does not own.
 fn seed(cx: &mut VisualTestContext, desktop: &Desktop, files: Vec<WorkspaceFileData>) {
     dispatch(
         &desktop.app,
@@ -107,7 +95,6 @@ fn mounted(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.debug_bounds(id).is_some()
 }
 
-/// Recorded deletes as their paths.
 fn deleted(transport: &TransportHandle) -> Vec<String> {
     transport
         .take_recorded()
@@ -121,13 +108,10 @@ fn deleted(transport: &TransportHandle) -> Vec<String> {
         .collect()
 }
 
-/// The order the pane draws, read off the rendered rows.
 fn drawn(cx: &mut VisualTestContext, names: &[&'static str]) -> Vec<&'static str> {
     let mut rows: Vec<(f32, &'static str)> = names
         .iter()
         .filter_map(|name| {
-            // `debug_bounds` is keyed by a `'static` selector; the row's own is
-            // built from the path, so the lookup leaks one for the test.
             let selector: &'static str = Box::leak(format!("file-shared/{name}").into_boxed_str());
             cx.debug_bounds(selector)
                 .map(|bounds| (f32::from(bounds.origin.y), *name))
@@ -137,8 +121,6 @@ fn drawn(cx: &mut VisualTestContext, names: &[&'static str]) -> Vec<&'static str
     rows.into_iter().map(|(_, name)| name).collect()
 }
 
-/// At rest a row is a name and one metadata line: the harmless actions and the
-/// destructive one wait for a hover or a focus, behind one labelled control.
 #[gpui::test]
 fn the_row_actions_wait_behind_one_labelled_menu(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -159,7 +141,6 @@ fn the_row_actions_wait_behind_one_labelled_menu(cx: &mut TestAppContext) {
     assert!(mounted(cx, "copy-path-shared/invoice.png"));
     assert!(mounted(cx, "del-file-shared/invoice.png"));
 
-    // Delete sits below every harmless action, below a rule.
     let copy = cx.debug_bounds("copy-path-shared/invoice.png").unwrap();
     let delete = cx.debug_bounds("del-file-shared/invoice.png").unwrap();
     assert!(
@@ -168,7 +149,6 @@ fn the_row_actions_wait_behind_one_labelled_menu(cx: &mut TestAppContext) {
     );
 }
 
-/// Deleting asks, names the file, and only then sends the command.
 #[gpui::test]
 fn deleting_a_file_asks_first_and_names_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -199,8 +179,6 @@ fn deleting_a_file_asks_first_and_names_it(cx: &mut TestAppContext) {
     assert!(!mounted(cx, "delete-file-modal"));
 }
 
-/// The sort control reorders the list in place: no round trip, and the order it
-/// is on is stated on the control.
 #[gpui::test]
 fn the_sort_control_reorders_the_list_in_place(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -229,7 +207,6 @@ fn the_sort_control_reorders_the_list_in_place(cx: &mut TestAppContext) {
     click(cx, "sort-size");
     assert_eq!(drawn(cx, &names), vec!["a.png", "c.md", "b.txt"]);
 
-    // A local comparator: the server is never asked for a different order.
     let sent = desktop.transport.take_recorded();
     assert!(
         !sent

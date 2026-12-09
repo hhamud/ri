@@ -2,8 +2,6 @@ use super::*;
 use crate::callbacks::StrHandler;
 use crate::views::diff::{diff_row_numbers, hunk_starts};
 
-/// The user's own message: text as sent, the images it carried, and where it
-/// sits in the transcript.
 pub(in crate::views::chat) struct PromptBand<'a> {
     pub(in crate::views::chat) content: &'a str,
     pub(in crate::views::chat) images: &'a [String],
@@ -260,7 +258,6 @@ pub(in crate::views::chat) fn answer_head(
     on_copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     id: String,
 ) -> impl IntoElement {
-    // Prompt, then air, then this mark, then air, then the reply.
     div()
         .mt(px(36.))
         .mb(px(20.))
@@ -336,15 +333,11 @@ fn text_action(
         .child(label)
 }
 
-/// One side of a file's counts, in its own colour: `+3` in success green,
-/// `−1` in destructive red.
 fn count_text(color: gpui::Rgba, text: String) -> impl IntoElement {
     div().text_color(color).child(text)
 }
 
 pub(in crate::views::chat) fn files_changed(theme: Theme, files: &[FileStat]) -> impl IntoElement {
-    // Nothing changed: no panel. The caller already asks this, but the panel is
-    // what the reader sees, so it declines to draw an empty claim of its own.
     if files.is_empty() {
         return div();
     }

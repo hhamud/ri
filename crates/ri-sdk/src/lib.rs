@@ -1,9 +1,3 @@
-//! ri-sdk — Core SDK for the ri coding agent.
-//!
-//! Provides shared conversation/session/workspace types, WebSocket/RPC wire
-//! protocols, provider HTTP client, configuration, context-window accounting,
-//! tool runtime traits, and the typed WebSocket RPC client.
-
 pub mod api;
 pub mod client;
 pub mod config;
@@ -20,7 +14,6 @@ pub mod session;
 pub mod tool;
 pub mod transport;
 
-// Re-export commonly used types
 pub use api::models::{CachedModelInfo, ModelCapabilities, ModelPricing};
 pub use api::{Client as ApiClient, ClientBuilder as ApiClientBuilder};
 pub use client::{AppChannel, AppEvent, CommandPermit, RpcClient};

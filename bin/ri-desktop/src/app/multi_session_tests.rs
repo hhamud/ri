@@ -1,12 +1,3 @@
-//! Multi-session integration tests against a real in-process `ri_server_host`
-//! server AND stateful model-based `proptest` fuzzing of the desktop session
-//! adoption, prompt queueing, and event routing state machine.
-//!
-//! Unlike the GPUI visual-capture suite, these tests run under plain
-//! `cargo test -p ri_desktop_app` so every test run exercises both real
-//! client↔server multi-session interleavings and randomized state-machine
-//! exploration.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use proptest::prelude::*;
@@ -19,9 +10,6 @@ use crate::state::{
     AppState, ChatAction, MessageRole, StreamingAccumulators, apply_action, handle_server_message,
 };
 
-/// Minimal headless mirror of `RiApp`'s session-adoption, pending-prompt, and
-/// outgoing-command logic wired directly to the production `handle_server_message`,
-/// `apply_action`, and `authenticated_opens_session` functions.
 struct DesktopSessionMachine {
     state: AppState,
     accumulators: StreamingAccumulators,
@@ -62,8 +50,6 @@ impl DesktopSessionMachine {
         self.pending_new_session = Some(PendingNewSession { known_sessions });
     }
 
-    /// Mirrors `RiApp::start_new_session_in`: marks `pending_new_session` while
-    /// keeping `active_session_id` untouched until the fresh session authenticates.
     fn start_new_session(&mut self) -> ClientMessage {
         self.begin_pending_new_session();
         let msg = ClientMessage::NewSession;
@@ -84,14 +70,12 @@ impl DesktopSessionMachine {
         msg
     }
 
-    /// Mirrors switching to a workspace that has no sessions yet.
     fn clear_active_session(&mut self) {
         self.pending_new_session = None;
         self.pending_prompts.clear();
         self.state.active_session_id = None;
     }
 
-    /// Mirrors `RiApp::submit_prompt` / `RiApp::send_content`.
     fn submit_prompt(&mut self, content: String) -> Vec<ClientMessage> {
         let mut emitted = Vec::new();
         if self.pending_new_session.is_some() {
@@ -145,7 +129,6 @@ impl DesktopSessionMachine {
         }
     }
 
-    /// Mirrors `RiApp::on_transport(TransportEvent::Message(..))`.
     fn on_server_message(&mut self, msg: &ServerMessage) -> Vec<ClientMessage> {
         let mut emitted = Vec::new();
         let known_before_auth = self.state.session_states.contains_key(match msg {
@@ -197,10 +180,6 @@ impl DesktopSessionMachine {
         emitted
     }
 }
-
-// ---------------------------------------------------------------------------
-// Part 3a: Stateful model-based proptest fuzzing of the desktop state machine
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -275,7 +254,6 @@ proptest! {
     ) {
         let mut machine = DesktopSessionMachine::new();
         let mut server_sessions: Vec<String> = vec!["s-0".to_string()];
-        // Boot into an initial known session `s-0`.
         let boot_auth = ServerMessage::Authenticated {
             session_id: "s-0".to_string(),
             model: "test-model".to_string(),
@@ -288,12 +266,7 @@ proptest! {
 
         let mut next_session_num: usize = 1;
         let mut next_prompt_num: usize = 1;
-        // For every prompt queued while pending_new_session was active, record the
-        // set of sessions that already existed when the prompt was queued so we can
-        // prove it is NEVER sent to any pre-existing session.
         let mut forbidden_targets: HashMap<String, HashSet<String>> = HashMap::new();
-        // Record the exact session each emitted prompt was sent to, to prove strict
-        // transcript isolation across all sessions.
         let mut prompt_target: HashMap<String, String> = HashMap::new();
         let mut interrupted_sessions: HashSet<String> = HashSet::new();
 
@@ -331,11 +304,9 @@ proptest! {
                     let emitted = machine.submit_prompt(prompt.clone());
 
                     if let Some(known) = pending_known {
-                        // Must queue without sending to any pre-existing session.
                         prop_assert!(emitted.is_empty());
                         forbidden_targets.insert(prompt, known);
                     } else if no_active {
-                        // Implicitly starts a new session and queues the prompt.
                         prop_assert!(matches!(emitted.as_slice(), [ClientMessage::NewSession]));
                         let known = machine
                             .pending_new_session
@@ -345,7 +316,6 @@ proptest! {
                             .clone();
                         forbidden_targets.insert(prompt, known);
                     } else {
-                        // Immediately sent to the active session with explicit session_id.
                         prop_assert_eq!(emitted.len(), 1);
                         let ClientMessage::Prompt {
                             content,
@@ -432,7 +402,6 @@ proptest! {
                             prompt_target.insert(content.clone(), target.clone());
                         }
                     } else {
-                        // A session was already active and no creation was pending.
                         prop_assert_eq!(&machine.state.active_session_id, &active_before);
                         prop_assert!(emitted.is_empty());
                     }
@@ -456,10 +425,6 @@ proptest! {
                     });
 
                     if was_known_to_desktop {
-                        // Core anti-hijack invariant: an Authenticated event for any
-                        // session already known to the desktop NEVER changes
-                        // active_session_id, NEVER steals pending_new_session, and
-                        // NEVER flushes pending prompts.
                         prop_assert_eq!(
                             &machine.state.active_session_id,
                             &active_before,
@@ -478,8 +443,6 @@ proptest! {
                             known_id
                         );
                     } else {
-                        // If desktop hadn't learned about this server session yet, any
-                        // flushed prompt must still never hit a forbidden pre-existing session.
                         for msg in emitted {
                             if let ClientMessage::Prompt {
                                 content,
@@ -512,8 +475,6 @@ proptest! {
                     prop_assert_eq!(&machine.state.active_session_id, &active_before);
                     prop_assert_eq!(machine.pending_new_session.is_some(), pending_before);
                     if tagged {
-                        // A tagged HistoryBatch for `sid` must NEVER clear an unrelated
-                        // session's `history_collecting_for_session_id`.
                         if let Some(ref other) = collecting_before
                             && other != &sid
                         {
@@ -522,7 +483,6 @@ proptest! {
                                 Some(other.as_str())
                             );
                         }
-                        // And `marker` must never appear in any session other than `sid`.
                         for (other_sid, sess) in &machine.state.session_states {
                             if other_sid != &sid {
                                 prop_assert!(
@@ -606,10 +566,6 @@ proptest! {
                 }
             }
 
-            // Global transcript isolation invariant after every single step:
-            // Every sent prompt must live ONLY in its intended target session
-            // (in either `messages` or `queued_prompts` while processing), and
-            // must NEVER appear in any other session's messages or queue.
             for (prompt, target_sid) in &prompt_target {
                 for (sid, sess) in &machine.state.session_states {
                     let present = sess
@@ -641,11 +597,6 @@ proptest! {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Part 2: Real client (TransportHandle + desktop state machine) <-> real
-// `ri_server::server::Server` multi-session integration tests
-// ---------------------------------------------------------------------------
-
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod real_server_integration {
     use super::*;
@@ -659,9 +610,6 @@ mod real_server_integration {
     use crate::state::ConnectionStatus;
     use crate::transport::{TransportEvent, TransportHandle};
 
-    /// What the fake provider needs to read back out of a captured request.
-    /// Spelled out here instead of reusing the engine's own types: a mock that
-    /// borrows the parser's schema cannot catch a schema mistake.
     #[derive(serde::Deserialize)]
     struct CapturedBody {
         #[serde(default)]
@@ -704,8 +652,6 @@ mod real_server_integration {
         }
     }
 
-    /// The fake provider answers with whatever the last user message said, so
-    /// the scrape has to survive every shape the engine may send.
     #[test]
     fn the_fake_provider_reads_the_last_user_message_back_out() {
         let text = extract_last_user_message(
@@ -726,7 +672,6 @@ mod real_server_integration {
         assert_eq!(extract_last_user_message("not json"), "");
     }
 
-    /// One SSE chunk of the fake provider's reply, in the provider's wire shape.
     #[derive(serde::Serialize)]
     struct MockChunk {
         choices: Vec<MockChoice>,
@@ -892,7 +837,6 @@ mod real_server_integration {
                 _dir: dir,
             };
 
-            // Wait for the real TransportHandle to complete WebSocket + RPC initialize.
             tokio::time::timeout(Duration::from_secs(10), async {
                 loop {
                     match world.transport.events.recv().await.unwrap() {
@@ -950,7 +894,6 @@ mod real_server_integration {
     async fn real_server_new_session_while_another_session_streams_stays_isolated() {
         let mut world = RealWorld::boot().await;
 
-        // 1. Create Session A over real WebSocket RPC.
         let cmd = world.machine.start_new_session();
         world.transport.send(cmd);
         world
@@ -960,14 +903,10 @@ mod real_server_integration {
             .await;
         let session_a = world.machine.state.active_session_id.clone().unwrap();
 
-        // 2. Start a slow turn on Session A (`delay:450`) so Session A stays actively
-        //    running when we open Session B.
         for cmd in world.machine.submit_prompt("delay:450".to_string()) {
             world.transport.send(cmd);
         }
 
-        // 3. While Session A is in flight, create Session B and IMMEDIATELY submit a
-        //    prompt before Session B's Authenticated reply arrives.
         let new_cmd = world.machine.start_new_session();
         world.transport.send(new_cmd);
         let immediate = world
@@ -979,7 +918,6 @@ mod real_server_integration {
         );
         assert_eq!(world.machine.pending_prompts.len(), 1);
 
-        // 4. Pump real server events until BOTH Session A and Session B complete.
         let mut session_b: Option<String> = None;
         let mut done_a = false;
         let mut done_b = false;
@@ -993,8 +931,6 @@ mod real_server_integration {
                 {
                     session_b = Some(active.clone());
                 }
-                // Once Session B is adopted, background events from Session A must
-                // NEVER hijack active_session_id back to Session A!
                 if let Some(ref sb) = session_b {
                     assert_eq!(
                         m.state.active_session_id.as_deref(),
@@ -1036,7 +972,6 @@ mod real_server_integration {
             "real server must broadcast tagged HistoryBatch for Session A without hijacking Session B"
         );
 
-        // 5. Verify strict end-to-end transcript isolation in desktop AppState.
         let transcript_a: Vec<String> = world.machine.state.session_states[&session_a]
             .messages
             .iter()
@@ -1076,7 +1011,6 @@ mod real_server_integration {
     async fn real_server_targeted_interrupt_only_cancels_active_session() {
         let mut world = RealWorld::boot().await;
 
-        // Create Session A and start a slow turn (`delay:500`).
         let cmd = world.machine.start_new_session();
         world.transport.send(cmd);
         world
@@ -1089,7 +1023,6 @@ mod real_server_integration {
             world.transport.send(cmd);
         }
 
-        // Create Session B while Session A is running.
         let cmd = world.machine.start_new_session();
         world.transport.send(cmd);
         world
@@ -1102,7 +1035,6 @@ mod real_server_integration {
             .await;
         let session_b = world.machine.state.active_session_id.clone().unwrap();
 
-        // Start a very slow turn on Session B and immediately interrupt ONLY Session B.
         for cmd in world.machine.submit_prompt("delay:3000".to_string()) {
             world.transport.send(cmd);
         }
@@ -1117,7 +1049,6 @@ mod real_server_integration {
             })
             .await;
 
-        // Follow up on Session B to verify it respawned cleanly while Session A finishes.
         for cmd in world.machine.submit_prompt("after-interrupt-b".to_string()) {
             world.transport.send(cmd);
         }

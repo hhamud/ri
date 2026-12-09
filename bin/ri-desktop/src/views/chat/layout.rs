@@ -1,17 +1,13 @@
 use super::*;
 
-/// Rail and the composer offset that keeps the field on the message body.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnMetrics {
-    /// Kept so a phone-width pane can hide the work-log duration.
     pub gutter: f32,
     pub rail: f32,
     pub gap: f32,
-    /// Rail plus gap. The field starts where the message body starts.
     pub composer_inset: f32,
 }
 
-/// Equal inset. The reading column is centered, so this only keeps it off the pane edge.
 pub fn column_side(width_px: f32) -> f32 {
     if width_px <= 560. { 14. } else { 24. }
 }
@@ -80,8 +76,6 @@ fn current_epoch_millis() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Current local timezone offset, refreshed at most once every 60 seconds so
-/// hot render paths do not invoke `localtime_r` on every message or frame.
 pub(crate) fn cached_local_offset() -> FixedOffset {
     let now_secs = current_epoch_millis() / 1000;
     LOCAL_TIME_CACHE.with(|cell| {
@@ -105,8 +99,6 @@ pub(crate) fn cached_local_offset() -> FixedOffset {
     })
 }
 
-/// Current wall-clock time in the local offset without calling `localtime_r`
-/// on every invocation.
 pub(crate) fn cached_local_now() -> DateTime<FixedOffset> {
     let ms = current_epoch_millis();
     let offset = cached_local_offset();
@@ -131,13 +123,11 @@ fn cached_local_date_label() -> String {
     })
 }
 
-/// `Friday, 9 October · 3 turns`, formatted from a precomputed turn count in O(1).
 pub fn session_kicker_for_turns(turns: usize) -> String {
     let when = cached_local_date_label();
     format!("{when} · {turns} turn{}", if turns == 1 { "" } else { "s" })
 }
 
-/// `Friday, 9 October · 3 turns`, counted from user prompts.
 pub fn session_kicker(state: &AppState) -> String {
     let turns = state.current_session().map_or(0, |session| {
         session
@@ -162,9 +152,6 @@ pub(in crate::views::chat) fn clock(ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// Precomputed stats, changed files, and capped diff excerpt for one run of
-/// consecutive tool calls. Shared via `Rc`/`SharedString` so per-frame row
-/// rendering never re-scans a 400-call run's diffs.
 #[derive(Debug, Clone)]
 pub struct RunMeta {
     pub head: usize,
@@ -174,12 +161,6 @@ pub struct RunMeta {
     pub excerpt: Option<(gpui::SharedString, gpui::SharedString)>,
 }
 
-/// Which run each message belongs to, plus the preceding run carried into each
-/// assistant message in the same turn.
-///
-/// Precomputed rather than derived per rendered row. Uses dense `u32` index
-/// tables (`u32::MAX` = none) pointing into contiguous `RunMeta` entries so
-/// per-row lookup is O(1) with zero backward walks or diff re-scanning.
 #[derive(Debug, Clone)]
 pub struct RunIndex {
     run_ids: Vec<u32>,
@@ -200,23 +181,19 @@ impl Default for RunIndex {
 }
 
 impl RunIndex {
-    /// Number of messages this index was computed for.
     pub fn len(&self) -> usize {
         self.run_ids.len()
     }
 
-    /// Whether the index covers zero messages.
     pub fn is_empty(&self) -> bool {
         self.run_ids.is_empty()
     }
 
-    /// The run containing `ix`, or `None` if it is not a tool call.
     pub fn run_at(&self, ix: usize) -> Option<(usize, usize)> {
         let meta = self.meta_at(ix)?;
         Some((meta.head, meta.len))
     }
 
-    /// Precomputed metadata for the run containing `ix`.
     pub fn meta_at(&self, ix: usize) -> Option<&RunMeta> {
         let id = *self.run_ids.get(ix)?;
         if id == u32::MAX {
@@ -225,8 +202,6 @@ impl RunIndex {
         self.runs.get(id as usize)
     }
 
-    /// Precomputed metadata for the preceding tool run carried by an assistant
-    /// message at `ix` within the same turn.
     pub fn carried_meta_at(&self, ix: usize) -> Option<&RunMeta> {
         let id = *self.carried_run_ids.get(ix)?;
         if id == u32::MAX {
@@ -235,7 +210,6 @@ impl RunIndex {
         self.runs.get(id as usize)
     }
 
-    /// Preceding tool run carried into the virtual streaming assistant tail row.
     pub fn tail_carried_meta(&self) -> Option<&RunMeta> {
         if self.tail_carried_run == u32::MAX {
             return None;
@@ -244,8 +218,6 @@ impl RunIndex {
     }
 }
 
-/// One pass over the messages, marking run membership, carried runs for
-/// assistant rows, and precomputing per-run summary, file list, and diff excerpt.
 pub fn run_index(messages: &[Message]) -> RunIndex {
     let mut index = RunIndex {
         run_ids: vec![u32::MAX; messages.len()],
@@ -255,7 +227,6 @@ pub fn run_index(messages: &[Message]) -> RunIndex {
     };
     let mut start: Option<usize> = None;
     let mut active_run: u32 = u32::MAX;
-    // `..=len` so a run touching the end of the transcript is closed.
     for ix in 0..=messages.len() {
         let msg = messages.get(ix);
         let is_tool = msg.is_some_and(|message| message.role == MessageRole::Tool);
@@ -291,10 +262,6 @@ pub fn run_index(messages: &[Message]) -> RunIndex {
     index
 }
 
-/// Whether the work log is open.
-///
-/// The transcript passes `auto_open: false`, so a log starts closed. A click
-/// is remembered either way, and an explicit close wins over an explicit open.
 pub fn work_log_open(auto_open: bool, user_opened: bool, user_closed: bool) -> bool {
     if user_closed {
         false
@@ -305,7 +272,6 @@ pub fn work_log_open(auto_open: bool, user_opened: bool, user_closed: bool) -> b
     }
 }
 
-/// A tool that is still running, or that failed.
 pub fn run_forced_open(message: &Message) -> bool {
     matches!(
         message.tool_status,
@@ -313,10 +279,6 @@ pub fn run_forced_open(message: &Message) -> bool {
     )
 }
 
-/// A tool call the server has not yet answered. The work log bar spins its ring
-/// while any call in the turn is in this state. Separate from
-/// [`run_forced_open`], which also counts failures: a failed call is finished,
-/// and its log stays open without the bar claiming work is still under way.
 pub fn tool_running(message: &Message) -> bool {
     message.tool_status == Some(ToolStatus::Running)
 }

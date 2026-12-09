@@ -1,7 +1,3 @@
-//! Native text field with IME, selection, clipboard, and UTF-16 offset mapping.
-//!
-//! Offsets stored internally are UTF-8. IME APIs receive UTF-16.
-
 use crate::callbacks::{KeyHandled, NavHandler, VerticalNavHandler};
 use std::ops::Range;
 
@@ -29,7 +25,6 @@ use plain::{
     shape_plain, shape_plain_line,
 };
 
-// Declared in `crate::actions`; re-exported so input code keeps these names.
 pub use crate::actions::{
     InputBackspace, InputCopy, InputCut, InputDelete, InputDown, InputEnd, InputHome, InputLeft,
     InputPaste, InputRight, InputSelectAll, InputSelectDown, InputSelectLeft, InputSelectRight,
@@ -47,36 +42,23 @@ pub struct TextInput {
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
-    /// Wrapped paragraphs for `plain` composers. Each entry is one explicit line
-    /// (`\n`), soft-wrapped inside. Byte starts match `content` and skip newlines.
     last_plain: Option<PlainLayout>,
     last_bounds: Option<Bounds<Pixels>>,
-    /// Content scrolled off the left edge. Paint, hit-testing, and IME ranges
-    /// all subtract this from content x. Plain composers leave this at zero and
-    /// use [`TextInput::last_scroll_y`] instead.
     last_scroll: Pixels,
     last_scroll_y: Pixels,
-    /// Vertical inset that centers a short plain block in the 48px minimum.
     last_center: Pixels,
     last_line_height: Pixels,
     last_content_h: Pixels,
-    /// Laid-out height of a plain composer. Grows with wrapped text, capped.
     plain_height: Pixels,
     is_selecting: bool,
     theme: Theme,
     element_id: SharedString,
     compact: bool,
-    /// Composer sits in the pill. A bordered fill here paints a second field.
     plain: bool,
     pub pending_paths: Vec<std::path::PathBuf>,
     pub pending_image: Option<(String, Vec<u8>)>,
-    /// Transcript span to copy when this field's own selection is empty.
     prose: Option<Entity<ProseSelection>>,
-    /// Home (`false`) and End (`true`) scroll the transcript. Set on the
-    /// chat composer, whose key context would otherwise keep those keys.
     transcript_nav: Option<NavHandler>,
-    /// ↑/↓ offered to the owner first. The `/skills` picker needs the arrows
-    /// while the field keeps focus and the text stays the filter.
     vertical_nav: Option<VerticalNavHandler>,
 }
 
@@ -120,19 +102,14 @@ impl TextInput {
         self.transcript_nav = Some(nav);
     }
 
-    /// Give the owner first refusal on ↑/↓. Returning [`KeyHandled::Owner`]
-    /// leaves the caret where it is, which is what a picker above the field
-    /// needs; the field otherwise keeps its own vertical movement.
     pub fn offer_vertical_nav(&mut self, nav: VerticalNavHandler) {
         self.vertical_nav = Some(nav);
     }
 
-    /// Composer only. Other fields keep their own clipboard.
     pub fn track_prose(&mut self, prose: Entity<ProseSelection>) {
         self.prose = Some(prose);
     }
 
-    /// Drop a composer highlight so the next copy is the transcript span.
     pub fn collapse_selection(&mut self, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             return;
@@ -152,8 +129,6 @@ impl TextInput {
         self
     }
 
-    /// No border and no fill. The composer pill is the field; search and
-    /// settings inputs keep the bordered chrome.
     pub fn plain(mut self) -> Self {
         self.plain = true;
         self
@@ -232,8 +207,6 @@ impl Render for TextInput {
                     .rounded_md()
                     .border_1()
                     .border_color(theme.border)
-                    // The mockup's field fill, not a card: `--input` is a translucent
-                    // tint, so the field keeps showing the frosted backdrop behind it.
                     .bg(theme.input)
             })
             .when(self.plain, |el| el.px(px(4.)))
@@ -290,7 +263,6 @@ mod tests {
     fn scroll_is_zero_until_the_caret_passes_the_field() {
         assert_eq!(input_scroll(px(0.), px(100.)), px(0.));
         assert_eq!(input_scroll(px(98.), px(100.)), px(0.));
-        // Caret x equal to the field width still needs the 2px caret inside the mask.
         assert_eq!(input_scroll(px(100.), px(100.)), px(2.));
         assert_eq!(input_scroll(px(140.), px(100.)), px(42.));
     }
@@ -298,9 +270,7 @@ mod tests {
     #[test]
     fn click_and_ime_x_use_the_same_scroll() {
         let scroll = input_scroll(px(140.), px(100.));
-        // Caret content x 140 paints at view x 98, leaving the 2px caret in view.
         assert_eq!(view_x_for_content(px(140.), scroll), px(98.));
-        // A click 10px into the field is content x 52.
         assert_eq!(content_x_for_view(px(10.), scroll), px(52.));
         let content = px(80.);
         assert_eq!(
@@ -334,7 +304,6 @@ mod tests {
             reveal_scroll_y(px(0.), px(0.), line_h, content, view),
             px(0.)
         );
-        // Caret line occupies y 180..200. The 140px view scrolls to y 60.
         assert_eq!(
             reveal_scroll_y(px(0.), px(180.), line_h, content, view),
             px(60.)

@@ -1,7 +1,3 @@
-//! Audit feed: tails ripd's per-cgroup JSONL audit files and forwards
-//! ri-cage denial events to connected WebSocket clients as
-//! `ServerMessage::CageAuditEvent`.
-
 use ri_sdk::protocol::ServerMessage;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,10 +7,6 @@ use tokio::sync::{mpsc, RwLock};
 
 type Subscribers = Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>;
 
-/// Start the audit tail task. Polls `audit_dir` for new JSONL bytes and
-/// routes events to the subscribers of the owning session. Events without a
-/// session attribution are broadcast to every connected client (they are
-/// interesting to the audit view regardless of origin).
 pub fn start_audit_tail(subscribers: Subscribers, audit_dir: PathBuf) {
     tokio::spawn(async move {
         log::info!("ri-cage audit tail started dir={}", audit_dir.display());
@@ -28,28 +20,16 @@ pub fn start_audit_tail(subscribers: Subscribers, audit_dir: PathBuf) {
                             continue;
                         }
                         let next = offsets.get(&path).copied().unwrap_or(0);
-                        // Skip unchanged files before opening them (saves
-                        // open/fstat/close syscalls every 500ms on idle logs).
-                        // File was rotated/truncated (shorter than our
-                        // offset) — restart from 0. read_from returns the
-                        // offset it consumed from, so use the EFFECTIVE
-                        // offset here (a stale `next` would clobber the
-                        // reset on the insert below).
                         let effective = match std::fs::metadata(&path) {
                             Ok(meta) if meta.len() == next => continue,
                             Ok(meta) if meta.len() < next => 0,
                             Ok(_) => next,
                             Err(_) => continue,
                         };
-                        match read_from(&path, effective) {
-                            Ok((events, new_offset)) => {
-                                offsets.insert(path, new_offset);
-                                for event in events {
-                                    route_event(&subscribers, event).await;
-                                }
-                            }
-                            Err(_) => {
-                                // Transient (file being written); retry next tick.
+                        if let Ok((events, new_offset)) = read_from(&path, effective) {
+                            offsets.insert(path, new_offset);
+                            for event in events {
+                                route_event(&subscribers, event).await;
                             }
                         }
                     }
@@ -61,7 +41,6 @@ pub fn start_audit_tail(subscribers: Subscribers, audit_dir: PathBuf) {
     });
 }
 
-/// Read JSONL lines from `offset`, returning parsed events and the new offset.
 pub(super) fn read_from(path: &PathBuf, offset: u64) -> std::io::Result<(Vec<ServerMessage>, u64)> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -127,7 +106,6 @@ async fn route_event(subscribers: &Subscribers, event: ServerMessage) {
             }
         }
         None => {
-            // Unattributed event: broadcast so the audit view sees it.
             for txs in subs.values() {
                 for tx in txs {
                     let _ = tx.send(event.clone());
@@ -174,7 +152,6 @@ mod tests {
             }
             _ => panic!("wrong variant"),
         }
-        // No new bytes → no events, offset unchanged.
         let (events, offset2) = read_from(&file, offset).unwrap();
         assert!(events.is_empty());
         assert_eq!(offset2, offset);
@@ -241,8 +218,6 @@ mod routing_tests {
         )])));
         start_audit_tail(subs, dir.path().to_path_buf());
 
-        // First event — padded so the replacement below is strictly
-        // shorter (the tail detects rotation by the file shrinking).
         let file = dir.path().join("123.jsonl");
         std::fs::write(
             &file,
@@ -265,8 +240,6 @@ mod routing_tests {
             other => panic!("unexpected message: {other:?}"),
         }
 
-        // Truncate (rotation) + rewrite: the tail must reset its offset and
-        // deliver the new event.
         std::fs::write(
             &file,
             "{\"ts\":\"t2\",\"hook\":\"task_kill\",\"cgroup_id\":1,\"session_id\":\"sess-a\",\"pid\":2,\"denied\":true,\"path\":\"/b\"}\n",
@@ -290,9 +263,6 @@ mod routing_tests {
         );
     }
 
-    /// Seeded fuzz: read_from over hostile JSONL bytes never panics,
-    /// always reports the full-file offset, and only emits events for
-    /// well-formed records.
     #[test]
     fn fuzz_audit_tail_hostile_jsonl() {
         struct Rng(u64);
@@ -317,7 +287,6 @@ mod routing_tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("audit.jsonl");
         for i in 0..iters {
-            // Random bytes, sometimes a valid record, sometimes truncated.
             let mut bytes: Vec<u8> = Vec::new();
             let chunks = rng.below(6);
             for _ in 0..chunks {

@@ -1,7 +1,3 @@
-//! DB-backed session tree tests.
-
-// Note: Tests that required file I/O (create/open JSONL files) have been
-// removed. DB-backed tests live in the server crate.
 use super::*;
 
 #[test]
@@ -236,9 +232,6 @@ async fn test_branch() {
     assert_eq!(branch.len(), 3);
 }
 
-/// Legacy metadata rows stored the column default (`role = ''`) before
-/// roles were typed. A single one of them used to fail the whole history
-/// load with `invalid value "" for enum MessageRole`.
 #[tokio::test]
 async fn legacy_empty_role_rows_do_not_break_history_loading() {
     let pool = test_pool().await;
@@ -288,7 +281,6 @@ async fn legacy_empty_role_rows_do_not_break_history_loading() {
         vec![
             ri_sdk::message::MessageRole::User,
             ri_sdk::message::MessageRole::Assistant,
-            // Unknown roles are repaired to the default, never dropped.
             ri_sdk::message::MessageRole::User,
         ]
     );
@@ -317,14 +309,12 @@ async fn compaction_summarizes_the_past_and_keeps_the_tail() {
         .await
         .unwrap();
 
-    // Everything up to the boundary is represented by the summary alone.
     let context = session.build_model_context().await;
     let summary = context.summary.expect("summary");
     assert_eq!(summary.text, "step one shipped");
     assert_eq!(summary.tokens_before, 1234);
     assert!(context.messages.is_empty());
 
-    // Work that happens after the fold stays verbatim.
     session
         .append_message(ChatMessageWrapper::user("second step"))
         .await
@@ -339,10 +329,8 @@ async fn compaction_summarizes_the_past_and_keeps_the_tail() {
         vec!["second step".to_string()],
     );
 
-    // The full log stays replayable for the UI and for branching.
     assert_eq!(session.build_session_context().await.messages.len(), 3);
 
-    // A reopened session rebuilds the same model context from SQLite.
     let reopened = SessionManager::create(pool, Path::new("/test"), Some("s"), None);
     reopened.load_from_db().await.unwrap();
     let restored = reopened.build_model_context().await;
@@ -405,13 +393,10 @@ async fn test_pool() -> Arc<sqlx::SqlitePool> {
         .filename(":memory:")
         .create_if_missing(true);
     let pool = SqlitePoolOptions::new()
-        // `:memory:` databases are per-connection: a second pooled
-        // connection would see an empty schema.
         .max_connections(1)
         .connect_with(opts)
         .await
         .unwrap();
-    // Create both tables needed by SessionManager
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS sessions (
             id TEXT PRIMARY KEY, profile_id TEXT NOT NULL DEFAULT '',
@@ -469,7 +454,6 @@ async fn test_create_fork_copies_entries_correctly() {
         .await
         .unwrap();
 
-    // Add 3 entries
     session
         .append_message(ChatMessageWrapper::user("First"))
         .await
@@ -483,26 +467,20 @@ async fn test_create_fork_copies_entries_correctly() {
         .await
         .unwrap();
 
-    // Record original branch length before branching
     let orig_branch_len = session.get_branch().await.len();
     assert_eq!(orig_branch_len, 3);
 
-    // Fork at the 2nd entry — branch moves the leaf pointer
     session.branch(&mid).await.unwrap();
     let forked = session.create_fork(&mid).await.unwrap();
 
-    // Forked session has a different ID
     assert_ne!(
         forked.get_session_id().to_string(),
         session.get_session_id().to_string()
     );
 
-    // Forked session contains only entries up to the fork point (2 of 3)
     let fork_branch = forked.get_branch().await;
     assert_eq!(fork_branch.len(), 2, "forked session should have 2 entries");
 
-    // Original session's leaf pointer now points to mid (2 entries visible
-    // from branch, but all 3 entries are still in by_id).
     assert_eq!(
         session.get_branch().await.len(),
         2,
@@ -529,7 +507,6 @@ async fn test_create_fork_at_first_entry() {
         .await
         .unwrap();
 
-    // Fork at the very first entry
     session.branch(&mid).await.unwrap();
     let forked = session.create_fork(&mid).await.unwrap();
 

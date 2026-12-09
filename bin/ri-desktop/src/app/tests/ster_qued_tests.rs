@@ -1,10 +1,3 @@
-//! Promoting a qued prompt out of the queue and into the run that is going.
-//!
-//! Contract: `specs/qued-prompt-steer.md`. The Ster control on a qued row
-//! removes that prompt from the queue and sends it as a `Steer`, so the server
-//! injects it into the in-flight interaction instead of waiting for the turn to
-//! settle.
-
 use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ClientMessage, PromptMode, ServerMessage};
 
@@ -38,8 +31,6 @@ fn boot(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContext) {
     )
 }
 
-/// `VisualTestContext::debug_bounds` only takes a `'static` selector, and the
-/// Ster control is named after the qued prompt's id.
 fn bounds(cx: &mut VisualTestContext, id: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     let selector: &'static str = Box::leak(id.to_string().into_boxed_str());
     cx.run_until_parked();
@@ -86,7 +77,6 @@ fn prompts(transport: &TransportHandle) -> Vec<(String, PromptMode)> {
         .collect()
 }
 
-/// Every user message with the mode it was recorded under.
 fn user_messages(
     app: &Entity<RiApp>,
     cx: &mut VisualTestContext,
@@ -124,7 +114,6 @@ fn qued_ids(app: &Entity<RiApp>, cx: &mut VisualTestContext, session_id: &str) -
     })
 }
 
-/// Type into the composer and submit it with the primary button.
 fn submit(desktop: &Desktop, cx: &mut VisualTestContext, text: &str) {
     let composer = cx.read_entity(&desktop.app, |app, _| app.composer.clone());
     cx.update(|window, cx| window.focus(&composer.focus_handle(cx), cx));
@@ -146,8 +135,6 @@ fn connected_session(cx: &mut TestAppContext) -> (Desktop, &mut VisualTestContex
     (desktop, cx)
 }
 
-/// P1: the Ster control takes exactly one prompt out of the queue and sends it
-/// as a `Steer`, and the prompt shows up in the transcript once.
 #[gpui::test]
 fn the_ster_control_promotes_the_clicked_prompt(cx: &mut TestAppContext) {
     let (desktop, cx) = connected_session(cx);
@@ -175,7 +162,6 @@ fn the_ster_control_promotes_the_clicked_prompt(cx: &mut TestAppContext) {
     );
 }
 
-/// P2: the other qued prompts stay where they were, in order.
 #[gpui::test]
 fn the_ster_control_only_touches_the_clicked_row(cx: &mut TestAppContext) {
     let (desktop, cx) = connected_session(cx);
@@ -207,8 +193,6 @@ fn the_ster_control_only_touches_the_clicked_row(cx: &mut TestAppContext) {
     );
 }
 
-/// P3: the control is gone once the prompt has left the queue, and no prompt
-/// is sent on a second attempt.
 #[gpui::test]
 fn a_promoted_prompt_is_no_longer_stered(cx: &mut TestAppContext) {
     let (desktop, cx) = connected_session(cx);

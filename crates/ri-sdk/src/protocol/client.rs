@@ -6,10 +6,6 @@ use crate::protocol::workspace::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Prompt steering mode.
-/// `Steer` is the default — a normal prompt that the agent processes.
-/// `FollowUp` is a follow-up that continues an existing interaction without
-/// resetting the agent's context.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptMode {
@@ -18,27 +14,19 @@ pub enum PromptMode {
     FollowUp,
 }
 
-/// A file attached to a prompt for multimodal processing.
-/// `path` is workspace-relative (e.g. `.uploads/photo.png`); the server
-/// resolves it to an absolute path and sniffs the MIME type.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct AttachmentSpec {
     pub name: String,
     pub path: String,
 }
 
-/// Image payload carried by `PanelSnapshot` (browser screenshots).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PanelImage {
-    /// File name (e.g. `web-screenshot-<uuid>.png`).
     pub name: String,
-    /// MIME type (e.g. "image/png").
     pub mime: String,
-    /// Base64-encoded image bytes.
     pub data_b64: String,
 }
 
-/// provider list response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OAuthCredentialPayload {
     pub access_token: String,
@@ -49,8 +37,6 @@ pub struct OAuthCredentialPayload {
     pub redirect_uri: String,
 }
 
-/// Explicit credential patch for an existing provider. The variants are
-/// mutually exclusive, so clear+set is unrepresentable on the wire.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ProviderCredentialUpdate {
@@ -65,8 +51,6 @@ pub enum ProviderCredentialUpdate {
     Clear,
 }
 
-/// Typed application operations. RPC adapters translate method parameters into
-/// these operations; the enum is also retained for unpromoted desktop commands.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum ClientMessage {
@@ -99,35 +83,27 @@ pub enum ClientMessage {
     #[serde(rename = "set_thinking_level")]
     SetThinkingLevel { level: ThinkingLevel },
 
-    /// Set the session cage net posture (server setting, never agent-editable).
     #[serde(rename = "set_net_posture")]
     SetNetPosture { posture: NetPosture },
 
-    /// Request the current cage net posture (server setting).
     #[serde(rename = "get_net_posture")]
     GetNetPosture,
 
-    /// Replace the editable cage-policy defaults (server setting, never
-    /// agent-editable). New sessions use these; running sessions keep the
-    /// policy they were provisioned with.
     #[serde(rename = "set_cage_settings")]
     SetCageSettings {
         #[serde(flatten)]
         settings: CagePolicySettings,
     },
 
-    /// Request the current development settings for caged sessions.
     #[serde(rename = "get_cage_settings")]
     GetCageSettings,
 
-    /// Update the execution access policy for a single session (`workspace`, `custom`, or `full_host`).
     #[serde(rename = "set_session_access")]
     SetSessionAccess {
         session_id: String,
         policy: SessionAccessPolicy,
     },
 
-    /// Request the current effective access policy for a session.
     #[serde(rename = "get_session_access")]
     GetSessionAccess { session_id: String },
 
@@ -159,10 +135,6 @@ pub enum ClientMessage {
     #[serde(rename = "get_server_config")]
     GetServerConfig,
 
-    /// Store the Serper API key used by `web_search` (server setting, never
-    /// agent-editable). `None` or a blank string clears it. The reply is the
-    /// same `server_config` message `GetServerConfig` produces, so the client
-    /// never has to echo the secret back to learn the new state.
     #[serde(rename = "set_serper_key")]
     SetSerperKey {
         #[serde(default)]
@@ -172,46 +144,34 @@ pub enum ClientMessage {
     #[serde(rename = "new_session")]
     NewSession,
 
-    /// Start a new session bound to a workspace. `context.md` of the
-    /// workspace is preloaded into the session's system context.
     #[serde(rename = "new_session_in_workspace")]
     NewSessionInWorkspace { workspace_id: String },
 
-    /// Start a new host-wide session in Full Computer mode (not tied to a project workspace).
-    /// Requires `allow_unrestricted_host` to be enabled in server settings.
     #[serde(rename = "new_host_session")]
     NewHostSession {
         #[serde(default)]
         policy: Option<SessionAccessPolicy>,
     },
 
-    /// Request conversation tree for current session
     #[serde(rename = "get_tree")]
     GetTree,
 
-    /// Request all sessions for current directory
     #[serde(rename = "get_sessions")]
     GetSessions,
 
-    /// Request available models from the active provider
     #[serde(rename = "get_models")]
     GetModels,
 
-    /// Set the active model for this connection/session
     #[serde(rename = "set_model")]
     SetModel {
         model_id: String,
-        /// Provider identity is optional for older clients. When omitted,
-        /// the server uses the current provider or a unique legacy match.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider: Option<String>,
     },
 
-    /// Create a fork at a specific entry
     #[serde(rename = "fork")]
     Fork { entry_id: String },
 
-    /// Edit a user message and regenerate from that point
     #[serde(rename = "edit_message")]
     EditMessage {
         entry_id: Option<String>,
@@ -221,15 +181,12 @@ pub enum ClientMessage {
         annotations: Option<Vec<EditAnnotation>>,
     },
 
-    /// Return to parent session (after fork)
     #[serde(rename = "return_to_parent")]
     ReturnToParent,
 
-    /// Request available tools
     #[serde(rename = "get_tools")]
     GetTools,
 
-    /// Provider management
     #[serde(rename = "get_providers")]
     GetProviders,
 
@@ -249,15 +206,12 @@ pub enum ClientMessage {
     #[serde(rename = "remove_provider")]
     RemoveProvider { name: String },
 
-    /// Force a refresh of the cached model catalog for a provider.
-    /// Defaults to the active provider when `provider_name` is None.
     #[serde(rename = "refresh_models")]
     RefreshModels {
         #[serde(skip_serializing_if = "Option::is_none")]
         provider_name: Option<String>,
     },
 
-    /// Session management
     #[serde(rename = "delete_session")]
     DeleteSession {
         session_id: String,
@@ -271,30 +225,23 @@ pub enum ClientMessage {
         confirmation: Option<String>,
     },
 
-    /// Execute a tool directly (bypasses LLM loop — used for PDF live editing)
     #[serde(rename = "run_tool")]
     RunTool { name: String, arguments: String },
 
-    /// Request full content for a truncated history entry
     #[serde(rename = "get_entry_content")]
     GetEntryContent { entry_index: usize },
 
-    /// Toggle pin status for a session (persisted server-side)
     #[serde(rename = "toggle_pin")]
     TogglePin { session_id: String },
 
-    /// Remove a message and all entries after it from the session context
     #[serde(rename = "remove_message")]
     RemoveMessage { entry_id: String },
 
-    /// Persist panel state (artifact, PDF, browser) on the server for session isolation
     #[serde(rename = "save_panel_state")]
     SavePanelState {
         panel_state: crate::session::PanelState,
     },
 
-    /// Acknowledges a PanelToolCommand from the server: the frontend executed
-    /// (or failed) the panel DOM action.
     #[serde(rename = "panel_action_ack")]
     PanelActionAck {
         request_id: String,
@@ -303,7 +250,6 @@ pub enum ClientMessage {
         error: Option<String>,
     },
 
-    /// A captured page-content reply from the panel, correlated via `request_id`.
     #[serde(rename = "panel_snapshot")]
     PanelSnapshot {
         request_id: String,
@@ -315,11 +261,9 @@ pub enum ClientMessage {
         image: Option<PanelImage>,
     },
 
-    // ── Usage & Balance ────────────────────────────────────────────────
     #[serde(rename = "get_usage")]
     GetUsage,
 
-    // ── Workspaces / Todos / Inbox / Search (P2 desktop plan) ───────────
     #[serde(rename = "workspace_action")]
     WorkspaceAction { action: WorkspaceActionPayload },
 
@@ -329,7 +273,6 @@ pub enum ClientMessage {
     #[serde(rename = "todo_action")]
     TodoAction { action: TodoActionPayload },
 
-    /// Unified FTS5 search across todos, context.md, and files.
     #[serde(rename = "unified_search")]
     UnifiedSearch {
         query: String,
@@ -337,21 +280,15 @@ pub enum ClientMessage {
         scope: Option<Vec<String>>,
     },
 
-    /// Resolve @-mentions (`#workspace`, `!todo`, `@person`) in text.
     #[serde(rename = "resolve_mentions")]
     ResolveMentions { text: String },
 
     #[serde(rename = "get_balance")]
     GetBalance,
 
-    /// The Limits page: every provider's rolling windows, and where it stands in
-    /// each one.
     #[serde(rename = "get_limits")]
     GetLimits,
 
-    /// Set (or with `tokens: None`, clear) the user's ceiling for one window.
-    /// The server answers with fresh `LimitsData`, so the page never shows a
-    /// ceiling that was not stored.
     #[serde(rename = "set_provider_ceiling")]
     SetProviderCeiling {
         provider: String,
@@ -360,12 +297,9 @@ pub enum ClientMessage {
         tokens: Option<u64>,
     },
 
-    // ── Out-of-cage Change Tracking & Surgical Undo ─────────────────────
-    /// Fetch tracked turns, steps, and file changes for a session.
     #[serde(rename = "get_undo_history")]
     GetUndoHistory { session_id: String },
 
-    /// Undo the latest active turn (when `turn_id` is None) or a specific turn.
     #[serde(rename = "undo_turn")]
     UndoTurn {
         session_id: String,
@@ -375,7 +309,6 @@ pub enum ClientMessage {
         force: bool,
     },
 
-    /// Surgically undo a single tracked tool step (`write`, `edit`, or `bash`).
     #[serde(rename = "undo_step")]
     UndoStep {
         session_id: String,
@@ -384,7 +317,6 @@ pub enum ClientMessage {
         force: bool,
     },
 
-    /// Surgically undo one file's changes from a specific turn.
     #[serde(rename = "undo_file")]
     UndoFile {
         session_id: String,
@@ -394,7 +326,6 @@ pub enum ClientMessage {
         force: bool,
     },
 
-    /// Redo the most recently undone turn (or a specific undone turn).
     #[serde(rename = "redo_turn")]
     RedoTurn {
         session_id: String,
@@ -406,14 +337,12 @@ pub enum ClientMessage {
 }
 
 impl ClientMessage {
-    /// Create an authenticate message
     pub fn authenticate(token: impl Into<String>) -> Self {
         Self::Authenticate {
             token: token.into(),
         }
     }
 
-    /// Create a prompt message with default mode (Steer)
     pub fn prompt(content: impl Into<String>) -> Self {
         Self::Prompt {
             content: content.into(),
@@ -423,7 +352,6 @@ impl ClientMessage {
         }
     }
 
-    /// Create a prompt message with a specific mode
     pub fn prompt_with_mode(content: impl Into<String>, mode: PromptMode) -> Self {
         Self::Prompt {
             content: content.into(),
@@ -433,7 +361,6 @@ impl ClientMessage {
         }
     }
 
-    /// Create a prompt message explicitly targeting a session
     pub fn prompt_in_session(
         session_id: impl Into<String>,
         content: impl Into<String>,
@@ -457,12 +384,10 @@ impl ClientMessage {
         }
     }
 
-    /// Create an attach session message
     pub fn attach_session(session_id: Option<String>) -> Self {
         Self::AttachSession { session_id }
     }
 
-    /// Create a ping message
     pub fn ping() -> Self {
         Self::Ping
     }

@@ -1,19 +1,4 @@
-//! Audible notification for a turn that has finished.
-//!
-//! A session that stops processing is waiting on the reader, and the window is
-//! often in the background by then, so the cue is the system's own alert sound
-//! rather than anything the app draws.
-//!
-//! The sound belongs to the machine the window is drawn on, not to the server
-//! running the turn: the cue is fired from the desktop app when the completion
-//! arrives over its WebSocket, which is the same path whether the gateway is
-//! this laptop's own server or one on another host.
-
-/// Play the platform's alert sound. Never blocks and never reports failure: a
-/// missing audio player is a machine without sound, not an error in the turn.
 pub fn ping() {
-    // Tests record the cue instead of playing it, so a suite run never beeps
-    // and can assert that exactly one cue was asked for.
     #[cfg(test)]
     {
         TEST_PINGS.with(|count| count.set(count.get() + 1));
@@ -23,14 +8,10 @@ pub fn ping() {
     platform_ping();
 }
 
-/// Exists in test builds too, so CI type-checks the real per-platform body on
-/// both macOS and Linux.
 #[cfg_attr(test, allow(dead_code))]
 fn platform_ping() {
     #[cfg(target_os = "macos")]
     {
-        // NSBeep plays the alert sound the person chose in System Settings, at
-        // the system alert volume, even while ri is not frontmost.
         objc2_app_kit::NSBeep();
     }
 
@@ -43,16 +24,11 @@ thread_local! {
     static TEST_PINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many cues were asked for on this thread since the last call.
 #[cfg(test)]
 pub fn take_pings() -> usize {
     TEST_PINGS.replace(0)
 }
 
-/// Linux has no single alert-sound API, so this walks the usual freedesktop
-/// layers: libcanberra (honours the chosen theme, volume and output device),
-/// then the theme's own file through a PipeWire/Pulse player, then a tone of
-/// our own for a desktop that has a player but no sound theme.
 #[cfg(target_os = "linux")]
 fn linux_ping() {
     use std::path::Path;
@@ -73,20 +49,15 @@ fn linux_ping() {
     }
 }
 
-/// Theme sounds that most desktops ship with `sound-theme-freedesktop`.
 #[cfg(target_os = "linux")]
 const THEME_SOUNDS: &[&str] = &[
     "/usr/share/sounds/freedesktop/stereo/complete.oga",
     "/usr/share/sounds/freedesktop/stereo/bell.oga",
 ];
 
-/// Players that accept an Ogg Vorbis file as an argument.
 #[cfg(target_os = "linux")]
 const FILE_PLAYERS: &[(&str, &[&str])] = &[("paplay", &[]), ("pw-play", &[])];
 
-/// Spawn a detached player. A missing binary is the only failure this can
-/// detect, and a player that exists but cannot reach an audio server does no
-/// worse than stay silent.
 #[cfg(target_os = "linux")]
 fn spawn_detached(program: &str, args: &[&str]) -> bool {
     use std::process::{Command, Stdio};
@@ -99,8 +70,6 @@ fn spawn_detached(program: &str, args: &[&str]) -> bool {
         .spawn()
     {
         Ok(mut child) => {
-            // A thread waits so the finished player is reaped instead of
-            // lingering as a zombie in a window that stays open for days.
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -119,8 +88,6 @@ fn spawn_player_any(players: &[(&str, &[&str])], path: &str) -> bool {
     })
 }
 
-/// Write a short two-tone cue to the temp directory once, for systems whose
-/// desktop has a player but no freedesktop sound theme installed.
 #[cfg(target_os = "linux")]
 fn tone_file() -> Option<&'static str> {
     use std::sync::OnceLock;
@@ -134,8 +101,6 @@ fn tone_file() -> Option<&'static str> {
     .and_then(std::path::Path::to_str)
 }
 
-/// A 16-bit mono WAV: 880 Hz decaying sine, then a slightly higher note, the
-/// shape of a two-note "ding" rather than a flat beep.
 #[cfg(target_os = "linux")]
 fn tone_wav() -> Vec<u8> {
     const SAMPLE_RATE: u32 = 44_100;
@@ -163,13 +128,13 @@ fn tone_wav() -> Vec<u8> {
     wav.extend_from_slice(b"RIFF");
     wav.extend_from_slice(&(36 + data_len).to_le_bytes());
     wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes()); // PCM header size
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
     wav.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
-    wav.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes()); // bytes per second
-    wav.extend_from_slice(&2u16.to_le_bytes()); // bytes per frame
-    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&data_len.to_le_bytes());
     for sample in samples {

@@ -1,21 +1,3 @@
-//! Regression tests for the 2026-11-29 compaction dead-end.
-//!
-//! Incident shape, taken from the server log:
-//!
-//! * history plus a live round whose tool result was far larger than the window
-//!   (~3.6M tokens of one command's output),
-//! * `enforce_budget` folded everything it was allowed to fold, twice,
-//! * the estimate shrank by 0.02% — folding recovered nothing, because the
-//!   deterministic digest reproduced the giant result verbatim,
-//! * the *compaction* request itself was refused
-//!   (`400 … maximum context length is 1048576 tokens … requested 3701848`),
-//! * and the turn died with "start a new session (or branch)".
-//!
-//! Each test below pins one half of the fix: a single message can no longer be
-//! bigger than a share of the window, a fold pass always fits the window it is
-//! sent to, the summary is bounded and cumulative, and a request that is still
-//! too big says what actually is too big.
-
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
@@ -30,8 +12,6 @@ use ri_sdk::message::MessageRole;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-/// A summarizer that always fails, exactly like a provider answering
-/// `400 ... maximum context length is 1048576 tokens`.
 struct RefusedSummarizer;
 
 #[async_trait::async_trait]
@@ -41,10 +21,6 @@ impl SliceSummarizer for RefusedSummarizer {
     }
 }
 
-/// A summarizer with a fixed reply that counts how often it was asked.
-///
-/// Folding spends a request, so "nothing folded" has to mean nothing was asked,
-/// not merely that the answer was ignored.
 struct FixedSummarizer {
     reply: &'static str,
     calls: Arc<AtomicUsize>,
@@ -112,8 +88,6 @@ fn text_of(message: &ChatMessage) -> String {
         .to_string()
 }
 
-/// One message bigger than the fold budget used to be handed to the
-/// summariser whole — that pass *was* the request the provider rejected.
 #[test]
 fn a_fold_pass_fits_even_when_one_message_is_bigger_than_the_whole_pass() {
     let estimator = WordCountEstimator;
@@ -140,7 +114,6 @@ fn a_fold_pass_fits_even_when_one_message_is_bigger_than_the_whole_pass() {
     );
 }
 
-/// The ingestion bound: a tool result never enters the transcript at full size.
 #[test]
 fn a_runaway_tool_result_is_bounded_when_it_enters_the_transcript() {
     let estimator = WordCountEstimator;
@@ -181,7 +154,6 @@ fn a_runaway_tool_result_is_bounded_when_it_enters_the_transcript() {
     );
 }
 
-/// End to end: the turn that used to die now finishes.
 #[tokio::test]
 async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
     let estimator = WordCountEstimator;
@@ -226,8 +198,6 @@ async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
         Some("fix the failing tests"),
         "the instruction this request is for is kept"
     );
-    // The runaway result is still there, bounded and marked, so the agent knows
-    // what the command said and that there is more of it.
     let results: Vec<String> = messages
         .iter()
         .filter(|message| message.role == MessageRole::Tool)
@@ -252,8 +222,6 @@ async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
     }
 }
 
-/// A window small enough that folding is still needed: the fold must not carry
-/// the runaway result into the summary.
 #[tokio::test]
 async fn a_fold_after_a_runaway_result_stays_inside_the_window() {
     let estimator = WordCountEstimator;
@@ -295,8 +263,6 @@ async fn a_fold_after_a_runaway_result_stays_inside_the_window() {
     );
 }
 
-/// A summary that has grown past the window used to poison every later fold:
-/// `budget - carried` saturated to zero and zero meant "send everything".
 #[tokio::test]
 async fn a_summary_bigger_than_the_window_never_makes_a_fold_unfittable() {
     struct Recording(tokio::sync::Mutex<Vec<usize>>);
@@ -341,8 +307,6 @@ async fn a_summary_bigger_than_the_window_never_makes_a_fold_unfittable() {
     );
 }
 
-/// The summary slot is the one thing folds never started at, so a bloated
-/// summary was immortal. It is shrunk in place now.
 #[tokio::test]
 async fn a_bloated_summary_is_shrunk_in_place() {
     let estimator = WordCountEstimator;
@@ -379,7 +343,6 @@ async fn a_bloated_summary_is_shrunk_in_place() {
     );
 }
 
-/// Only re-obtainable content is elided; the user's instruction is not.
 #[test]
 fn elision_leaves_authored_prose_alone() {
     let estimator = WordCountEstimator;
@@ -399,7 +362,6 @@ fn elision_leaves_authored_prose_alone() {
     assert!(text_of(&messages[2]).contains("bytes elided"));
 }
 
-/// The digest fallback must recover tokens and keep the earlier summary.
 #[test]
 fn the_fallback_digest_is_small_and_cumulative() {
     let estimator = WordCountEstimator;
@@ -423,8 +385,6 @@ fn the_fallback_digest_is_small_and_cumulative() {
     );
 }
 
-/// A giant message the provider refuses is learned from and recovered from —
-/// once was all it took to lose the learned window and the turn.
 #[tokio::test]
 async fn a_giant_message_is_recovered_from_and_the_window_is_learned() {
     let estimator = WordCountEstimator;
@@ -475,12 +435,9 @@ async fn a_giant_message_is_recovered_from_and_the_window_is_learned() {
     );
 }
 
-/// A request that is still too big must say what is too big.
 #[tokio::test]
 async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
     let estimator = WordCountEstimator;
-    // Authored prose cannot be elided, and nothing here is finished work: the
-    // instruction itself is larger than the window.
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
         msg(MessageRole::User, &"instruction ".repeat(20_000)),
@@ -522,13 +479,9 @@ async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
         2,
         "authored prose is never dropped to make a request fit"
     );
-    // Sanity: the same bound really would shorten a tool result.
     assert!(elide_to_tokens(&estimator, &runaway_output(), 500).len() < 10_000);
 }
 
-/// A transcript whose trail is over the fold point of a small window and that
-/// ends in the live round: the assistant call that just finished and the tool
-/// result it produced.
 fn pressured_transcript() -> Vec<ChatMessage> {
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
@@ -550,8 +503,6 @@ fn pressured_transcript() -> Vec<ChatMessage> {
     messages
 }
 
-/// A finished step is a checkpoint, not an order to fold: a session nowhere
-/// near its window used to lose its raw trail after every step.
 #[tokio::test]
 async fn a_completed_step_on_a_short_transcript_folds_nothing() {
     let estimator = WordCountEstimator;
@@ -611,8 +562,6 @@ async fn a_completed_step_on_a_short_transcript_folds_nothing() {
     assert_eq!(state.compactions, 0);
 }
 
-/// Past the fold point the trail folds — but only the trail. The live round
-/// stays verbatim, because the next request is for that round's work.
 #[tokio::test]
 async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
     let estimator = WordCountEstimator;
@@ -662,8 +611,6 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
         text_of(&messages[1])
     );
 
-    // The live round — the call that just finished and the result it produced —
-    // is untouched, in order.
     let live_call = messages
         .iter()
         .rposition(|message| message.role == MessageRole::Assistant && message.tool_calls.is_some())
@@ -678,7 +625,6 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
     );
     assert_eq!(text_of(&messages[live_call + 1]), "step one complete");
 
-    // The older trail is represented by the summary, not re-sent.
     assert!(
         !messages
             .iter()
@@ -709,7 +655,6 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
     );
 }
 
-/// The client shows what a fold bought, so the event has to carry both halves.
 #[tokio::test]
 async fn a_fold_reports_a_smaller_request_than_it_started_with() {
     let estimator = WordCountEstimator;
@@ -764,18 +709,12 @@ async fn a_fold_reports_a_smaller_request_than_it_started_with() {
     );
 }
 
-/// Mid-loop, the live round has no trailing user message for `instruction_start`
-/// to keep. Even when every individual parallel tool result sits below
-/// `message_ceiling()`, Step 5 tightens re-obtainable content proportionally so
-/// the turn recovers instead of dead-ending, and keeps tool arguments valid JSON.
 #[tokio::test]
 async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_ending() {
     let estimator = WordCountEstimator;
     let window = 8_000;
     let config = ContextConfig::with_context_window(window);
     let reserved_output = 1_024;
-    // message_ceiling() is 1_024: each tool result below is ~950 tokens (under
-    // the single-message ceiling), yet 8 of them plus the call exceed 8_000.
     let mut assistant_calls = Vec::new();
     let mut tool_messages = Vec::new();
     for index in 0..8 {
@@ -831,7 +770,6 @@ async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_endi
         after <= window,
         "tightened request must fit the window: {after} > {window}"
     );
-    // Every remaining tool call's arguments must still be valid JSON.
     for message in &messages {
         for tc in message.tool_calls.iter().flatten() {
             assert!(
@@ -843,8 +781,6 @@ async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_endi
     }
 }
 
-/// Synthetic tool-image user wrappers are never persisted by the server, so
-/// `kept_messages` must not count them and shift the persisted boundary.
 #[tokio::test]
 async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
     let estimator = WordCountEstimator;
@@ -852,7 +788,6 @@ async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
     let config = ContextConfig::with_context_window(12_000);
     let reserved_output = 512;
     let mut messages = pressured_transcript();
-    // Append a synthetic vision tool-image wrapper to the live round.
     messages.push(ChatMessage {
         role: MessageRole::User,
         content: ContentField::from_blocks(vec![
@@ -903,9 +838,6 @@ async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
     );
 }
 
-/// When tool schemas and reserved output alone push the request past the step
-/// fold point, a tiny trail behind the live round is not folded into a larger
-/// summary.
 #[tokio::test]
 async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() {
     let estimator = WordCountEstimator;
@@ -921,7 +853,6 @@ async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() 
     let mut state = CompactionState::default();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut cache = TokenEstimateCache::default();
-    // Simulate heavy tool schemas pushing total request estimate past 4_000.
     let estimate = config.step_fold_point() + 1_000;
 
     let folded = fold_completed_step(
@@ -944,10 +875,6 @@ async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() 
     assert_eq!(messages.len(), 4);
 }
 
-/// When a provider counts far more tokens than the local estimator on a model
-/// with a large `reserved_output` (e.g. 64k max_tokens on a 1M window),
-/// scaling the recovered ceiling must keep `reserved_output` accounted for so
-/// `enforce_budget_cached` does not refuse an already-compacted transcript.
 #[tokio::test]
 async fn severe_estimator_undercount_with_large_reserved_output_recovers() {
     let estimator = WordCountEstimator;
@@ -992,9 +919,6 @@ async fn severe_estimator_undercount_with_large_reserved_output_recovers() {
     );
 }
 
-/// Multi-megabyte payloads with the real cl100k_base tokenizer must elide
-/// cleanly under the ceiling (and keep tool arguments valid JSON) via the
-/// bounded head+tail probe without scanning megabytes of middle text.
 #[test]
 fn multi_megabyte_payloads_elide_cleanly_with_tiktoken() {
     let estimator = ri_sdk::context::TiktokenEstimator::new().expect("tiktoken");

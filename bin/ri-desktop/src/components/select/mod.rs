@@ -1,10 +1,3 @@
-//! Mouse selection for transcript text.
-//!
-//! Virtualized rows are rebuilt every frame, so the active range lives on one
-//! [`ProseSelection`] entity instead of on the row. A block may be several
-//! elements (one per explicit line) that share an id and a source string.
-//! Each element paints only its slice. Copy reads the stored string.
-
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -12,7 +5,6 @@ use gpui::{App, Entity, HighlightStyle, Hsla, SharedString, StyledText};
 
 mod element;
 
-/// One drag on a transcript block. `text` is the whole block, not one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProseRange {
     pub id: SharedString,
@@ -55,7 +47,6 @@ impl ProseSelection {
         });
     }
 
-    /// Shift-click keeps the anchor when the block is unchanged.
     pub fn shift_to(
         &mut self,
         id: impl Into<SharedString>,
@@ -108,7 +99,6 @@ impl ProseSelection {
         });
     }
 
-    /// Move the head. Returns whether the painted range changed.
     pub fn extend(&mut self, id: &str, index: usize) -> bool {
         let Some(active) = self.active.as_mut() else {
             return false;
@@ -150,7 +140,6 @@ impl ProseSelection {
         Some(active.text[range].to_string())
     }
 
-    /// Highlight inside one painted line of `block`.
     pub fn local_range(
         &self,
         id: &str,
@@ -172,15 +161,12 @@ impl ProseSelection {
     }
 }
 
-/// The transcript element and the callback that collapses a composer selection
-/// so Cmd-C copies the span the pointer just marked.
 #[derive(Clone)]
 pub struct ProseHost {
     pub selection: Entity<ProseSelection>,
     pub on_begin: Rc<dyn Fn(&mut App)>,
 }
 
-/// Same wash the composer uses for a dragged range.
 pub fn selection_wash() -> Hsla {
     gpui::rgba(0x6e56cf40).into()
 }
@@ -236,8 +222,6 @@ pub fn word_bounds(text: &str, index: usize) -> Range<usize> {
     start..end
 }
 
-/// Split color spans and the selection into non-overlapping highlight runs.
-/// Gaps keep the parent text style. Spans are local to the painted line.
 pub fn selection_runs(
     len: usize,
     spans: &[(Range<usize>, Hsla)],
@@ -282,7 +266,6 @@ pub fn selection_runs(
                     if s >= e {
                         continue;
                     }
-                    // Uncolored gap before this span that overlaps selection.
                     if pos < s {
                         let gs = pos.max(sel.start);
                         let ge = s.min(sel.end);
@@ -296,7 +279,6 @@ pub fn selection_runs(
                             ));
                         }
                     }
-                    // Before selection.
                     let before_end = e.min(sel.start);
                     if s < before_end {
                         out.push((
@@ -307,7 +289,6 @@ pub fn selection_runs(
                             },
                         ));
                     }
-                    // Overlapping selection.
                     let mid_start = s.max(sel.start);
                     let mid_end = e.min(sel.end);
                     if mid_start < mid_end {
@@ -320,7 +301,6 @@ pub fn selection_runs(
                             },
                         ));
                     }
-                    // After selection.
                     let after_start = s.max(sel.end);
                     if after_start < e {
                         out.push((
@@ -351,7 +331,6 @@ pub fn selection_runs(
         }
     }
 
-    // Fallback for unsorted or overlapping spans.
     let mut cuts = Vec::with_capacity(spans.len() * 2 + 4);
     cuts.push(0);
     cuts.push(len);
@@ -414,8 +393,6 @@ pub fn selectable_text(
     }
 }
 
-/// One explicit line slice of a shared multiline block. Avoids cloning `block`
-/// into `source` only to overwrite it with `.line_at(...)`.
 pub fn selectable_line(
     id: impl Into<SharedString>,
     block: SharedString,
@@ -436,9 +413,7 @@ pub fn selectable_line(
 
 pub struct SelectableText {
     id: SharedString,
-    /// Glyphs this element paints. A line slice, or the whole block.
     source: SharedString,
-    /// Whole block. Stored on mouse-down so sibling lines share one range.
     block: SharedString,
     origin: usize,
     spans: Vec<(Range<usize>, Hsla)>,
@@ -447,7 +422,6 @@ pub struct SelectableText {
 }
 
 impl SelectableText {
-    /// Paint `line` as the slice of the block that starts at `origin`.
     pub fn line_at(mut self, origin: usize, line: impl Into<SharedString>) -> Self {
         self.origin = origin;
         self.source = line.into();
@@ -513,7 +487,6 @@ mod tests {
         assert_eq!(runs[2].0, 4..5);
         assert!(runs[2].1.background_color.is_none());
 
-        // Selection spanning across a gap between two disjoint colored spans.
         let c2 = gpui::rgb(0x445566).into();
         let runs = selection_runs(6, &[(0..2, color), (4..6, c2)], Some(1..5), wash);
         assert_eq!(runs.len(), 5);
@@ -533,7 +506,6 @@ mod tests {
         assert_eq!(runs[4].1.color, Some(c2));
         assert!(runs[4].1.background_color.is_none());
 
-        // No selection fast-path preserves spans directly.
         let runs = selection_runs(6, &[(0..2, color), (4..6, c2)], None, wash);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].0, 0..2);

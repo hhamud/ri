@@ -1,8 +1,3 @@
-//! ChatGPT session prompts use the Codex responses endpoint.
-//!
-//! A session token is the same three-segment JWT the model catalog recognizes.
-//! Everything else stays on chat completions.
-
 use ri_sdk::message::MessageRole;
 pub const CHATGPT_BACKEND_ORIGIN: &str = "https://chatgpt.com/backend-api/codex";
 
@@ -21,8 +16,6 @@ pub struct ChatGptSession {
     pub account_id: String,
 }
 
-/// Resolve the Codex backend origin: the caller's configured value wins, then
-/// the public host.
 pub fn chatgpt_backend_origin(configured: Option<&str>) -> String {
     let non_empty = |value: &str| {
         let trimmed = value.trim();
@@ -35,7 +28,6 @@ pub fn chatgpt_backend_origin(configured: Option<&str>) -> String {
 
 pub fn chatgpt_session(token: &str) -> Option<ChatGptSession> {
     let mut validation = jsonwebtoken::Validation::default();
-    // Inspect claims for routing; the remote provider authenticates the bearer.
     validation.insecure_disable_signature_validation();
     validation.validate_exp = false;
     validation.validate_aud = false;

@@ -1,6 +1,3 @@
-//! Tool call buffer — replaces raw serde_json::Value accumulation.
-//! Tracks in-progress tool calls during LLM streaming.
-
 #[derive(Debug, Clone)]
 pub struct ToolCallBuffer {
     pub id: String,
@@ -18,8 +15,6 @@ impl ToolCallBuffer {
     }
 }
 
-/// Provider indices address at most this many calls per response. Sparse indices
-/// are accepted within this bound for providers that interleave call fragments.
 impl Default for ToolCallBuffer {
     fn default() -> Self {
         Self::new()
@@ -27,7 +22,6 @@ impl Default for ToolCallBuffer {
 }
 
 pub const MAX_TOOL_CALLS: usize = 128;
-/// Aggregate tool metadata and arguments retained per response (8 MiB).
 pub const MAX_TOOL_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]

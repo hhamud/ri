@@ -1,17 +1,5 @@
-//! @-mentions resolution (plan §6.4): `#workspace`, `!todo`, `@person`
-//! auto-link across panels and workspaces.
-//!
-//! The desktop sends the raw text (prompt, quick capture, todo notes); the
-//! server resolves each mention against workspaces, todos and inbox senders
-//! and returns typed matches the client can render as links.
-
 use ri_sdk::protocol::workspace::MentionMatch;
 
-/// Extract mention tokens from free text.
-/// - `#name` → workspace (fuzzy by name)
-/// - `!title` → todo (fuzzy by title, scoped to the mention's workspace
-///   when the text also mentions one, else the active workspace)
-/// - `@person` → inbox sender (fuzzy by from_addr/name)
 pub async fn resolve_mentions(
     text: &str,
     active_workspace_id: Option<&str>,
@@ -58,7 +46,6 @@ enum MentionToken {
     Person(#[allow(dead_code)] String),
 }
 
-/// Scan for `#word`, `!word`, `@word` tokens (alphanumeric + `-`/`_`).
 fn tokenize_mentions(text: &str) -> Vec<MentionToken> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -79,7 +66,6 @@ fn tokenize_mentions(text: &str) -> Vec<MentionToken> {
                 _ => out.push(MentionToken::Person(word.clone())),
             }
         }
-        // Advance past this mention.
         let consumed = marker.len_utf8() + word.chars().count();
         let mut chars = rest.char_indices();
         let next = match chars.nth(consumed) {
@@ -186,8 +172,6 @@ mod tests {
         assert_eq!(matches[0].raw, "#Acme");
         assert_eq!(matches[1].kind, "todo");
         assert!(matches[1].target_id.len() > 10);
-        // The raw token is the first word after the marker; fuzzy matching
-        // still resolved the multi-word todo title.
         assert_eq!(matches[1].raw, "!Fix");
         assert_eq!(matches[1].display, "Fix");
     }

@@ -1,8 +1,5 @@
 #![allow(unexpected_cfgs)]
 #![cfg(any(fuzzing, coverage))]
-//! Replays the libFuzzer corpus from ./fuzz/corpus through the same
-//! harness body, so `cargo llvm-cov -p server --test fuzz_corpus_replay`
-//! reports fuzz-only coverage.
 pub mod workspace_parsers {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

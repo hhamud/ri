@@ -1,20 +1,10 @@
-//! Provider-agnostic API payload models
-
 use serde::{Deserialize, Serialize};
 
-/// Provider model listing response (OpenAI-compatible)
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelsResponse {
     pub data: Vec<ModelDescriptor>,
 }
 
-/// Provider model descriptor.
-///
-/// Always parses the standard OpenAI `/v1/models` fields (`id`, `owned_by`,
-/// `created`). When the provider also exposes Neuralwatt-style extension data
-/// under `metadata`, those fields are parsed too — everything beyond `id` is
-/// optional so bare OpenAI / DeepSeek / local LM Studio responses still
-/// deserialize, with missing fields left as `None`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelDescriptor {
     pub id: String,
@@ -22,32 +12,22 @@ pub struct ModelDescriptor {
     pub owned_by: Option<String>,
     #[serde(default)]
     pub created: Option<i64>,
-    /// Top-level context window, under whichever name the provider uses:
-    /// DeepSeek publishes `context_window`, Neuralwatt `max_model_len`.
     #[serde(default, alias = "max_model_len")]
     pub context_window: Option<u32>,
-    /// Top-level output cap, as DeepSeek publishes it (`max_output_tokens`).
-    /// Neuralwatt nests the same fact under `metadata.limits`.
     #[serde(default)]
     pub max_output_tokens: Option<u32>,
-    /// Provider-specific extension block (Neuralwatt `metadata`).
     #[serde(default)]
     pub metadata: Option<ModelMetadata>,
-    /// Top-level input modalities, as DeepSeek declares them
-    /// (`["text", "image"]`). Present means the listing is a capability
-    /// report; absent leaves capabilities unknown.
     #[serde(default)]
     pub input_modalities: Option<Vec<String>>,
 }
 
-/// Neuralwatt `metadata` block.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ModelMetadata {
     #[serde(default)]
     pub display_name: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
-    /// Underlying model provider, e.g. "Z.ai", "Moonshot AI".
     #[serde(default)]
     pub provider: Option<String>,
     #[serde(default)]
@@ -58,7 +38,6 @@ pub struct ModelMetadata {
     pub limits: Option<ModelLimitsRaw>,
 }
 
-/// Raw pricing as returned by the provider (per-million-token, USD).
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ModelPricingRaw {
     #[serde(default)]
@@ -69,7 +48,6 @@ pub struct ModelPricingRaw {
     pub cached_input_per_million: Option<f64>,
 }
 
-/// Raw capability flags as returned by the provider.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ModelCapabilitiesRaw {
     #[serde(default)]
@@ -84,7 +62,6 @@ pub struct ModelCapabilitiesRaw {
     pub streaming: Option<bool>,
 }
 
-/// Raw per-model limits as returned by the provider.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ModelLimitsRaw {
     #[serde(default)]
@@ -93,10 +70,6 @@ pub struct ModelLimitsRaw {
     pub max_output_tokens: Option<u32>,
 }
 
-/// Cached model info — the typed, persisted representation of a discovered
-/// model. Stored in the `provider_models` DB table and served to the frontend
-/// model picker. Missing provider fields stay `None`; there is no built-in
-/// fallback registry that fills them from a hardcoded table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CachedModelInfo {
     pub provider_name: String,
@@ -113,11 +86,9 @@ pub struct CachedModelInfo {
     pub capabilities: Option<ModelCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pricing: Option<ModelPricing>,
-    /// Unix timestamp (seconds) of the last successful refresh.
     pub fetched_at: i64,
 }
 
-/// Normalized capability flags for a cached model.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModelCapabilities {
     pub tools: bool,
@@ -127,7 +98,6 @@ pub struct ModelCapabilities {
     pub streaming: bool,
 }
 
-/// Normalized per-million-token pricing for a cached model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ModelPricing {
     pub input: f64,
@@ -137,12 +107,6 @@ pub struct ModelPricing {
 }
 
 impl ModelDescriptor {
-    /// Convert a freshly-fetched descriptor into its cached representation.
-    ///
-    /// Reads `metadata.limits.max_context_length`, falling back to the
-    /// top-level window (`context_window` on DeepSeek, `max_model_len` on
-    /// Neuralwatt) — all API-supplied, never hardcoded. Any field the provider
-    /// did not expose stays `None`.
     pub fn into_cached(self, provider_name: &str, fetched_at: i64) -> CachedModelInfo {
         let mut info = CachedModelInfo {
             provider_name: provider_name.to_string(),
@@ -156,9 +120,6 @@ impl ModelDescriptor {
             fetched_at,
         };
 
-        // A top-level modality list is a capability report of its own: DeepSeek
-        // declares `["text", "image"]` there, and "text only" is an explicit
-        // negative rather than an unknown.
         let declared_image = self.input_modalities.as_ref().is_some_and(|modalities| {
             modalities
                 .iter()
@@ -168,7 +129,6 @@ impl ModelDescriptor {
         if let Some(meta) = self.metadata {
             info.display_name = meta.display_name;
             if let Some(limits) = meta.limits {
-                // limits.max_context_length overrides the top-level field when present.
                 if let Some(ctx) = limits.max_context_length {
                     info.context_window = Some(ctx);
                 }
@@ -199,7 +159,6 @@ impl ModelDescriptor {
     }
 }
 
-/// Chat completion request
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatCompletionRequest {
     pub model: String,
@@ -213,7 +172,6 @@ pub struct ChatCompletionRequest {
     pub stream: bool,
 }
 
-/// Chat message
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
@@ -226,7 +184,6 @@ pub struct ChatMessage {
     pub reasoning_content: Option<String>,
 }
 
-/// Tool definition for API
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolDefinition {
     #[serde(rename = "type")]
@@ -234,7 +191,6 @@ pub struct ToolDefinition {
     pub function: FunctionDefinition,
 }
 
-/// Function definition
 #[derive(Debug, Clone, Serialize)]
 pub struct FunctionDefinition {
     pub name: String,
@@ -242,14 +198,12 @@ pub struct FunctionDefinition {
     pub parameters: schemars::schema::RootSchema,
 }
 
-/// Chat completion response (non-streaming)
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatCompletionResponse {
     pub id: String,
     pub choices: Vec<Choice>,
 }
 
-/// Choice in response
 #[derive(Debug, Clone, Deserialize)]
 pub struct Choice {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -260,7 +214,6 @@ pub struct Choice {
     pub finish_reason: Option<String>,
 }
 
-/// Delta message for streaming
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct DeltaMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -271,7 +224,6 @@ pub struct DeltaMessage {
     pub tool_calls: Option<Vec<ToolCallChunk>>,
 }
 
-/// Tool call chunk from streaming response
 #[derive(Debug, Clone, Deserialize)]
 pub struct ToolCallChunk {
     pub index: usize,
@@ -283,7 +235,6 @@ pub struct ToolCallChunk {
     pub function: Option<FunctionCallChunk>,
 }
 
-/// Function call chunk
 #[derive(Debug, Clone, Deserialize)]
 pub struct FunctionCallChunk {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -292,7 +243,6 @@ pub struct FunctionCallChunk {
     pub arguments: Option<String>,
 }
 
-/// Tool call (complete)
 #[derive(Debug, Clone)]
 pub struct ToolCall {
     pub id: String,
@@ -346,7 +296,6 @@ mod tests {
         }]
     }"#;
 
-    /// Bare OpenAI-style response: only the standard fields, no metadata.
     const OPENAI_FIXTURE: &str = r#"{
         "object": "list",
         "data": [
@@ -355,7 +304,6 @@ mod tests {
         ]
     }"#;
 
-    /// DeepSeek-style response: standard fields only.
     const DEEPSEEK_FIXTURE: &str = r#"{
         "object": "list",
         "data": [
@@ -364,7 +312,6 @@ mod tests {
         ]
     }"#;
 
-    /// Local LM Studio response: id only, no owned_by, no created.
     const LMSTUDIO_FIXTURE: &str = r#"{
         "object": "list",
         "data": [
@@ -411,7 +358,6 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].id, "gpt-4o");
         assert_eq!(m[0].owned_by.as_deref(), Some("openai"));
-        // No metadata → no context window / max output / capabilities / pricing.
         assert_eq!(m[0].context_window, None);
         assert_eq!(m[0].max_output_tokens, None);
         assert!(m[0].capabilities.is_none());
@@ -434,8 +380,6 @@ mod tests {
         assert!(cached[0].pricing.is_none());
     }
 
-    /// A DeepSeek `/models` item as their docs document it: the window and the
-    /// output cap are top-level fields beside `input_modalities`.
     const DEEPSEEK_CATALOG_FIXTURE: &str = r#"{
         "object": "list",
         "data": [{
@@ -487,7 +431,6 @@ mod tests {
 
     #[test]
     fn into_cached_limit_overrides_top_level_max_model_len() {
-        // Both max_model_len and limits.max_context_length present: limit wins.
         let json = r#"{
             "id": "x", "max_model_len": 100000,
             "metadata": { "limits": { "max_context_length": 200000, "max_output_tokens": 8192 } }
@@ -510,7 +453,6 @@ mod tests {
 
     #[test]
     fn input_modalities_declares_image_input() {
-        // DeepSeek-style: image input declared via the top-level modalities.
         let image: ModelDescriptor = serde_json::from_str(
             r#"{ "id": "deepseek-flash", "input_modalities": ["text", "image"] }"#,
         )
@@ -524,7 +466,6 @@ mod tests {
             "image modality must mark the model vision-capable"
         );
 
-        // Matching is case-insensitive and trims whitespace.
         let padded: ModelDescriptor =
             serde_json::from_str(r#"{ "id": "x", "input_modalities": [" Image "] }"#).unwrap();
         assert!(
@@ -535,7 +476,6 @@ mod tests {
                 .vision
         );
 
-        // Declared without image is an explicit negative, not "unknown".
         let text_only: ModelDescriptor =
             serde_json::from_str(r#"{ "id": "deepseek-v4-pro", "input_modalities": ["text"] }"#)
                 .unwrap();
@@ -545,11 +485,9 @@ mod tests {
             .expect("report");
         assert!(!caps.vision);
 
-        // No modalities and no metadata stays unknown.
         let bare: ModelDescriptor = serde_json::from_str(r#"{ "id": "bare" }"#).unwrap();
         assert!(bare.into_cached("p", 0).capabilities.is_none());
 
-        // Metadata flags are preserved; image from either source wins.
         let both: ModelDescriptor = serde_json::from_str(
             r#"{ "id": "m", "input_modalities": ["text", "image"], "metadata": { "capabilities": {
                 "tools": true, "json_mode": true, "reasoning": true, "streaming": true, "vision": false } } }"#,
@@ -558,7 +496,6 @@ mod tests {
         let caps = both.into_cached("p", 0).capabilities.expect("report");
         assert!(caps.vision && caps.tools && caps.json_mode && caps.reasoning && caps.streaming);
 
-        // Metadata vision true with a text-only modality list still reports vision.
         let meta_wins: ModelDescriptor = serde_json::from_str(
             r#"{ "id": "m2", "input_modalities": ["text"], "metadata": { "capabilities": { "vision": true } } }"#,
         )

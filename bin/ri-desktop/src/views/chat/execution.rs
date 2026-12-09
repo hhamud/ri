@@ -1,11 +1,6 @@
-//! Live checklist reconstructed from successful, persisted execution_plan results.
 use super::*;
 use ri_sdk::execution::{ExecutionPlan, ExecutionStatus, StepStatus};
 
-/// Tallest the in-thread card's step list grows before it starts scrolling.
-///
-/// Only the in-thread card caps its list. The docked panel scrolls as a whole,
-/// so its rows keep their natural height and no inner cap applies.
 const EXECUTION_STEPS_MAX_HEIGHT: f32 = 240.;
 
 pub fn has_execution_plan(session: Option<&SessionState>) -> bool {
@@ -28,11 +23,6 @@ pub fn latest_plan(session: &SessionState) -> Option<ExecutionPlan> {
         })
 }
 
-/// The checklist panel's left edge: drag it and the panel widens or narrows.
-///
-/// The handle only reports the drag — the position of the pointer decides the
-/// width — so it holds no state of its own and the panel follows the pointer
-/// from the first move, however wide it already was.
 pub fn execution_panel_resize_handle(
     theme: Theme,
     on_drag_move: impl Fn(&gpui::DragMoveEvent<()>, &mut gpui::Window, &mut gpui::App) + 'static,
@@ -44,15 +34,11 @@ pub fn execution_panel_resize_handle(
         .h_full()
         .flex_shrink_0()
         .cursor(CursorStyle::ResizeLeftRight)
-        // The panel keeps its own hairline seam; the hit area only lights up
-        // when the reader is about to grab it.
         .hover(move |el| el.bg(theme.info))
         .on_drag((), |_, _, _, cx| cx.new(|_| ExecutionResizeGhost))
         .on_drag_move(on_drag_move)
 }
 
-/// There is nothing to show under the pointer while the edge is dragged: the
-/// panel itself is what moves.
 struct ExecutionResizeGhost;
 
 impl Render for ExecutionResizeGhost {
@@ -90,12 +76,7 @@ pub fn execution_checklist_with_plan(
     plan: Option<&ExecutionPlan>,
     on_pause: ClickHandler,
     on_resume: ClickHandler,
-    // `Some` when the card sits above the composer: it is then laid out in
-    // the reading column, level with the message body. `None` docks it in the
-    // side panel, where it keeps its own inset.
     width_px: Option<f32>,
-    // Only the in-thread card folds. `Some` is the disclosure handler; the
-    // docked panel passes `None` and always renders in full.
     collapsed: bool,
     on_toggle: Option<ClickHandler>,
 ) -> AnyElement {
@@ -116,9 +97,6 @@ pub fn execution_checklist_with_plan(
         ExecutionStatus::Working if session.is_processing => "Working",
         ExecutionStatus::Working => "Paused / unfinished",
     };
-    // A fold is a reading preference. A plan that asks the reader for something
-    // is not: those two statuses open the card whatever was folded, and the
-    // reason is drawn under the header so it is clear why space came back.
     let asks_for_reader = matches!(
         plan.status,
         ExecutionStatus::Blocked | ExecutionStatus::Clarifying
@@ -169,8 +147,6 @@ pub fn execution_checklist_with_plan(
         .text_color(theme.muted_foreground)
         .flex_shrink_0()
         .child(plan.summary.clone());
-    // Wrapped rows, so a long title reads in full instead of trailing off
-    // in an ellipsis: the row grows with the title and the list scrolls.
     let docked = width_px.is_none();
     let steps = {
         let steps = &plan.steps;
@@ -182,11 +158,6 @@ pub fn execution_checklist_with_plan(
             .flex_col()
             .text_size(px(12.))
             .line_height(px(16.))
-            // The docked panel scrolls the whole card - header, goal, summary,
-            // steps and footer together - so its rows keep their natural
-            // height and never become a scroll region of their own. The
-            // in-thread card has no surrounding scroll container, so it caps
-            // its list instead and leaves the transcript its room.
             .when(docked, |el| el.flex_shrink_0())
             .when(!docked, |el| {
                 el.overflow_y_scroll()
@@ -206,12 +177,8 @@ pub fn execution_checklist_with_plan(
                     .w_full()
                     .flex_shrink_0()
                     .flex()
-                    // The mark hangs off the first line of the title, not
-                    // the middle of a wrapped block.
                     .items_start()
                     .gap(px(9.))
-                    // A single line plus its padding is the old 32px row,
-                    // so one-line plans keep the density they had.
                     .py(px(8.))
                     .child(div().flex_shrink_0().text_color(color).child(mark))
                     .child(
@@ -302,8 +269,6 @@ pub fn execution_checklist_with_plan(
                 )
                 .text_color(theme.muted_foreground),
             )
-            // The key is visible, not only in a tooltip: a tooltip is a hover
-            // away, and the point of this control is that it explains itself.
             .child(
                 div()
                     .px(px(3.))
@@ -347,8 +312,6 @@ pub fn execution_checklist_with_plan(
                 .child(label),
         );
     if folded {
-        // One row: status, count, hairline, button. The steps come back when the
-        // reader asks for them, and the progress stays visible either way.
         header = header
             .child(counter)
             .child(div().flex_1().min_w_0().child(bar(theme, done, step_count)));
@@ -362,9 +325,6 @@ pub fn execution_checklist_with_plan(
         .id("execution-checklist")
         .debug_selector(|| "execution-checklist".into())
         .w_full()
-        // The in-thread card keeps its inset in the transcript. Docked, the
-        // wrapper below owns the inset and the panel owns scrolling, so the
-        // card is as tall as its content rather than capped to the panel.
         .when(!docked, |el| el.my(px(8.)))
         .when(docked, |el| el.flex_shrink_0())
         .when(folded, |el| el.px(px(8.)).py(px(4.)))
@@ -377,11 +337,9 @@ pub fn execution_checklist_with_plan(
         .flex_col()
         .gap(px(8.))
         .child(header)
-        // A folded card is one row: the hairline rode into the header above.
         .when(!folded, |el| {
             el.child(progress).child(goal).child(summary).child(steps)
         })
-        // Why the space came back, when the plan is the reason.
         .when(reopened, |el| {
             el.child(
                 div()
@@ -394,9 +352,6 @@ pub fn execution_checklist_with_plan(
         .when(!folded, |el| el.child(footer));
     match width_px {
         Some(width_px) => reading_column(width_px, card),
-        // The panel is the scrollport: the wrapper and card are content-sized,
-        // and the insets are part of the scrolled content. The whole card
-        // therefore moves together instead of pinning its header and footer.
         None => div()
             .w_full()
             .px(px(24.))
@@ -409,9 +364,6 @@ pub fn execution_checklist_with_plan(
     }
 }
 
-/// Place the checklist on the same centered reading frame as the transcript
-/// and the composer, offset by the turn rail so its edges line up with the
-/// message body and the input field rather than the full pane width.
 fn reading_column(width_px: f32, card: impl IntoElement) -> AnyElement {
     div()
         .w_full()

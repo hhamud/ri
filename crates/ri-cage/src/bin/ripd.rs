@@ -1,9 +1,3 @@
-//! ripd — the ri-cage daemon CLI.
-//!
-//! `serve` runs the daemon (root). All other subcommands are control-socket
-//! clients that talk to a running daemon, plus `sandbox-run` for one-shot
-//! caged execution (provision → spawn → deprovision).
-
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -20,77 +14,56 @@ use ri_cage::{client, daemon};
 struct Opt {
     #[command(subcommand)]
     cmd: Cmd,
-    /// Control socket path (override via RI_CAGE_SOCKET).
     #[arg(long, global = true)]
     socket: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Run the daemon (loads eBPF programs, serves the control socket).
     Serve {
-        /// Audit log directory (default: ~/.ri/cage/audit).
         #[arg(long)]
         audit_dir: Option<PathBuf>,
-        /// Replace pinned program links with freshly attached programs and
-        /// take over from any running daemon (used by `ripd reload`).
         #[arg(long)]
         reload_links: bool,
     },
-    /// Clean daemon upgrade: spawn a fresh daemon that swaps the pinned
-    /// program links (policy state in the pinned maps survives) and takes
-    /// over the control socket from the running daemon.
     Reload,
-    /// Show provisioned sessions.
     Status,
-    /// Provision a session cgroup + policy.
     Provision {
-        /// ri session id (the `ri.session.<id>` cgroup).
         #[arg(long)]
         session: String,
         #[arg(long, default_value_t = 1000)]
         uid: u32,
         #[arg(long, default_value_t = 1000)]
         gid: u32,
-        /// Policy TOML file (SessionPolicyDoc).
         #[arg(long)]
         policy: PathBuf,
-        /// Default command timeout in seconds.
         #[arg(long, default_value_t = 30)]
         timeout: u64,
     },
-    /// Update a session's policy (map hot-swap).
     PushPolicy {
         #[arg(long)]
         session: String,
         #[arg(long)]
         policy: PathBuf,
     },
-    /// Run a command inside a provisioned session.
     Spawn {
         #[arg(long)]
         session: String,
-        /// Timeout in seconds (0 = session default).
         #[arg(long, default_value_t = 0)]
         timeout: u64,
-        /// Working directory for the command (default: daemon cwd).
         #[arg(long, value_name = "DIR")]
         cwd: Option<String>,
-        /// Command to run via bash -lc.
         #[arg(trailing_var_arg = true, required = true)]
         command: Vec<String>,
     },
-    /// Kill all processes in a session cgroup.
     Kill {
         #[arg(long)]
         session: String,
     },
-    /// Deprovision a session (kill + remove cgroup + purge map entries).
     Deprovision {
         #[arg(long)]
         session: String,
     },
-    /// One-shot: provision a throwaway session, run a command, clean up.
     SandboxRun {
         #[arg(long)]
         policy: PathBuf,
@@ -100,7 +73,6 @@ enum Cmd {
         gid: u32,
         #[arg(long, default_value_t = 60)]
         timeout: u64,
-        /// Working directory for the command (default: daemon cwd).
         #[arg(long, value_name = "DIR")]
         cwd: Option<String>,
         #[arg(trailing_var_arg = true, required = true)]
@@ -116,10 +88,6 @@ fn socket(opt: &Opt) -> PathBuf {
 }
 
 #[cfg(all(target_os = "linux", feature = "linux-ebpf"))]
-/// In reload mode: SIGTERM the running daemon (identified via SO_PEERCRED
-/// on a probe connection) and wait for it to release the socket path.
-/// Called BEFORE `Daemon::init_with`, which swaps the pinned links while
-/// the old daemon's attachments are still live — enforcement is continuous.
 fn take_over_from_running_daemon(sock: &PathBuf) {
     let Some(pid) = ri_cage::takeover::probe_listener_pid(sock) else {
         tracing::info!("no running daemon to take over from");
@@ -190,16 +158,9 @@ async fn main() -> Result<()> {
             daemon::control::serve(&sock, daemon).await?;
         }
         Cmd::Reload => {
-            // Orchestrate the swap: spawn a detached `serve --reload-links`
-            // and exit. The child replaces the pinned links first, then
-            // SIGTERMs the old daemon and takes over the socket — policy
-            // state in the pinned maps survives, enforcement never lapses.
             let sock = socket(&opt);
             let current = std::env::current_exe().context("locate ripd binary")?;
             let audit_dir = daemon::default_audit_dir();
-            // Detach fully: new session (setsid), stdin from /dev/null,
-            // logs to a file — the daemon must not hold the CLI's (or the
-            // ssh session's) stdout/stderr open after the CLI exits.
             let log = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -226,8 +187,6 @@ async fn main() -> Result<()> {
                     .spawn()
                     .context("spawn replacement daemon")?
             };
-            // std::process::Child does not kill on drop: the daemon keeps
-            // running (reparented to init) after the CLI exits.
             println!(
                 "replacement daemon spawned (pid {}); log: /tmp/ripd-reload.log",
                 child.id()

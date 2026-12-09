@@ -1,10 +1,3 @@
-//! Core file and search operations executed inside `ri-cage-worker`.
-//!
-//! File reads and writes run directly inside the OS kernel sandbox (macOS
-//! Seatbelt or Linux eBPF `ripd`), so the kernel remains the sole security
-//! boundary. File discovery and grep use `fff-search` (`FilePicker`) with
-//! in-memory path arenas, bigram prefiltering, and mmap caching.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,9 +25,6 @@ use crate::search_index::{
 const INITIAL_SCAN_WAIT: Duration = Duration::from_secs(10);
 const DEFAULT_FIND_LIMIT: usize = 200;
 const DEFAULT_GREP_LIMIT: usize = 500;
-/// `fff-search` clips `GrepMatch::line_content` at 512 bytes; when a matched
-/// line reaches this threshold we fetch the full untruncated line from
-/// `FileContentCache` so no content is ever truncated.
 const FFF_LINE_CLIP_THRESHOLD: usize = 510;
 
 pub struct WorkerState {
@@ -43,20 +33,11 @@ pub struct WorkerState {
     picker: SharedFilePicker,
     frecency: SharedFrecency,
     search_index: Arc<CacheAlignedSearchIndex>,
-    /// True when `workspace` has a `.git` ancestor component (e.g., `ri`
-    /// session worktrees at `<repo>/.git/ri-worktrees/<id>`), where
-    /// `fff-search` 0.11's walker skips all files because its `is_git_file`
-    /// check tests the full absolute path.
     use_direct_walker: bool,
-    /// Optional A/B switch (`RI_WORKER_GREP_ENGINE=fff`) to force `fff-search`
-    /// grep for side-by-side benchmarking against the cache-aligned engine.
     use_fff_grep: bool,
 }
 
 impl WorkerState {
-    /// Initialize the worker for `workspace`, starting `fff-search`'s
-    /// background scan (when not nested under `.git/`) and eagerly warming
-    /// the cache-aligned in-RAM trigram search index.
     pub fn new(workspace: PathBuf, enable_watch: bool) -> Result<Self> {
         let workspace = fs::canonicalize(&workspace).unwrap_or(workspace);
         let picker = SharedFilePicker::default();
@@ -81,9 +62,6 @@ impl WorkerState {
                 ..FilePickerOptions::default()
             };
 
-            // Inside strict macOS Seatbelt sandboxes, FSEvents watcher setup may be
-            // denied. Fall back cleanly to watch=false (we still update the index
-            // synchronously on write/edit and on explicit `Sync` after `bash`).
             let init_res = FilePicker::new_with_shared_state(
                 picker.clone(),
                 frecency.clone(),
@@ -107,8 +85,6 @@ impl WorkerState {
             }
         }
 
-        // Eagerly pre-warm the cache-aligned trigram + RAM slab index in the
-        // background as soon as the file list is ready.
         if !use_fff_grep {
             let bg_picker = picker.clone();
             let bg_cache = Arc::clone(&cache);
@@ -138,7 +114,6 @@ impl WorkerState {
         &self.workspace
     }
 
-    /// Execute one RPC request and return a response frame (never panics).
     pub fn handle(&self, req: WorkerRequest) -> WorkerResponse {
         let id = req.id;
         match self.dispatch(id, req.op) {
@@ -315,7 +290,6 @@ impl WorkerState {
 
         let diff = make_unified_diff(&rel, previous.as_deref().unwrap_or(""), &content);
 
-        // Warm RAM cache and immediately update search index + fff path table.
         if let Some(cached) = self.cache.put_after_write(&abs, content) {
             if !self.use_fff_grep && abs.starts_with(&self.workspace) {
                 self.search_index.upsert_file(&rel, cached);
@@ -411,7 +385,6 @@ impl WorkerState {
 
         let diff = make_unified_diff(&rel, original, &updated);
 
-        // Warm RAM cache and update search index + fff path table synchronously.
         if let Some(cached) = self.cache.put_after_write(&abs, updated) {
             if !self.use_fff_grep && abs.starts_with(&self.workspace) {
                 self.search_index.upsert_file(&rel, cached);
@@ -499,7 +472,6 @@ impl WorkerState {
                 }
             }
         } else if let Some(glob_pat) = glob.as_deref().filter(|s| !s.is_empty()) {
-            // If query is also provided, run fuzzy search and post-filter by glob.
             if let Some(q) = query.as_deref().filter(|s| !s.trim().is_empty()) {
                 let parser = QueryParser::default();
                 let parsed = parser.parse(q);
@@ -597,7 +569,6 @@ impl WorkerState {
                 }
             }
         } else {
-            // No query/glob/regex -> list indexed files (optionally under `path`).
             for item in picker.get_files() {
                 if item.is_deleted() {
                     continue;
@@ -673,7 +644,6 @@ impl WorkerState {
             None
         };
 
-        // Resolve single `path` or batch `paths`.
         let scopes: Vec<(String, Option<String>)> = if let Some(ref raw_paths) = params.paths {
             let mut out = Vec::new();
             for raw in raw_paths {
@@ -702,7 +672,6 @@ impl WorkerState {
             vec![(".".to_string(), None)]
         };
 
-        // Helper: collect matching `IndexedFileStat`s for one scope.
         let collect_for_scope = |scope: Option<&str>| -> Vec<IndexedFileStat> {
             let mut matched: Vec<IndexedFileStat> = Vec::new();
             if let Some(ref re) = regex_compiled {
@@ -762,8 +731,6 @@ impl WorkerState {
                 }
             }
 
-            // Direct single-file fallback (e.g. `paths: ["target/foo.log"]` or
-            // gitignored file queried with `include_stats: true`).
             if matched.is_empty() {
                 if let Some(scope_rel) = scope {
                     let abs = self.workspace.join(scope_rel);
@@ -782,7 +749,6 @@ impl WorkerState {
             matched
         };
 
-        // Mode 1: `stats` — aggregate file count, exact line count, and byte size per directory.
         if matches!(params.mode, FindMode::Stats) {
             let mut buckets: BTreeMap<String, (usize, usize, u64)> = BTreeMap::new();
             let mut grand_files = 0usize;
@@ -871,7 +837,6 @@ impl WorkerState {
             return Ok(WorkerResponse::success(id, out));
         }
 
-        // Helper: render one scope for `FindMode::Dirs` or `FindMode::Files` (with optional `depth` and `include_stats`).
         let render_scope = |scope: Option<&str>, per_scope_limit: usize| -> Vec<String> {
             let matched = collect_for_scope(scope);
 
@@ -895,7 +860,6 @@ impl WorkerState {
                     }
                 }
                 if dir_agg.is_empty() {
-                    // Fallback to direct `read_dir` if this scope is a gitignored directory on disk.
                     if let Some(scope_rel) = scope {
                         let abs = self.workspace.join(scope_rel);
                         if abs.is_dir() {
@@ -920,9 +884,6 @@ impl WorkerState {
                     .collect();
             }
 
-            // `FindMode::Files` with `depth: Some(max_depth)` acts as a fast
-            // directory listing (`ls -1` replacement): shows files within
-            // `max_depth` AND immediate child directories at `max_depth`!
             if let Some(max_depth) = params.depth {
                 let max_d = max_depth.max(1);
                 let mut dir_agg: BTreeMap<String, (usize, usize, u64)> = BTreeMap::new();
@@ -1064,7 +1025,6 @@ impl WorkerState {
             .filter(|s| !s.is_empty());
         let glob_matcher = compile_optional_glob(params.glob.as_deref())?;
 
-        // Dedicated 64-byte cache-line-aligned in-RAM trigram + SIMD search engine.
         if self.use_direct_walker
             || (!self.use_fff_grep && !matches!(params.mode, GrepSearchMode::Fuzzy))
         {
@@ -1172,7 +1132,6 @@ impl WorkerState {
             picker.grep(&parsed, &opts)
         };
 
-        // Filter matches according to path scope, glob, and definitions_only.
         let mut kept: Vec<(String, &fff_search::GrepMatch)> = Vec::new();
         for m in &grep_result.matches {
             if params.definitions_only && !m.is_definition {
@@ -1230,7 +1189,6 @@ impl WorkerState {
                 let mut out = String::new();
                 for (rel, m) in &kept {
                     let abs = self.workspace.join(rel);
-                    // Fetch full untruncated line from FileContentCache if fff clipped it.
                     let full_line_owned = if m.line_content.len() >= FFF_LINE_CLIP_THRESHOLD {
                         self.cache
                             .get_or_load(&abs)
@@ -1300,10 +1258,6 @@ impl WorkerState {
             }
         }
         if full {
-            // Note: `FileContentCache` validates `stat` on every read, so we don't
-            // even need to clear warm entries; we trigger an async rescan and
-            // incrementally diff `CacheAlignedSearchIndex` (stat-checking
-            // unchanged files without re-reading or re-indexing them).
             let use_direct = self.use_direct_walker;
             if !use_direct {
                 let _ = self.picker.trigger_full_rescan_async(&self.frecency);
@@ -1337,9 +1291,6 @@ impl WorkerState {
     }
 }
 
-/// Fast path-aware fuzzy scorer used when serving `find` directly from
-/// [`CacheAlignedSearchIndex`]'s in-RAM path table (e.g., inside
-/// `.git/ri-worktrees/<session-id>`).
 fn fuzzy_path_score(rel_path: &str, query_lower: &str) -> Option<i32> {
     if query_lower.is_empty() {
         return Some(0);
@@ -1360,7 +1311,6 @@ fn fuzzy_path_score(rel_path: &str, query_lower: &str) -> Option<i32> {
         return Some(4_000 - rel_path.len() as i32);
     }
 
-    // Ordered subsequence match with boundary and consecutive bonuses.
     let hay = path_lower.as_bytes();
     let needle = query_lower.as_bytes();
     let mut hi = 0usize;
@@ -1534,7 +1484,6 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         Ok(()) => {
             if let Err(rename_err) = fs::rename(&tmp_path, path) {
                 let _ = fs::remove_file(&tmp_path);
-                // Fallback for filesystems where rename over target fails.
                 fs::write(path, bytes).map_err(|_| rename_err)
             } else {
                 Ok(())
@@ -1611,7 +1560,6 @@ fn compile_optional_glob(glob: Option<&str>) -> Result<Option<GlobMatcher>> {
 }
 
 fn looks_like_regex(pattern: &str) -> bool {
-    // Only treat as regex when common regex syntax is present.
     pattern.bytes().any(|b| {
         matches!(
             b,
@@ -1662,7 +1610,6 @@ mod tests {
     fn read_write_edit_and_batch_read_work_without_truncation() {
         let (_dir, state) = setup_workspace();
 
-        // Single ranged read
         let r = state.handle(WorkerRequest {
             id: 1,
             op: WorkerOp::Read {
@@ -1676,7 +1623,6 @@ mod tests {
         assert!(r.output.contains("1| pub fn greet"));
         assert_eq!(r.output.lines().count(), 3);
 
-        // Batch read
         let batch = state.handle(WorkerRequest {
             id: 2,
             op: WorkerOp::Read {
@@ -1702,7 +1648,6 @@ mod tests {
         assert!(batch.output.contains("pub struct Config"));
         assert!(batch.output.contains("=== README.md"));
 
-        // Write large file and verify zero truncation on read
         let huge = (0..2500)
             .map(|i| format!("row-{i:04}: {}", "a".repeat(80)))
             .collect::<Vec<_>>()
@@ -1728,7 +1673,6 @@ mod tests {
         assert_eq!(r_huge.output.lines().count(), 2500);
         assert!(r_huge.output.contains("row-2499:"));
 
-        // Multi-hunk edit
         let e = state.handle(WorkerRequest {
             id: 5,
             op: WorkerOp::Edit {
@@ -1763,7 +1707,6 @@ mod tests {
     fn fff_find_and_grep_and_multi_grep_work() {
         let (_dir, state) = setup_workspace();
 
-        // Fuzzy find
         let f = state.handle(WorkerRequest {
             id: 10,
             op: WorkerOp::Find {
@@ -1781,7 +1724,6 @@ mod tests {
         assert!(f.ok, "{f:?}");
         assert!(f.output.contains("src/helper.rs"), "{f:?}");
 
-        // Glob find
         let g = state.handle(WorkerRequest {
             id: 11,
             op: WorkerOp::Find {
@@ -1801,7 +1743,6 @@ mod tests {
         assert!(g.output.contains("src/helper.rs"));
         assert!(!g.output.contains("README.md"));
 
-        // Literal grep
         let gr = state.handle(WorkerRequest {
             id: 12,
             op: WorkerOp::Grep {
@@ -1825,7 +1766,6 @@ mod tests {
             "{gr:?}"
         );
 
-        // Multi-pattern grep
         let mg = state.handle(WorkerRequest {
             id: 13,
             op: WorkerOp::Grep {
@@ -1847,7 +1787,6 @@ mod tests {
         assert!(mg.output.contains("src/main.rs"), "{mg:?}");
         assert!(mg.output.contains("src/helper.rs"), "{mg:?}");
 
-        // Write a brand-new file and immediately find + grep it without rescan delay
         let w = state.handle(WorkerRequest {
             id: 14,
             op: WorkerOp::Write {
@@ -1904,7 +1843,6 @@ mod tests {
         let state = WorkerState::new(wt.clone(), false).unwrap();
         assert!(state.use_direct_walker);
 
-        // Fuzzy find works inside `.git/ri-worktrees/...`
         let f = state.handle(WorkerRequest {
             id: 1,
             op: WorkerOp::Find {
@@ -1923,7 +1861,6 @@ mod tests {
         assert!(f.output.contains("src/helper.rs"), "{f:?}");
         assert!(!f.output.contains("target/junk.rs"), "{f:?}");
 
-        // Wildcard `"*"` find under scope
         let f_star = state.handle(WorkerRequest {
             id: 2,
             op: WorkerOp::Find {
@@ -1942,7 +1879,6 @@ mod tests {
         assert!(f_star.output.contains("src/helper.rs"), "{f_star:?}");
         assert!(!f_star.output.contains("justfile"), "{f_star:?}");
 
-        // Glob find
         let f_glob = state.handle(WorkerRequest {
             id: 3,
             op: WorkerOp::Find {
@@ -1961,7 +1897,6 @@ mod tests {
         assert!(f_glob.output.contains("src/helper.rs"), "{f_glob:?}");
         assert!(!f_glob.output.contains("justfile"), "{f_glob:?}");
 
-        // Grep scoped to `justfile` and `.` (the exact failing calls from the session!)
         let g1 = state.handle(WorkerRequest {
             id: 4,
             op: WorkerOp::Grep {
@@ -2002,7 +1937,6 @@ mod tests {
         assert!(g2.ok, "{g2:?}");
         assert!(g2.output.contains("justfile:3:sg:"), "{g2:?}");
 
-        // Write a new file and confirm both `find` and `grep` immediately see it
         let w = state.handle(WorkerRequest {
             id: 6,
             op: WorkerOp::Write {
@@ -2073,7 +2007,6 @@ mod tests {
 
         let state = WorkerState::new(root.to_path_buf(), false).unwrap();
 
-        // 1. `mode: Stats` aggregates files, exact lines, and bytes per top-level dir
         let st = state.handle(WorkerRequest {
             id: 20,
             op: WorkerOp::Find {
@@ -2093,7 +2026,6 @@ mod tests {
         assert!(st.output.contains("crate_b/"), "{st:?}");
         assert!(st.output.contains("Total: 3 files, 7 lines"), "{st:?}");
 
-        // 2. `depth: 1` replaces `ls -1` (shows immediate subdirs + direct files)
         let d1 = state.handle(WorkerRequest {
             id: 21,
             op: WorkerOp::Find {
@@ -2116,7 +2048,6 @@ mod tests {
         );
         assert!(!d1.output.contains("deep.rs"), "{d1:?}");
 
-        // 3. Batch `paths` lists multiple directories/files in one RPC (replaces `for d in ...; ls` & `wc -l`)
         let multi = state.handle(WorkerRequest {
             id: 22,
             op: WorkerOp::Find {
@@ -2140,7 +2071,6 @@ mod tests {
         assert!(multi.output.contains("=== docs ==="), "{multi:?}");
         assert!(multi.output.contains("README.md  (3 lines,"), "{multi:?}");
 
-        // 4. `mode: Dirs` lists subdirectories with counts
         let dirs = state.handle(WorkerRequest {
             id: 23,
             op: WorkerOp::Find {

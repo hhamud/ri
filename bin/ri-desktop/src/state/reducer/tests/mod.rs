@@ -104,8 +104,6 @@ fn empty_refresh_marks_failed_and_drops_stale() {
     );
 }
 
-/// Frost must cycle through all four levels and return to Off. A fresh
-/// state starts at Off, which is the opaque proposal.
 #[test]
 fn frost_cycles_through_every_level_and_returns_to_off() {
     let mut state = AppState::default();
@@ -132,8 +130,6 @@ fn frost_cycles_through_every_level_and_returns_to_off() {
     );
 }
 
-/// The finished-turn ping is on unless turned off, and the toggle is a plain
-/// shell-level flag: no session is involved.
 #[test]
 fn completion_ping_defaults_on_and_switches_independently() {
     let state = AppState::default();
@@ -160,8 +156,6 @@ fn completion_ping_defaults_on_and_switches_independently() {
     assert_eq!(state.completion_ping, CompletionPing::On);
 }
 
-/// Which actions make the desktop ping: a finished turn always, a failure only
-/// when it ends a running turn, and nothing while the preference is off.
 #[test]
 fn only_a_finished_turn_wants_the_reader() {
     let busy = AppState {
@@ -294,7 +288,6 @@ fn provider_edit_delete_and_tab_flow() {
     let state = apply_action(state, ChatAction::ToggleClearProviderCredential);
     assert!(state.clear_provider_credential);
 
-    // Opening another edit resets the clear toggle.
     let state = apply_action(
         state,
         ChatAction::SetEditingProvider {
@@ -387,7 +380,6 @@ fn workspace_upsert_replaces_the_same_id_and_selects_it() {
     assert_eq!(state.active_workspace_id.as_deref(), Some("proj"));
 }
 
-/// A listed session, as the server's snapshot describes it.
 fn listed(id: &str, parent: Option<&str>, running: bool) -> ri_sdk::protocol::SessionSummaryData {
     ri_sdk::protocol::SessionSummaryData {
         session_id: id.into(),
@@ -407,10 +399,6 @@ fn listed(id: &str, parent: Option<&str>, running: bool) -> ri_sdk::protocol::Se
     }
 }
 
-/// A delegated child finishing is announced only by the sessions list. Holding
-/// on to the old local state left the drawer (row dot, "Running" meta, and the
-/// collapsed "1 running" summary) describing a session whose transcript was
-/// already complete.
 #[test]
 fn a_list_that_says_a_child_is_idle_clears_its_running_row() {
     let state = AppState {
@@ -441,9 +429,6 @@ fn a_list_that_says_a_child_is_idle_clears_its_running_row() {
     );
 }
 
-/// The turn this client is driving stays lit. Its list can be built a moment
-/// before the engine picks the prompt up, and blanking the indicator then
-/// would read as a finished turn.
 #[test]
 fn a_turn_this_client_is_driving_survives_a_list_that_has_not_caught_up() {
     let live = SessionState {

@@ -1,30 +1,13 @@
-//! Cage-level bash command policy that blocks shell file-op and aggregation
-//! shortcuts (`cat`, `head`, `tail`, `nl`, `sed`, `awk`, `grep`, `rg`, `find`,
-//! `fd`, `ls`, `tree`, `wc`, `echo >`, heredoc `cat >`, `find -exec cat/wc`,
-//! `xargs cat/wc/grep`, and loops/command substitutions wrapping them) and
-//! redirects the model to the fast in-cage native tools (`read`, `write`,
-//! `edit`, `find`, `grep`).
-//!
-//! Legitimate downstream pipe filters on build/test/system output (e.g.
-//! `cargo test 2>&1 | tail -n 30`, `git log | grep fix`, `git log | wc -l`,
-//! `ps aux | awk ...`) are allowed so builds, tests, git, and diagnostics
-//! remain unaffected.
-
 use std::path::Path;
 
 const MAX_NESTING_DEPTH: usize = 8;
 
-/// A denied shell command with the exact native tool replacement message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockedFileCommand {
     pub command: String,
     pub message: String,
 }
 
-/// Inspect a `bash` command string before spawning the shell.
-///
-/// Returns `Ok(())` if the command is allowed, or `Err(BlockedFileCommand)`
-/// with a `[ri-cage]` policy denial naming the exact native tool to use.
 pub fn check_bash_command(command: &str) -> Result<(), BlockedFileCommand> {
     if std::env::var("RI_CAGE_ALLOW_SHELL_FILE_OPS").as_deref() == Ok("1") {
         return Ok(());
@@ -32,8 +15,6 @@ pub fn check_bash_command(command: &str) -> Result<(), BlockedFileCommand> {
     check_bash_command_strict(command)
 }
 
-/// Unconditional checker (ignores `RI_CAGE_ALLOW_SHELL_FILE_OPS`, used directly
-/// in unit tests and by [`check_bash_command`]).
 pub fn check_bash_command_strict(command: &str) -> Result<(), BlockedFileCommand> {
     check_bash_command_inner(command, 0)
 }
@@ -49,9 +30,6 @@ fn check_bash_command_inner(command: &str, depth: usize) -> Result<(), BlockedFi
 }
 
 fn check_pipeline(pipeline: &str, depth: usize) -> Result<(), BlockedFileCommand> {
-    // Recursively inspect any `$(...)`, backtick `` `...` ``, or process
-    // substitution `<(...)` / `>(...)` embedded in the pipeline (outside
-    // single quotes).
     for inner in extract_command_substitutions(pipeline) {
         check_bash_command_inner(&inner, depth + 1)?;
     }
@@ -70,7 +48,6 @@ fn check_pipeline(pipeline: &str, depth: usize) -> Result<(), BlockedFileCommand
         };
         let cmd = command_basename(&cmd_raw);
 
-        // Unwrap nested `bash -c '...'` / `sh -c '...'` invocations.
         if matches!(cmd, "bash" | "sh" | "zsh") {
             if let Some(inner) = extract_shell_c_arg(&args) {
                 check_bash_command_inner(&inner, depth + 1)?;
@@ -206,9 +183,6 @@ fn check_downstream_stage(
     Ok(())
 }
 
-/// Allow destructive/maintenance `find ... -delete` or `find ... -exec rm/chmod/rustfmt`,
-/// while blocking file discovery and any `-exec` wrapping read/search/count/edit tools
-/// (e.g. `find . -name '*.rs' -exec cat {} + | wc -l`).
 fn check_find_command(cmd: &str, args: &[String]) -> Result<(), BlockedFileCommand> {
     let mut has_delete = false;
     let mut has_allowed_exec = false;
@@ -261,9 +235,6 @@ fn check_find_command(cmd: &str, args: &[String]) -> Result<(), BlockedFileComma
     Ok(())
 }
 
-/// Inspect `xargs <flags> <target> <target_args...>` and block file inspection,
-/// search, counting, and in-place editing targets while allowing maintenance
-/// commands like `xargs rm` or `xargs rustfmt`.
 fn check_xargs_target(args: &[String]) -> Result<(), BlockedFileCommand> {
     let Some((target_raw, target_args)) = extract_xargs_command(args) else {
         return Ok(());
@@ -291,7 +262,6 @@ fn extract_xargs_command(args: &[String]) -> Option<(&str, &[String])> {
         if !a.starts_with('-') || a == "-" {
             break;
         }
-        // Long flags with optional separate value.
         if a.starts_with("--") {
             let takes_arg = matches!(
                 a,
@@ -308,7 +278,6 @@ fn extract_xargs_command(args: &[String]) -> Option<(&str, &[String])> {
             i += if takes_arg { 2 } else { 1 };
             continue;
         }
-        // Short flags that consume the next argument when not attached (`-n 1` vs `-n1`).
         let takes_separate_arg = matches!(
             a,
             "-n" | "-L"
@@ -379,9 +348,6 @@ fn blocked(cmd: &str, guidance: &str) -> BlockedFileCommand {
     }
 }
 
-/// Extract inner shell snippets from `$(...)`, `<(...)`, `>(...)`, and backtick
-/// `` `...` `` command substitutions outside single quotes. Skips `$((...))`
-/// arithmetic expansions.
 fn extract_command_substitutions(input: &str) -> Vec<String> {
     let mut out = Vec::new();
     let chars: Vec<char> = input.chars().collect();
@@ -413,7 +379,6 @@ fn extract_command_substitutions(input: &str) -> Vec<String> {
             continue;
         }
 
-        // `$(...)` command substitution (skip `$((...))` arithmetic expansion).
         if c == '$' && chars.get(i + 1) == Some(&'(') {
             if chars.get(i + 2) == Some(&'(') {
                 i = skip_balanced_parens(&chars, i + 1);
@@ -427,7 +392,6 @@ fn extract_command_substitutions(input: &str) -> Vec<String> {
             continue;
         }
 
-        // Process substitutions `<(...)` and `>(...)` outside double quotes.
         if !in_double && (c == '<' || c == '>') && chars.get(i + 1) == Some(&'(') {
             let (inner, next_i) = read_balanced_paren_inner(&chars, i + 2);
             if !inner.trim().is_empty() {
@@ -437,7 +401,6 @@ fn extract_command_substitutions(input: &str) -> Vec<String> {
             continue;
         }
 
-        // Backtick `` `...` `` command substitution.
         if c == '`' {
             let mut inner = String::new();
             i += 1;
@@ -469,8 +432,6 @@ fn extract_command_substitutions(input: &str) -> Vec<String> {
     out
 }
 
-/// Given `start` pointing immediately after an opening `(`, collect everything
-/// up to its matching `)`, respecting nested parentheses and quotes.
 fn read_balanced_paren_inner(chars: &[char], start: usize) -> (String, usize) {
     let mut inner = String::new();
     let mut i = start;
@@ -528,9 +489,6 @@ fn skip_balanced_parens(chars: &[char], open_idx: usize) -> usize {
     next_i
 }
 
-/// Split a shell script into top-level pipelines separated by `&&`, `||`, `;`,
-/// `&`, or unquoted newlines, skipping heredoc bodies (`<<EOF ... EOF`) and
-/// keeping `$(...)` / `<(...)` / `>(...)` spans intact for recursive inspection.
 fn split_pipelines(input: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -549,7 +507,6 @@ fn split_pipelines(input: &str) -> Vec<String> {
         let line = lines[line_idx];
         line_idx += 1;
 
-        // If inside a heredoc body, consume lines until the matching delimiter.
         if let Some(delim) = pending_heredocs.first() {
             if line.trim() == delim.as_str() {
                 pending_heredocs.remove(0);
@@ -593,11 +550,9 @@ fn split_pipelines(input: &str) -> Vec<String> {
             }
 
             if !in_single && !in_double && !in_backtick {
-                // Stop scanning at shell comment outside quotes/substitutions.
                 if c == '#' && subst_depth == 0 && (i == 0 || chars[i - 1].is_whitespace()) {
                     break;
                 }
-                // Detect heredoc operator `<<` (not `<<<` here-string).
                 if c == '<'
                     && subst_depth == 0
                     && chars.get(i + 1) == Some(&'<')
@@ -632,7 +587,6 @@ fn split_pipelines(input: &str) -> Vec<String> {
                     continue;
                 }
 
-                // Track `$(`, `<(`, `>(` substitution depth so inner `;`/`&&` stay grouped.
                 if (c == '$' || c == '<' || c == '>') && chars.get(i + 1) == Some(&'(') {
                     subst_depth += 1;
                     cur.push(c);
@@ -648,7 +602,6 @@ fn split_pipelines(input: &str) -> Vec<String> {
                         i += 1;
                         continue;
                     }
-                    // Unwrap standalone subshell `( cmd )` by keeping inner text.
                     if cur.trim().is_empty() {
                         subshell_depth += 1;
                         i += 1;
@@ -673,7 +626,6 @@ fn split_pipelines(input: &str) -> Vec<String> {
                     }
                 }
 
-                // Command separators only split at top-level (not inside `$(...)`).
                 if subst_depth == 0 {
                     if c == ';' {
                         push_non_empty(&mut out, &mut cur);
@@ -706,8 +658,6 @@ fn split_pipelines(input: &str) -> Vec<String> {
             i += 1;
         }
 
-        // End of line acts as command separator when outside quotes/substitutions
-        // and not line-continued.
         if !in_single && !in_double && !in_backtick && subst_depth == 0 && !escaped {
             push_non_empty(&mut out, &mut cur);
         } else {
@@ -728,7 +678,6 @@ fn push_non_empty(out: &mut Vec<String>, cur: &mut String) {
     cur.clear();
 }
 
-/// Split a single pipeline into stages separated by `|` or `|&`.
 fn split_pipe_stages(pipeline: &str) -> Vec<String> {
     let mut stages = Vec::new();
     let mut cur = String::new();
@@ -800,7 +749,6 @@ enum Token {
     RedirectOut(Option<String>),
 }
 
-/// Minimal quote-aware tokenizer that separates words and stdout file redirects.
 fn tokenize_stage(stage: &str) -> Vec<Token> {
     let mut tokens = Vec::new();
     let chars: Vec<char> = stage.chars().collect();
@@ -814,8 +762,6 @@ fn tokenize_stage(stage: &str) -> Vec<Token> {
             break;
         }
 
-        // Check for stdout redirection `>`, `>>`, `1>`, `1>>`, `&>`, `&>>`.
-        // Ignore stderr redirects (`2>`, `2>>`) and fd duplications (`>&2`, `1>&2`).
         if let Some((is_stdout_file, advance)) = match_redirect_op(&chars, i) {
             i += advance;
             while i < chars.len() && chars[i].is_whitespace() {
@@ -833,8 +779,6 @@ fn tokenize_stage(stage: &str) -> Vec<Token> {
             continue;
         }
 
-        // Skip input/heredoc redirect operators (`<`, `<<`, `<<<`) and their target word,
-        // unless it is a `<(...)` process substitution.
         if chars[i] == '<' && chars.get(i + 1) != Some(&'(') {
             while i < chars.len() && chars[i] == '<' {
                 i += 1;
@@ -860,15 +804,14 @@ fn tokenize_stage(stage: &str) -> Vec<Token> {
     tokens
 }
 
-/// Returns `Some((is_stdout_to_file, op_len))` if `chars[i..]` starts a `>` redirect.
 fn match_redirect_op(chars: &[char], i: usize) -> Option<(bool, usize)> {
     let c = chars[i];
     if c == '>' {
         if chars.get(i + 1) == Some(&'(') {
-            return None; // `>(...)` process substitution
+            return None;
         }
         if chars.get(i + 1) == Some(&'&') {
-            return Some((false, 2)); // >&2 fd dup
+            return Some((false, 2));
         }
         let len = if chars.get(i + 1) == Some(&'>') { 2 } else { 1 };
         return Some((true, len));
@@ -880,7 +823,7 @@ fn match_redirect_op(chars: &[char], i: usize) -> Option<(bool, usize)> {
     if c.is_ascii_digit() && chars.get(i + 1) == Some(&'>') {
         let is_stdout = c == '1';
         if chars.get(i + 2) == Some(&'&') {
-            return Some((false, 3)); // 2>&1, 1>&2
+            return Some((false, 3));
         }
         let len = if chars.get(i + 2) == Some(&'>') { 3 } else { 2 };
         return Some((is_stdout, len));
@@ -898,11 +841,11 @@ fn read_word(chars: &[char], start: usize) -> (String, usize) {
     while i < chars.len() {
         let c = chars[i];
         if !in_single && !in_double {
-            if paren_depth == 0 && (c.is_whitespace() || c == '>' || c == '<') {
-                // Keep `<(` and `>(` together as a single word.
-                if !((c == '<' || c == '>') && chars.get(i + 1) == Some(&'(')) {
-                    break;
-                }
+            if paren_depth == 0
+                && (c.is_whitespace() || c == '>' || c == '<')
+                && !((c == '<' || c == '>') && chars.get(i + 1) == Some(&'('))
+            {
+                break;
             }
             if c == '\\' && i + 1 < chars.len() {
                 word.push(chars[i + 1]);
@@ -950,10 +893,6 @@ fn read_word(chars: &[char], start: usize) -> (String, usize) {
     (word, i)
 }
 
-/// Extract `(command, args, has_non_dev_file_redirect)` from stage tokens,
-/// skipping leading env assignments (`FOO=1`), shell control-flow keywords
-/// (`do`, `then`, `else`, `elif`, `if`, `while`, `until`, `{`), and wrapper
-/// keywords (`command`, `env`, `time`, `nice`, `exec`, `builtin`, `!`, `sudo`).
 fn extract_command(tokens: &[Token]) -> Option<(String, Vec<String>, bool)> {
     let mut words: Vec<&str> = Vec::new();
     let mut has_file_redirect = false;
@@ -997,7 +936,6 @@ fn extract_command(tokens: &[Token]) -> Option<(String, Vec<String>, bool)> {
         }
         if matches!(w, "env" | "nice" | "sudo" | "nohup") {
             idx += 1;
-            // Skip wrapper flags like `env -u FOO` or `nice -n 10`.
             while idx < words.len()
                 && (words[idx].starts_with('-') || is_env_assignment(words[idx]))
             {
@@ -1039,7 +977,6 @@ fn has_inplace_flag(args: &[String]) -> bool {
         if arg == "-i" || arg == "--in-place" || arg.starts_with("--in-place=") {
             return true;
         }
-        // Combined short flags like `-ni`, `-pi`, `-i.bak`, `-i''`.
         if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
             let flags = &arg[1..];
             if flags.starts_with('i') || flags.contains('i') {
@@ -1099,28 +1036,22 @@ mod tests {
     #[test]
     fn blocks_real_deepseek_session_aggregation_loops_ls_wc_and_substitutions() {
         for cmd in [
-            // Exact DeepSeek session 265f3c4c loop that previously bypassed policy via $(...) + find -exec cat
             "for d in */; do n=$(find \"$d\" -name '*.rs' | wc -l); l=$(find \"$d\" -name '*.rs' -exec cat {} + | wc -l); printf '%-24s %4d %7d\\n' \"$d\" \"$n\" \"$l\"; done",
-            // Direct find -exec inspection bypasses
             "find . -name '*.rs' -exec cat {} + | wc -l",
             "find . -name '*.rs' -exec wc -l {} +",
             "find . -name '*.rs' -exec grep -n 'foo' {} +",
             "fd -e rs -X wc -l",
-            // Multi-directory ls and loop wrappers
             "ls -1 ri-engine ri-server-host",
             "ls -la docs ri-cage",
             "tree -L 2",
             "for d in ri-engine/src ri-server-host/src; do echo \"=== $d ===\"; ls -1 \"$d\"; done",
             "{ ls -1 src; }",
-            // Stage-0 wc
             "wc -l Cargo.toml ri-engine/src/lib.rs",
             "while read -r f; do wc -l \"$f\"; done < files.txt",
-            // xargs wrapping blocked read/search/count/edit tools
             "git ls-files '*.rs' | xargs wc -l",
             "git ls-files '*.rs' | xargs cat",
             "git ls-files '*.rs' | xargs -n 1 grep -n 'CageCoordinator'",
             "git ls-files '*.rs' | xargs sed -i '' 's/a/b/'",
-            // Command substitutions & conditionals
             "echo \"$(cat Cargo.toml)\"",
             "echo `cat Cargo.toml`",
             "diff <(cat a.rs) <(cat b.rs)",

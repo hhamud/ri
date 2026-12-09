@@ -1,8 +1,3 @@
-//! The `/skills` picker: a filterable list drawn directly above the composer.
-//!
-//! The filter is the composer draft itself, so there is no separate search
-//! field to focus and typing never leaves the prompt the person is writing.
-
 use gpui::{
     FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
     StatefulInteractiveElement, Styled, div, prelude::*, px,
@@ -14,11 +9,8 @@ use crate::state::AppState;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::chat::truncate;
 
-/// Tall enough for six rows before the list scrolls.
 const LIST_MAX_H: f32 = 264.;
 
-// A render function's arguments are its layout inputs; bundling them into a
-// struct would add a type used exactly once.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::views::chat) fn skill_palette(
     theme: Theme,
@@ -94,8 +86,6 @@ pub(in crate::views::chat) fn skill_palette(
                     .debug_selector(|| "skill-palette-list".into())
                     .max_h(px(LIST_MAX_H))
                     .overflow_y_scroll()
-                    // Arrow keys move the highlight; the handle is what lets
-                    // that movement scroll a list longer than the box.
                     .track_scroll(scroll)
                     .py(px(4.))
                     .children(rows),

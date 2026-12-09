@@ -1,11 +1,3 @@
-//! Auth token storage.
-//!
-//! Electron wrote an encrypted blob via `safeStorage` to `token.bin`. Native
-//! Keychain cannot decrypt that blob. This module:
-//! 1. Stores new tokens in the macOS Keychain (service `com.ri.agent`).
-//! 2. Detects a leftover Electron blob and reports `MigrationStatus::ReentryRequired`
-//!    instead of claiming a silent migration.
-
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,8 +22,6 @@ impl Default for CredentialStore {
 }
 
 impl CredentialStore {
-    /// Credentials belong to a server; changing gateways cannot reuse another
-    /// server's token. Preserve the legacy account for the default local server.
     pub fn for_backend(backend: &str) -> Self {
         use sha2::{Digest, Sha256};
         let backend = backend.trim().trim_end_matches('/');

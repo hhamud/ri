@@ -1,20 +1,3 @@
-//! The Limits page: rolling-window accounting per provider.
-//!
-//! Providers meter subscriptions over rolling windows — a five-hour one that
-//! clears itself and a weekly one that does not — and RI can only report what it
-//! saw. So every window here is summed from RI's own usage records, and every
-//! window carries [`LimitSource`] saying so. A percentage exists only when the
-//! user set a ceiling for that window: without one there is no denominator, and
-//! the page says "no ceiling" instead of drawing a number that looks measured.
-//!
-//! The windows belong to subscriptions. An API key is billed by the token and a
-//! local model is not billed at all: neither is throttled against a five-hour or
-//! weekly window, so [`PlanKind::windows`] gives them none and their card says
-//! "per token" rather than drawing an empty meter.
-//!
-//! Ceilings are tokens, not currency: the usage store counts tokens, and RI has
-//! no per-model price to divide them by offline.
-
 use super::session::DispatchCtx;
 use crate::server::db::provider::ProvidersRepository;
 use crate::usage_tracking::UsageRecord;
@@ -24,8 +7,6 @@ use ri_sdk::protocol::{
 };
 use std::collections::HashMap;
 
-/// A window is "near" its ceiling in its last eighth, matching the mark the
-/// design draws at 85%.
 const NEAR_LIMIT_RATIO: f64 = 0.85;
 
 pub(crate) async fn handle_get_limits(ctx: &DispatchCtx<'_>) {
@@ -42,9 +23,6 @@ pub(crate) async fn handle_set_provider_ceiling(
     window: LimitWindow,
     tokens: Option<u64>,
 ) {
-    // Unknown providers are refused rather than stored: a ceiling on a name that
-    // does not exist would never be shown, and would outlive a rename of the one
-    // that does.
     let summaries = ctx.db.get_provider_summaries().await.unwrap_or_default();
     let Some(summary) = summaries.iter().find(|p| p.name == provider) else {
         let _ = ctx.tx.send(ServerMessage::error(
@@ -53,9 +31,6 @@ pub(crate) async fn handle_set_provider_ceiling(
         ));
         return;
     };
-    // A ceiling is only stored against a window the connection actually has, so
-    // a stale or hand-written request cannot leave a number on the page that no
-    // meter will ever read.
     if let Some(refusal) = ceiling_refusal(summary, window) {
         let _ = ctx.tx.send(ServerMessage::error(
             ri_sdk::protocol::ErrorCode::InvalidRequest,
@@ -66,7 +41,6 @@ pub(crate) async fn handle_set_provider_ceiling(
     if let Err(error) = ctx.db.set_provider_ceiling(provider, window, tokens).await {
         log::warn!("storing ceiling for {provider} failed: {error}");
     }
-    // Answer with the stored state, so the page can only ever show what landed.
     let plans = collect_plans(ctx).await;
     let _ = ctx.tx.send(ServerMessage::LimitsData {
         plans,
@@ -83,10 +57,6 @@ async fn collect_plans(ctx: &DispatchCtx<'_>) -> Vec<PlanLimits> {
     build_plans(&summaries, &ceilings, &records, now_secs())
 }
 
-/// Why this provider cannot hold a ceiling on `window`, if it cannot.
-///
-/// Only a subscription is metered over a window, so a ceiling on an API key or a
-/// local model would be a number the page never draws.
 fn ceiling_refusal(provider: &ProviderSummary, window: LimitWindow) -> Option<String> {
     let kind = plan_kind(provider);
     (!kind.meters(window)).then(|| {
@@ -106,21 +76,13 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Tokens and requests a provider used inside one window, and the moment the
-/// window started holding that usage.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct WindowTotals {
     used_tokens: u64,
     requests: u64,
-    /// Timestamp of the oldest record still inside the window. The window clears
-    /// one period after it: nothing older is holding it open.
     oldest: Option<i64>,
 }
 
-/// Sum one provider's records over `window`, ending now.
-///
-/// A record outside `(now - period, now]` is not in the window. Future-dated
-/// records are excluded too: a clock skew must not pin a window open forever.
 fn sum_window(
     records: &[UsageRecord],
     provider: &str,
@@ -131,7 +93,6 @@ fn sum_window(
     let mut totals = WindowTotals::default();
     for record in records.iter().filter(|r| r.provider == provider) {
         let Some(at) = record_secs(record) else {
-            // An unparseable timestamp is not evidence of use in any window.
             continue;
         };
         if at <= since || at > now {
@@ -153,8 +114,6 @@ fn record_secs(record: &UsageRecord) -> Option<i64> {
         .map(|at| at.timestamp())
 }
 
-/// One provider's card: the windows its kind is metered in, a status, and why
-/// the status says what it says.
 fn build_plan(
     provider: &ProviderSummary,
     ceilings: &HashMap<(String, LimitWindow), u64>,
@@ -202,8 +161,6 @@ fn build_plans(
         .filter(|p| p.category == ProviderCategory::Llm)
         .map(|p| build_plan(p, ceilings, records, now))
         .collect();
-    // Busiest first, so the connection closest to its ceiling is the one read
-    // first; untouched providers fall to the bottom in name order.
     plans.sort_by(|a, b| {
         let share = |plan: &PlanLimits| plan.tightest().and_then(|w| w.used_ratio()).unwrap_or(0.0);
         share(b)
@@ -214,8 +171,6 @@ fn build_plans(
     plans
 }
 
-/// A subscription is an OAuth grant, an API key is a key, everything else is
-/// local.
 fn plan_kind(provider: &ProviderSummary) -> PlanKind {
     match provider.credential_kind {
         ProviderCredentialKind::OAuth => PlanKind::Subscription,
@@ -231,11 +186,7 @@ fn plan_kind(provider: &ProviderSummary) -> PlanKind {
     }
 }
 
-/// Credential state outranks usage: a provider that cannot be reached has no
-/// meaningful percentage, whatever its records say.
 fn plan_status(provider: &ProviderSummary, kind: PlanKind, windows: &[UsageWindow]) -> PlanStatus {
-    // A local model is reachable without a credential and is not billed, so the
-    // two checks below do not apply to it.
     if kind == PlanKind::Local {
         return PlanStatus::PerToken;
     }
@@ -248,7 +199,6 @@ fn plan_status(provider: &ProviderSummary, kind: PlanKind, windows: &[UsageWindo
     ) {
         return PlanStatus::SignedOut;
     }
-    // No window, no headroom to report: an API key is billed by the token.
     if windows.is_empty() {
         return PlanStatus::PerToken;
     }
@@ -276,14 +226,11 @@ fn plan_status(provider: &ProviderSummary, kind: PlanKind, windows: &[UsageWindo
     PlanStatus::Healthy
 }
 
-/// The line under the meters: only what the numbers themselves cannot say.
 fn plan_note(kind: PlanKind, status: PlanStatus, windows: &[UsageWindow]) -> Option<String> {
     match status {
         PlanStatus::CredentialMissing => Some("No credential — add one in Settings → Providers.".into()),
         PlanStatus::SignedOut => Some("The grant expired. Sign in again to use this provider.".into()),
         PlanStatus::NoData => Some("Nothing recorded in either window yet.".into()),
-        // The card already says it has no window; this says where the counts
-        // went instead.
         PlanStatus::PerToken => Some(match kind {
             PlanKind::Local => "A local model has no rate limit. What it ran is still counted on Usage.".into(),
             _ => "Billed by the token, not against a window. What it used is counted on Usage.".into(),
@@ -351,13 +298,9 @@ mod tests {
     #[test]
     fn a_window_sums_only_what_still_falls_inside_it() {
         let records = vec![
-            // Inside the 5-hour window.
             record("a", 100, 60),
-            // Just outside it, but inside the week.
             record("a", 1_000, 5 * 3600 + 1),
-            // Outside both.
             record("a", 10_000, 8 * 24 * 3600),
-            // A different provider never contributes.
             record("b", 7, 60),
         ];
         let five = sum_window(&records, "a", LimitWindow::FiveHour, NOW);
@@ -390,7 +333,6 @@ mod tests {
 
     #[test]
     fn future_dated_records_are_not_counted() {
-        // A clock skew must not pin a window open indefinitely.
         let mut skewed = record("a", 500, 0);
         skewed.timestamp = chrono::DateTime::from_timestamp(NOW + 3_600, 0)
             .unwrap()
@@ -520,7 +462,6 @@ mod tests {
 
     #[test]
     fn an_api_key_has_no_windows_and_reads_as_per_token() {
-        // Records that would fill both windows for a subscription.
         let records = vec![record("a", 600_000, 60), record("a", 400_000, 6 * 3600)];
         let plan = build_plan(
             &provider("a", ProviderCredentialKind::ApiKey, None),
@@ -590,9 +531,6 @@ mod tests {
         );
     }
 
-    /// The dispatch harness from `panel`'s tests: a real SQLite database and a
-    /// real channel, so a request here goes through the same handler the server
-    /// runs rather than a pure function that stands in for it.
     async fn world_with_providers(
         rows: &[(&str, Option<&str>)],
         oauth: &[&str],
@@ -691,7 +629,6 @@ mod tests {
             Some(&2_000_000)
         );
 
-        // Clearing is an explicit absence, and the reply already reflects it.
         handle_set_provider_ceiling(&world.ctx(), "anthropic", LimitWindow::FiveHour, None).await;
         assert!(world.db.provider_ceilings().await.unwrap().is_empty());
         match world.rx.try_recv() {

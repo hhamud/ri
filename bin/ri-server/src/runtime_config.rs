@@ -1,11 +1,3 @@
-//! The server's own settings, resolved once at startup.
-//!
-//! There is no configuration file. Everything lives in the database
-//! (`server_config`) except the database's own path, which is a launch
-//! argument: you cannot read a setting before you have opened the store it
-//! lives in. An empty value in the row means "use the built-in default", which
-//! is chosen to match the cage daemon's own unit, so an unset row behaves
-//! exactly like a fresh install.
 use crate::cage::{normalize_policy_settings, validate_policy_rule_budget, CageConfig};
 use crate::workspaces::github::GithubConfig;
 use anyhow::{Context, Result};
@@ -20,20 +12,12 @@ pub struct RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// Resolve the effective configuration: built-in defaults (which match the
-    /// cage daemon's unit), overridden by whatever the database row sets.
     pub fn from_server_config(config: &ServerConfig) -> Result<Self> {
         let mut runtime = Self::default();
         runtime.apply_server_settings(config)?;
         Ok(runtime)
     }
 
-    /// Overlay the stored settings onto the defaults. Empty values leave the
-    /// default in place, so a row that sets nothing is not a configuration.
-    ///
-    /// Paths and limits are validated here, at startup, rather than at the
-    /// point of use: a relative path or a zero limit is a configuration error,
-    /// not something to discover when a session fails to provision.
     pub fn apply_server_settings(&mut self, config: &ServerConfig) -> Result<()> {
         let fs_rules: Vec<CageFsRule> = if config.cage_fs_rules.trim().is_empty() {
             Vec::new()
@@ -164,7 +148,6 @@ mod tests {
         assert_eq!(runtime.cage.pids_max, Some(512));
         assert_eq!(runtime.cage.default_timeout_secs, 30);
         assert_eq!(runtime.github.projects_root, PathBuf::from("/srv/github"));
-        // Untouched values keep their built-in endpoints.
         assert_eq!(runtime.github.api_base, "https://api.github.com");
         assert_eq!(
             runtime.github.token_path,
@@ -188,8 +171,6 @@ mod tests {
                 ..ServerConfig::default()
             },
         ] {
-            // Zero timeout is the documented "use the default" value, so it is
-            // valid; the relative paths are not.
             let relative =
                 config.cage_socket.starts_with("relative") || config.github_token_path == "token";
             let result = RuntimeConfig::from_server_config(&config);

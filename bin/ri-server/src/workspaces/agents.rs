@@ -1,24 +1,14 @@
-//! `agents.md` at the workspace directory root — instructions only.
-//!
-//! Replaces persona / profile `system_prompt`. Missing file → empty
-//! instructions (never fall back to a profile). Applied to the first user
-//! prompt of a session, not the per-turn system prefix. `context.md`
-//! remains the separate workspace brief.
-
 use std::path::{Path, PathBuf};
 
 use super::WorkspaceStore;
 
 const AGENTS_MD: &str = "agents.md";
 
-/// Absolute path of `agents.md` for a registered workspace root.
 pub fn agents_md_path(root_dir: &str) -> PathBuf {
     Path::new(root_dir).join(AGENTS_MD)
 }
 
 impl WorkspaceStore {
-    /// Read `agents.md` from the workspace root. `Ok("")` when the workspace
-    /// or file is missing, or `root_dir` is empty.
     pub async fn read_agents_md(&self, workspace_id: &str) -> Result<String, sqlx::Error> {
         let Some(ws) = self.workspaces().get(workspace_id).await? else {
             return Ok(String::new());
@@ -34,7 +24,6 @@ impl WorkspaceStore {
         }
     }
 
-    /// Create or overwrite `agents.md` at the workspace root.
     pub async fn write_agents_md(
         &self,
         workspace_id: &str,

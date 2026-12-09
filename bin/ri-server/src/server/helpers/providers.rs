@@ -1,9 +1,3 @@
-//! Provider management — all persistence goes through the SQLite database.
-//! Model catalog is cached in the `provider_models` table; the slim
-//! `ProviderConfig` only carries `{ name, api_url, api_key }` (legacy
-//! `model`/`context_window`/`max_tokens` fields are ignored on the typed
-//! config but still tolerated by the DB during the migration window).
-
 use crate::server::db::provider::ProvidersRepository;
 
 use super::super::db::Database;
@@ -26,9 +20,6 @@ pub(crate) enum ProviderResolutionError {
     NoProviderForModel { model: String },
 }
 
-/// Legacy helper for resolving a model without provider identity. It only
-/// returns a provider when the cache contains exactly one match; choosing the
-/// first match would route duplicate model IDs to the wrong endpoint.
 pub(crate) async fn find_provider_by_model(
     db: &Database,
     model_id: &str,
@@ -37,9 +28,6 @@ pub(crate) async fn find_provider_by_model(
     (matches.len() == 1).then(|| matches.remove(0))
 }
 
-/// Resolve a persisted session model. Provider identity is authoritative;
-/// Cache scanning is reserved for legacy records with no provider identity,
-/// including the generic label older default-model sessions persisted.
 pub(crate) async fn resolve_session_provider(
     db: &Database,
     provider_name: &str,
@@ -77,8 +65,6 @@ pub(crate) async fn resolve_session_provider(
     }
 }
 
-/// Look up the cached vision capability for a model id on a specific provider.
-/// Returns `None` if the model isn't in that provider's cached catalog.
 pub(crate) async fn cached_model_supports_vision_for_provider(
     db: &Database,
     provider_name: &str,
@@ -91,9 +77,6 @@ pub(crate) async fn cached_model_supports_vision_for_provider(
         .map(|caps| caps.vision)
 }
 
-/// Select a model for the active connection, resolving the owning provider via
-/// the `provider_models` cache. The active model is now profile-scoped
-/// (stored on `profiles.default_model`), so no per-provider key is persisted.
 pub(crate) async fn select_configured_model(
     db: &Database,
     active_model: &mut super::super::types::ActiveModelState,
@@ -144,8 +127,6 @@ pub(crate) async fn select_configured_model_for_provider(
         .map_err(|_| ProviderResolutionError::ReadConfiguration)?;
         active_model.provider = provider.name.clone();
     }
-    // Hydrate vision capability from the cached model catalog so that
-    // vision-capable models receive image attachments natively.
     if let Some(vision) =
         cached_model_supports_vision_for_provider(db, &provider.name, model_id).await
     {
@@ -154,7 +135,6 @@ pub(crate) async fn select_configured_model_for_provider(
     Ok(())
 }
 
-/// Convert a cached model into its protocol summary form.
 pub(crate) fn cached_to_summary(m: &ri_sdk::CachedModelInfo) -> ModelSummaryData {
     ModelSummaryData {
         id: m.id.clone(),

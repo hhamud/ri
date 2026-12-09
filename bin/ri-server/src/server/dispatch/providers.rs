@@ -1,5 +1,3 @@
-//! Provider dispatch handlers — transactional CRUD and model catalog refresh.
-
 use super::super::db::provider::{ProviderRepositoryError, ProviderUpdate, ProvidersRepository};
 use super::super::helpers::*;
 use super::super::types::ActiveModelState;
@@ -54,14 +52,11 @@ pub(crate) async fn handle_add_provider(
         return;
     }
 
-    // The acknowledgement is emitted only after the transaction commits.
     let _ = ctx
         .tx
         .send(ServerMessage::ProviderAdded { name: name.clone() });
     send_provider_list(ctx).await;
 
-    // Auto-refresh LLM catalogs so a newly-created provider is usable right
-    // away. A refresh failure never removes the committed provider.
     if category != ProviderCategory::Llm {
         return;
     }
@@ -143,7 +138,6 @@ pub(crate) async fn handle_update_provider(
         .unwrap_or(None);
     }
 
-    // Keep in-memory session model records aligned with a committed rename.
     if updated.name != name {
         let sessions = ctx.sessions.read().await;
         for session in sessions.values() {

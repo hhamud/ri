@@ -213,8 +213,6 @@ pub struct Job(Option<JoinHandle<Result<Output>>>);
 impl Job {
     pub async fn wait(mut self) -> Output {
         let handle = self.0.take().unwrap();
-        // The production timeout is <=6s in every caller (except explicit 1s
-        // cleanup tests). Abort on a hung adapter as well as test failure.
         let mut guard = Job(Some(handle));
         let output = tokio::time::timeout(Duration::from_secs(9), guard.0.as_mut().unwrap())
             .await
@@ -260,10 +258,6 @@ pub fn port(text: &str) -> u16 {
     n
 }
 
-// Hooks are a tests-only unimplemented interface, allowed by the spec-first
-// workflow. No fake service, audit record or policy enforcement is provided.
-// Wire these to the real native control plane when it exists. Baseline tests
-// using them report HARNESS_GAP, never a successful behavioral check.
 #[derive(Clone, Copy, Debug)]
 pub enum Fault {
     Stop,
@@ -313,7 +307,6 @@ impl Detached {
         Self { pid, executable }
     }
     pub fn alive(&self) -> bool {
-        // Only inspect/signal our exact disposable helper, never a reused PID.
         unsafe extern "C" {
             fn proc_pidpath(pid: i32, buffer: *mut libc::c_void, size: u32) -> i32;
         }

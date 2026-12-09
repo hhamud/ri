@@ -1,5 +1,3 @@
-//! Session model: policy + cgroup + process spawning.
-
 use anyhow::{Context as _, Result};
 
 use super::Daemon;
@@ -19,7 +17,6 @@ pub struct Session {
     pub cgroup_id: u64,
     pub policy: SessionPolicyDoc,
     pub default_timeout_secs: u64,
-    /// Compiled path rules, kept so LPM entries can be removed exactly.
     pub path_rules: Vec<PathRuleUpdate>,
 }
 
@@ -32,8 +29,6 @@ pub struct SpawnResult {
     pub killed: bool,
 }
 
-/// Drop all capabilities (used when the session uid is root, so the caged
-/// shell cannot rely on root caps). Mirrors docker's `--cap-drop ALL`.
 fn drop_all_caps() {
     #[repr(C)]
     struct CapUserHeader {
@@ -64,8 +59,6 @@ fn drop_all_caps() {
     }
 }
 
-/// Write `value` as decimal into a fixed buffer (async-signal-safe, no
-/// allocation — usable inside pre_exec).
 fn write_decimal(mut v: u32, buf: &mut [u8; 12]) -> &[u8] {
     let mut i = buf.len();
     loop {
@@ -84,9 +77,6 @@ fn prepare_private_mount_namespace(required: bool) -> std::io::Result<()> {
     if !required {
         return Ok(());
     }
-    // Keep the host mount tree private before any future workspace bind
-    // mounts are added. Failure is returned from pre_exec so required
-    // isolation fails closed.
     let unshare = unsafe { libc::unshare(libc::CLONE_NEWNS) };
     if unshare != 0 {
         return Err(std::io::Error::last_os_error());
@@ -118,8 +108,6 @@ fn prepare_private_mount_namespace(required: bool) -> std::io::Result<()> {
     }
 }
 
-/// Spawn `command` inside the session cgroup as the session uid/gid, with
-/// no_new_privs and (for root sessions) a cleared capability set.
 pub async fn spawn(
     daemon: &Daemon,
     session: &Session,
@@ -143,25 +131,9 @@ pub async fn spawn(
         .unwrap_or(false);
 
     let mut cmd = Command::new("bash");
-    // Non-login, non-interactive: a login shell would read ~/.bash_profile
-    // (denied by cage policy) and pollute stderr with EPERM noise.
-    // BASH_ENV has the same problem (bash sources it for non-interactive
-    // shells; on the gateway root's BASH_ENV points at /root/.bashrc,
-    // which the cage denies) — and daemon env must not leak into sessions
-    // anyway.
-    // Session processes must not inherit host shell state:
-    // - BASH_ENV/ENV would make every bash source a startup file (on the
-    //   gateway: /root/.bashrc, cage-denied -> EPERM noise on every cell).
-    // - SSH_CLIENT/SSH_CONNECTION trigger Ubuntu bash's SSH_SOURCE_BASHRC
-    //   patch (non-interactive shells source ~/.bashrc), same problem.
-    // - These vars also leak host/session identity; sessions get their
-    //   environment from the command prefix instead.
     for var in ["BASH_ENV", "ENV", "SSH_CLIENT", "SSH_CONNECTION"] {
         cmd.env_remove(var);
     }
-    // --norc/--noprofile: the daemon's own wrapper shell must read no
-    // startup files either (defense in depth; the strips above cover
-    // user-run shells too).
     cmd.arg("--norc")
         .arg("--noprofile")
         .arg("-c")
@@ -170,12 +142,9 @@ pub async fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // SAFETY: pre_exec closure only performs async-signal-safe operations.
     unsafe {
         cmd.pre_exec(move || {
             prepare_private_mount_namespace(namespaces_required)?;
-            // 1. Migrate this process into the session cgroup (as root,
-            //    before dropping privileges).
             let fd = libc::open(
                 cgroup_procs.as_ptr().cast(),
                 libc::O_WRONLY | libc::O_CLOEXEC,
@@ -187,18 +156,13 @@ pub async fn spawn(
                 let _ = libc::write(fd, dec.as_ptr().cast(), dec.len());
                 libc::close(fd);
             }
-            // A tool's kill(0, sig)/job control must stay in its own process
-            // group, never the daemon's group or another session's commands.
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            // 2. No privilege gain from setuid binaries.
             libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-            // 3. Root sessions must not keep capabilities.
             if libc::geteuid() == 0 {
                 drop_all_caps();
             }
-            // 4. Drop to the session uid/gid.
             libc::setgid(gid);
             libc::setuid(uid);
             Ok(())
@@ -209,7 +173,6 @@ pub async fn spawn(
         cmd.current_dir(dir);
     }
     let child = cmd.spawn().context("spawn session command")?;
-    // Track the root pid in PID_CAGE so in-session kill/ptrace work.
     if let Some(pid) = child.id() {
         daemon.with_pid_cage(pid, session.cgroup_id);
     }
@@ -224,8 +187,6 @@ pub async fn spawn(
     {
         Ok(res) => res.context("wait session command")?,
         Err(_) => {
-            // `child` was moved into wait_with_output; the cgroup kill
-            // below reaps the whole session process tree.
             crate::daemon::cgroup::kill_cgroup(&session.cgroup_path)?;
             return Ok(SpawnResult {
                 pid: child_pid,
@@ -248,9 +209,6 @@ pub async fn spawn(
     })
 }
 
-/// Spawn a persistent `ri-cage-worker` process inside the session's cgroup as
-/// the session uid/gid, with `no_new_privs` and cleared capabilities, keeping
-/// stdin/stdout piped for multiplexed NDJSON RPC.
 pub fn spawn_worker_process(
     daemon: &Daemon,
     session: &Session,
@@ -284,7 +242,6 @@ pub fn spawn_worker_process(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    // SAFETY: pre_exec closure only performs async-signal-safe operations.
     unsafe {
         cmd.pre_exec(move || {
             prepare_private_mount_namespace(namespaces_required)?;
@@ -339,7 +296,6 @@ mod tests {
             let mut buf = [0u8; 12];
             let out = write_decimal(v, &mut buf);
             assert_eq!(out, want.as_bytes(), "v={v}");
-            // Buffer is filled from the right; the prefix is untouched.
             let written_len = out.len();
             assert!(written_len <= 12);
         }

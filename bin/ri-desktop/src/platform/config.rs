@@ -1,6 +1,3 @@
-//! Desktop connection settings live locally so packaged apps can reconnect
-//! before reaching the server database. Credentials are stored separately.
-
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -13,15 +10,10 @@ pub const DEFAULT_BACKEND: &str = "http://127.0.0.1:7360";
 pub struct BootstrapConfig {
     #[serde(default)]
     pub backend: Option<String>,
-    /// Where a locally started server keeps its database. `None` means the
-    /// default user data directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<PathBuf>,
 }
 
-/// Data directory for local session artifacts (and the legacy Electron
-/// credential files that `credentials` migrates away from). Not a
-/// configuration location.
 pub fn native_config_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -37,15 +29,12 @@ fn non_empty(value: &str) -> Option<String> {
     }
 }
 
-/// The directory a locally run server keeps its database in: the platform's
-/// user data directory, so a packaged app never writes next to itself.
 pub fn default_data_dir() -> Result<PathBuf> {
     Ok(dirs::data_dir()
         .context("cannot locate user data directory")?
         .join("ri"))
 }
 
-/// `--data-dir <path>` or `--data-dir=<path>` from the launch arguments.
 fn data_dir_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -59,8 +48,6 @@ fn data_dir_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String>
     None
 }
 
-/// The data directory in force: an explicit setting, else the platform default.
-/// Relative paths are rejected rather than resolved against the launch directory.
 pub fn resolved_data_dir(cfg: &BootstrapConfig) -> Result<PathBuf> {
     let Some(configured) = cfg.data_dir.as_ref() else {
         return default_data_dir();
@@ -73,7 +60,6 @@ pub fn resolved_data_dir(cfg: &BootstrapConfig) -> Result<PathBuf> {
     Ok(configured.clone())
 }
 
-/// `--backend <url>` or `--backend=<url>` from the launch arguments.
 fn backend_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -87,19 +73,11 @@ fn backend_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> 
     None
 }
 
-/// The pointer, stored in its own SQLite database rather than a config file.
-///
-/// It holds the two values that must be known *before* any server can be
-/// reached: which server to dial, and where a locally started server keeps its
-/// database. Everything else lives in that server's database.
 pub fn connection_path() -> Result<PathBuf> {
     Ok(native_config_dir().join("desktop.db"))
 }
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    // The UI thread is not inside a Tokio runtime (the transport owns its own),
-    // so a current-thread runtime is safe here and keeps the write synchronous
-    // for the GPUI handlers that save settings.
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -129,8 +107,6 @@ async fn open(path: &Path) -> Result<sqlx::SqlitePool> {
     Ok(pool)
 }
 
-/// Read the saved endpoint. A missing database or row is an empty config, not an
-/// error: that is a first launch.
 pub async fn load_saved_connection(path: &Path) -> Result<BootstrapConfig> {
     let pool = open(path).await?;
     let row: Option<(String, String)> =
@@ -176,7 +152,6 @@ pub fn save_connection(config: &BootstrapConfig) -> Result<()> {
     block_on(save_connection_at(&connection_path()?, config))
 }
 
-/// Startup overrides are resolved once; reconnection uses the app-owned value.
 pub fn load_bootstrap() -> Result<BootstrapConfig> {
     let saved = block_on(load_saved_connection(&connection_path()?))?;
     let backend = backend_from_args(std::env::args().skip(1))
@@ -201,7 +176,6 @@ pub fn load_bootstrap() -> Result<BootstrapConfig> {
         backend: Some(validate_backend(&backend)?),
         data_dir,
     };
-    // Fail at startup rather than after spawning something.
     resolved_data_dir(&config)?;
     Ok(config)
 }
@@ -223,7 +197,6 @@ pub fn validate_backend(value: &str) -> Result<String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-/// The address to dial: trimmed of surrounding whitespace and a trailing slash.
 pub fn resolved_backend(cfg: &BootstrapConfig) -> String {
     cfg.backend
         .as_deref()
@@ -315,7 +288,6 @@ mod tests {
     async fn connection_is_a_database_not_a_config_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("desktop.db");
-        // First launch: no store, no configuration, and no file created by reading.
         assert!(
             load_saved_connection(&path)
                 .await
@@ -334,7 +306,6 @@ mod tests {
         assert_eq!(resolved_backend(&saved), "https://gateway.example");
         assert_eq!(saved.data_dir, Some(PathBuf::from("/tmp/ri-moved")));
 
-        // It really is SQLite, and nothing JSON-shaped is written next to it.
         let header = std::fs::read(&path).unwrap();
         assert_eq!(
             &header[..16],
@@ -352,7 +323,6 @@ mod tests {
             "no json beside the store: {siblings:?}"
         );
 
-        // Saving replaces the row rather than appending a second one.
         save_connection_at(&path, &config).await.unwrap();
         let pool = open(&path).await.unwrap();
         let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM endpoint")

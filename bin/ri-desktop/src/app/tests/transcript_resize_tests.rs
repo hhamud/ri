@@ -1,14 +1,3 @@
-//! The transcript's scroll extent follows the panel it is drawn in.
-//!
-//! Item heights are a function of width, so a width change reflows every row.
-//! GPUI's list discards its cached heights when that happens and re-measures
-//! only the rows that fit on screen, which used to leave the rest of the
-//! history counting as zero: the scrollbar collapsed to a few screens and the
-//! reader could not scroll back through the conversation they had.
-//!
-//! Compiled behind `visual-capture` like the other whole-app interaction tests,
-//! because this is a property of the laid-out window, not of a helper.
-
 use gpui::{AppContext, Entity, ListOffset, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::ServerMessage;
 
@@ -43,13 +32,7 @@ fn push(desktop: &Desktop, cx: &mut VisualTestContext, event: TransportEvent) {
     cx.run_until_parked();
 }
 
-/// Deliver the frame the app requested for itself after a reflow. The test
-/// platform has no frame loop, so `on_next_frame` callbacks run only when a
-/// test pumps them; drawing after that is the frame that uses the seeded
-/// extent.
 fn settle(cx: &mut VisualTestContext) {
-    // The first draw lays out at the new width and reports it from the list's
-    // prepaint; the second is the frame that uses the re-seeded extent.
     for _ in 0..2 {
         cx.update(|window, cx| {
             let _ = window.draw(cx);
@@ -106,10 +89,6 @@ fn message(index: usize) -> Message {
     }
 }
 
-/// Seed a long transcript and give it a real extent, the way history replay
-/// does. Appending rows one at a time carries no height hint, so without the
-/// reset every off-screen row would already count as zero before the resize
-/// this test is about.
 fn seed_transcript(desktop: &Desktop, cx: &mut VisualTestContext) {
     authenticate(desktop, cx);
     cx.update(|_, cx| {
@@ -163,9 +142,6 @@ fn assert_at_bottom(geometry: Geometry, why: &str) {
     );
 }
 
-/// A width-only resize must not shrink the reachable transcript to the rows
-/// that happened to be on screen. The extent is re-seeded from the average
-/// height the transcript had, so the reader can still scroll back through it.
 #[gpui::test]
 fn a_width_resize_keeps_the_whole_transcript_scrollable(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -200,9 +176,6 @@ fn a_width_resize_keeps_the_whole_transcript_scrollable(cx: &mut TestAppContext)
     );
 }
 
-/// Height is already handled by the list: the extent moves by exactly the
-/// viewport delta, with no re-hint needed. Keeping this next to the width test
-/// pins down which dimension was broken.
 #[gpui::test]
 fn a_height_resize_moves_the_extent_by_the_viewport_delta(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -224,8 +197,6 @@ fn a_height_resize_moves_the_extent_by_the_viewport_delta(cx: &mut TestAppContex
     assert_at_bottom(after, "a height change keeps the tail");
 }
 
-/// A reader who scrolled up keeps their row when the panel width changes, and
-/// the restored extent still covers the conversation below them.
 #[gpui::test]
 fn a_width_resize_preserves_a_reader_scrolled_up(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -264,9 +235,6 @@ fn a_width_resize_preserves_a_reader_scrolled_up(cx: &mut TestAppContext) {
     );
 }
 
-/// A side panel changes the transcript's width without changing the window,
-/// so the app cannot rely on the window size to notice the reflow. The width is
-/// taken from the laid-out list itself.
 #[gpui::test]
 fn opening_a_side_panel_keeps_the_transcript_scrollable(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -319,8 +287,6 @@ fn opening_a_side_panel_keeps_the_transcript_scrollable(cx: &mut TestAppContext)
     assert_at_bottom(closed, "closing a panel keeps the tail");
 }
 
-/// Going back to the tail is still possible after a reflow, and takes a frame
-/// rather than a scroll through a collapsed extent.
 #[gpui::test]
 fn tail_following_survives_a_width_resize(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

@@ -1,15 +1,3 @@
-//! Cache-line-aligned, `stat`-validated in-memory file & line-offset cache.
-//!
-//! Designed for high-frequency `read`/`edit`/`grep` bursts from 300+ tok/s LLMs:
-//! - 16 `#[repr(C, align(64))]` shards prevent false sharing and minimize
-//!   `RwLock` contention across concurrent worker threads.
-//! - Every cache entry is validated against filesystem `stat` metadata
-//!   `(dev, ino, mtime_sec, mtime_nsec, size)`, so external edits (e.g. from
-//!   `bash` or git) are detected immediately without stale reads.
-//! - Contiguous `u32` line-start byte offsets are built once per file version
-//!   using SIMD `memchr::memchr_iter(b'\n', ...)`, giving $O(1)$ line-range
-//!   slicing and zero-truncation formatting.
-
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -21,13 +9,9 @@ use std::time::UNIX_EPOCH;
 use parking_lot::RwLock;
 
 const NUM_SHARDS: usize = 16;
-/// Default total memory budget across all shards (128 MiB).
 const DEFAULT_MAX_BYTES: usize = 128 * 1024 * 1024;
-/// Files larger than this are read directly from disk instead of held in RAM
-/// (still returned in full with zero truncation).
 const MAX_CACHED_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Compact, cache-line-aligned filesystem stat fingerprint for O(1) validity checks.
 #[repr(C, align(64))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatStamp {
@@ -69,13 +53,10 @@ impl StatStamp {
     }
 }
 
-/// Immutable cached representation of a UTF-8 text file with SIMD-indexed line starts.
 #[derive(Debug)]
 pub struct CachedFile {
     pub stamp: StatStamp,
     pub content: Arc<str>,
-    /// Byte offset of the start of each line (`line_starts[i]` is 0-indexed line `i`).
-    /// For non-empty content, always begins with `0`. Empty files have `line_starts = []`.
     pub line_starts: Arc<[usize]>,
 }
 
@@ -89,14 +70,11 @@ impl CachedFile {
         })
     }
 
-    /// Total number of logical lines in the file.
     #[inline]
     pub fn line_count(&self) -> usize {
         self.line_starts.len()
     }
 
-    /// Return the exact raw line text (without trailing `\n` or `\r\n`) for a
-    /// 1-based line number in $O(1)$.
     #[inline]
     pub fn line_text(&self, line_1based: usize) -> Option<&str> {
         if line_1based == 0 || line_1based > self.line_starts.len() {
@@ -119,8 +97,6 @@ impl CachedFile {
         Some(&self.content[start..end])
     }
 
-    /// Return the 0-based line index containing `byte_offset`, accelerating
-    /// monotonically increasing search matches with a `hint_0based` cursor.
     #[inline]
     pub fn line_index_for_offset(&self, byte_offset: usize, hint_0based: usize) -> usize {
         let len = self.line_starts.len();
@@ -143,15 +119,11 @@ impl CachedFile {
             .saturating_sub(1)
     }
 
-    /// Return the exact raw line text (without trailing `\n` or `\r\n`) for a
-    /// 0-based line index in $O(1)$.
     #[inline]
     pub fn line_text_0based(&self, line_0based: usize) -> Option<&str> {
         self.line_text(line_0based + 1)
     }
 
-    /// Format a 1-indexed line range `[offset .. offset + limit)` with line
-    /// numbers and **zero truncation**.
     pub fn format_lines(&self, offset: Option<usize>, limit: Option<usize>) -> String {
         let total_lines = self.line_starts.len();
         if total_lines == 0 {
@@ -195,12 +167,10 @@ impl CachedFile {
     }
 }
 
-/// Build contiguous line-start byte offsets using SIMD `memchr`.
 fn index_line_starts(bytes: &[u8]) -> Vec<usize> {
     if bytes.is_empty() {
         return Vec::new();
     }
-    // Heuristic pre-allocation: ~48 bytes per line avoids repeated reallocations.
     let mut starts = Vec::with_capacity((bytes.len() / 48).max(16));
     starts.push(0);
     for pos in memchr::memchr_iter(b'\n', bytes) {
@@ -229,8 +199,6 @@ struct ShardInner {
     bytes: usize,
 }
 
-/// Each shard occupies its own 64-byte cache line to avoid false sharing
-/// across worker threads.
 #[repr(C, align(64))]
 struct CacheShard {
     inner: RwLock<ShardInner>,
@@ -244,7 +212,6 @@ impl Default for CacheShard {
     }
 }
 
-/// Sharded, cache-line-aligned, `stat`-validated file content cache.
 pub struct FileContentCache {
     shards: Box<[CacheShard; NUM_SHARDS]>,
     max_bytes_per_shard: usize,
@@ -273,9 +240,6 @@ impl FileContentCache {
         &self.shards[idx]
     }
 
-    /// Return a `stat`-validated cached file, loading and indexing from disk on
-    /// miss or modification. Rejects binary files (containing NUL bytes or
-    /// invalid UTF-8) with an `InvalidData` error.
     pub fn get_or_load(&self, path: &Path) -> io::Result<Arc<CachedFile>> {
         let meta = fs::metadata(path)?;
         if meta.is_dir() {
@@ -287,7 +251,6 @@ impl FileContentCache {
         let stamp = StatStamp::from_metadata(&meta);
         let shard = self.shard_for(path);
 
-        // Fast path: read-locked stat-stamp match.
         {
             let guard = shard.inner.read();
             if let Some(entry) = guard.entries.get(path) {
@@ -297,7 +260,6 @@ impl FileContentCache {
             }
         }
 
-        // Slow path: read from disk outside the shard lock.
         let bytes = fs::read(path)?;
         let content = decode_text_bytes(bytes, path)?;
         let file = CachedFile::build(stamp, content);
@@ -309,9 +271,6 @@ impl FileContentCache {
         Ok(file)
     }
 
-    /// Immediately populate the cache after `write` or `edit` so subsequent
-    /// reads hit RAM with zero disk I/O. Returns the newly built `Arc<CachedFile>`
-    /// so the search index can share the exact same allocation.
     pub fn put_after_write(&self, path: &Path, content: String) -> Option<Arc<CachedFile>> {
         let Ok(meta) = fs::metadata(path) else {
             self.invalidate(path);
@@ -328,8 +287,6 @@ impl FileContentCache {
         Some(file)
     }
 
-    /// Share an already-loaded `Arc<CachedFile>` (e.g. loaded by the search
-    /// indexer) with the read cache if it fits within the per-file size cap.
     pub fn insert_loaded(&self, path: &Path, file: Arc<CachedFile>) {
         if file.stamp.size <= MAX_CACHED_FILE_BYTES {
             let shard = self.shard_for(path);
@@ -337,7 +294,6 @@ impl FileContentCache {
         }
     }
 
-    /// Evict a single path from the cache.
     pub fn invalidate(&self, path: &Path) {
         let shard = self.shard_for(path);
         let mut guard = shard.inner.write();
@@ -346,7 +302,6 @@ impl FileContentCache {
         }
     }
 
-    /// Clear all cached entries across all shards.
     pub fn clear(&self) {
         for shard in self.shards.iter() {
             let mut guard = shard.inner.write();
@@ -366,7 +321,6 @@ impl FileContentCache {
         }
         guard.bytes = guard.bytes.saturating_add(entry_bytes);
 
-        // FIFO eviction when the shard exceeds its memory budget.
         while guard.bytes > self.max_bytes_per_shard {
             let Some(evict_path) = guard.order.pop_front() else {
                 break;
@@ -379,7 +333,6 @@ impl FileContentCache {
 }
 
 fn decode_text_bytes(bytes: Vec<u8>, path: &Path) -> io::Result<String> {
-    // Reject obvious binary files quickly using SIMD memchr on the first 8 KiB.
     let probe = &bytes[..bytes.len().min(8192)];
     if memchr::memchr(0, probe).is_some() {
         return Err(io::Error::new(
@@ -416,11 +369,9 @@ mod tests {
         assert_eq!(first.line_count(), 3);
         assert_eq!(first.line_text(2), Some("beta"));
 
-        // Second read must return the exact same Arc allocation (cache hit).
         let second = cache.get_or_load(&file).unwrap();
         assert!(Arc::ptr_eq(&first, &second));
 
-        // External write changes size -> stat stamp mismatch -> reloads cleanly.
         fs::write(&file, "alpha\nbeta-updated\ngamma\ndelta\n").unwrap();
         let third = cache.get_or_load(&file).unwrap();
         assert!(!Arc::ptr_eq(&first, &third));

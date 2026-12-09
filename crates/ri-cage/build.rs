@@ -1,6 +1,3 @@
-//! Builds the ri-cage-ebpf crate for the bpf target and exposes the
-//! artifact in OUT_DIR (Linux only — eBPF enforcement is gateway-only).
-
 fn main() -> anyhow::Result<()> {
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
     #[cfg(feature = "linux-ebpf")]
@@ -16,10 +13,6 @@ fn build_ebpf() -> anyhow::Result<()> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
 
-    // ri-cage-ebpf is excluded from the workspace (it builds for the bpf
-    // target). Current cargo rejects `--features` for a package outside the
-    // workspace, so this invokes nightly cargo directly and does not pass
-    // `--features`. The eBPF bin is not feature-gated.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ri-cage-ebpf");
     println!("cargo:rerun-if-changed={}", root.display());
     println!("cargo:rerun-if-env-changed=AYA_BUILD_SKIP");

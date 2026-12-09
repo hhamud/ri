@@ -1,5 +1,3 @@
-//! Tests for Context Engineering feature
-
 use ri_sdk::session::ChatMessageWrapper;
 
 #[test]
