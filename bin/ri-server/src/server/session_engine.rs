@@ -133,6 +133,9 @@ const BASE_SYSTEM_PROMPT: &str = concat!(
     "\n",
     include_str!("../../../../prompts/system/70-plan-and-execute.md"),
     "\n",
+    // The code shape, before the prose: a turn reads these while it edits.
+    include_str!("../../../../prompts/system/80-code.md"),
+    "\n",
     // Last, because the model reads the style rules closest to the turn it is
     // about to write.
     include_str!("../../../../prompts/system/90-writing.md"),
@@ -2077,6 +2080,34 @@ mod tests {
     }
 
     #[test]
+    fn base_system_prompt_carries_the_code_guide() {
+        // The repairs every session had to make are the tells this section
+        // names: a sentinel standing in for a missing state, an error that is a
+        // `&'static str`, a test that skipped itself, a gate nobody ran.
+        for needle in [
+            "## Writing code",
+            "Read before you write",
+            "If two parameters can disagree, they are one enum",
+            "No sentinel values",
+            "`Result<T, &'static str>`",
+            "A gate that was already red is part of the work",
+            "Every fix ships with a test that fails without it",
+            "never assume a character is one byte",
+            "Move blocking work off the async runtime",
+        ] {
+            assert!(
+                BASE_SYSTEM_PROMPT.contains(needle),
+                "base prompt must keep the code guide's {needle}"
+            );
+        }
+        // Silencing a lint is allowed to be a local claim, never a habit.
+        assert!(
+            BASE_SYSTEM_PROMPT.contains("make the claim local"),
+            "the code guide must scope an allow to the item that needs it"
+        );
+    }
+
+    #[test]
     fn base_system_prompt_keeps_a_blank_line_between_fragments() {
         // The fragments are joined with "\n" and each file ends with one, which
         // is what separates Markdown sections. A file saved without its trailing
@@ -2089,6 +2120,7 @@ mod tests {
             "## Workspaces",
             "## Git and review",
             "## Plan and execute",
+            "## Writing code",
         ] {
             assert!(
                 BASE_SYSTEM_PROMPT.contains(&format!("\n\n{heading}")),
