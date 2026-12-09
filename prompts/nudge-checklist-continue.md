@@ -1,0 +1,1 @@
+The execution checklist is still working. Continue with the next useful tool call, or publish execution_plan as clarifying/blocked if input or authorization is genuinely required. Publish complete only after implementation and validation. Do not ask for approval merely because a checklist item finished.

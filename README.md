@@ -17,6 +17,14 @@ A Rust AI coding agent with a sandboxed tool runtime, SQLite session store, and 
 
 `crates/ri-cage-ebpf` is excluded from the default workspace and built with nightly Rust + `bpf-linker` on Linux.
 
+## Prompts
+
+Every agent prompt (the session system prompt and its sections, the subagent role
+instructions, the compaction summarizer, the vision describer, the turn nudges) lives as
+Markdown under [`prompts/`](prompts/) and is compiled in with `include_str!`. Edit the
+`.md` file, rebuild, and the change ships. [`prompts/README.md`](prompts/README.md) maps
+each file to the code that loads it.
+
 ## Installation
 
 ### Prerequisites

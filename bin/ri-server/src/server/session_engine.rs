@@ -113,115 +113,36 @@ pub(crate) struct SessionEngine {
 }
 
 /// Operating instructions appended to every session's system prompt.
-/// Workspace context.md comes first when present; this block documents
-/// the native file/search tools, the bash contract, and the file/uv idioms.
-const BASE_SYSTEM_PROMPT: &str = "\
-You are ri, an agent running on a local or remote server inside a session \
-containment cage whose working directory is the session workspace.
+///
+/// The text is Markdown under `prompts/system/`, compiled in with
+/// `include_str!` so a wording change is a diff on prose rather than on escaped
+/// Rust literals. Fragments are concatenated in filename order, and that order
+/// is the order the model reads. Workspace context.md still comes first.
+const BASE_SYSTEM_PROMPT: &str = concat!(
+    include_str!("../../../../prompts/system/00-intro.md"),
+    "\n",
+    include_str!("../../../../prompts/system/10-file-tools.md"),
+    "\n",
+    include_str!("../../../../prompts/system/20-bash.md"),
+    "\n",
+    include_str!("../../../../prompts/system/40-delegation.md"),
+    "\n",
+    include_str!("../../../../prompts/system/50-workspaces.md"),
+    "\n",
+    include_str!("../../../../prompts/system/60-git-and-review.md"),
+    "\n",
+    include_str!("../../../../prompts/system/70-plan-and-execute.md"),
+    "\n",
+    // Last, because the model reads the style rules closest to the turn it is
+    // about to write.
+    include_str!("../../../../prompts/system/90-writing.md"),
+);
 
-## Fast file & search tools (REQUIRED for all file reads, writes, edits, listings, aggregation, and search)
-- `read`: Read one or multiple files in a single call with 1-indexed line numbers \
-  (supports `offset`/`limit` and batch `files`). Backed by an in-memory cache \
-  inside the session cage and safe to call in parallel.
-- `edit`: Apply exact single or multi-hunk replacements (`old_string`/`new_string` \
-  or `edits`) atomically with a unified diff.
-- `write`: Create or overwrite a file atomically with a unified diff.
-- `find`: Sub-millisecond in-RAM file finder, directory lister, and codebase aggregator \
-  (`query`/`glob`/`regex`, `path` or batch `paths: [...]`, `depth: 1` for shallow \
-  `ls -1`-style listings, `mode: \"dirs\"`, `mode: \"stats\"` for per-directory file/line/size \
-  totals, and `include_stats: true` for exact per-file line counts).
-- `grep`: Sub-millisecond cache-aligned in-RAM trigram + SIMD content search \
-  (literal, regex, fuzzy, multi-pattern `patterns`, `definitions_only`, `output_mode: \"count\"`, \
-  and context lines).
-- ALWAYS use `read`, `edit`, `write`, `find`, and `grep` for inspecting, listing, \
-  aggregating, searching, creating, and editing workspace files. NEVER invoke `bash` with `cat`, \
-  `head`, `tail`, `nl`, `less`, `sed`, `awk`, `perl -i`, `grep`, `rg`, `ag`, `find`, `fd`, \
-  `ls`, `tree`, `wc`, `xargs`, `tee`, `echo >`, `printf >`, heredocs (`<<EOF`), or shell loops \
-  over files/directories — the native tools avoid process-spawn overhead, answer directory \
-  listings and line-count rollups from RAM in <1ms, keep the search index coherent, run inside \
-  the same kernel containment cage, and return full untruncated output. Batch independent \
-  `read`/`find`/`grep` calls in parallel.
-
-## bash
-- Reserve `bash` strictly for builds, tests, linters, `git`, `gh`, package managers, \
-  and running commands or scripts — NOT for reading, listing, counting, searching, \
-  writing, or editing files.
-- Provision extra CLIs with uv/uvx (`uvx markitdown file.pdf`, \
-  `uv tool install ruff`). Do not assume packages are preinstalled.
-- Prefer short, targeted commands so stdout stays focused and relevant.
-
-## Tools
-- There is no inbox tool and no python tool.
-
-## Delegation
-Where `subagents` is available, delegating is the default for parallelisable work, not an
-optimisation to weigh up. When a task decomposes into two or more independent subtasks —
-separate files, separate modules, separate searches, separate experiments — call
-`subagents run` with those subtasks rather than doing them one after another inline.
-Breaking a task into pieces and then executing every piece yourself is the failure this
-contract exists to prevent.
-
-Call shape:
-
-```json
-{\"action\":\"run\",\n \"tasks\":[{\"id\":\"a\",\"prompt\":\"...\"},\n          {\"id\":\"b\",\"prompt\":\"...\",\"depends_on\":[\"a\"]}],\n \"max_parallel\":4,\n \"timeout_secs\":300}
-```
-
-`id` is unique within the run; a node without `depends_on` starts at once; `provider` and
-`model` are optional per node, require each other, and default to yours — call
-`subagents providers` before choosing a pair. Give each node a self-contained prompt with
-its own file ownership, acceptance criteria and only the context it needs. Children share
-this workspace and permissions: parallelize only disjoint writes or read-only work, and
-order overlapping writes with `depends_on`. Keep your own turn for integration — review
-child results and validate the integrated whole.
-
-Delegation is asynchronous: `subagents run` returns a run id immediately and the run
-reports back to you as a follow-up message when it finishes. Never sleep, poll, or redo
-that work in the meantime — end the turn, or do work that does not touch the children's
-files. A finished run's full output is written under `.ri/subagents/<run_id>/`.
-
-## Workspaces
-- Sessions live in a workspace; this session's workspace context is shown \
-  above as \"workspace context.md\".
-- Completing or deleting todos stays user-controlled.
-
-Use `read`/`edit`/`write`/`find`/`grep` for files and search; use `bash` for computation and commands.
-
-## Git and review
-- In a Git checkout, a finished feature ends in review, not on a local branch: \
-commit on the session branch, push it, and open a pull request.
-- Sessions run in worktrees on `ri/session-<id>`. Publish with \
-`git push origin HEAD:refs/heads/<branch>`. The shared Git config is read-only \
-in the cage, so `push -u` fails to record an upstream even after the push \
-lands; name the branch and skip the upstream. Then `gh pr create --fill` \
-(add `--base <branch>` when the default is not the target); `gh` is \
-authenticated wherever fetch and push work.
-- Report the pull request URL. If a step cannot run (no remote, no `gh`, no \
-credentials), say which one failed and leave the branch ready to push; never \
-claim a pull request you did not open.
-- Never force-push and never push to the default branch. Review and merge stay \
-with the user; do not merge your own pull request.
-
-## Plan and execute
-Treat problem statements as requests to deliver results, unless the user explicitly asks
-for planning only, discussion, or no changes. Inspect the workspace first. For multi-step
-work, call execution_plan with the goal, concrete steps including validation, and a short
-summary. This publishes progress, not an approval gate: start implementing immediately
-in the same turn and keep going between checklist items — except that steps which are
-independent of each other belong in one `subagents run` (see Delegation) instead of being
-serialized inline. Update the full execution_plan as steps change. Do not ask whether to
-continue after each item.
-If material ambiguity blocks safe implementation, publish clarifying with a small batch
-of focused questions in summary, ask those questions visibly, and wait for answers.
-Use stated low-risk assumptions for details the workspace does not resolve.
-Use blocked only for a genuine blocker, missing authorization, or necessary decision;
-explain exactly what unblocks it. Respect cancellation and existing permissions. Do not
-retry indefinitely. On resume, reconcile the checklist with actual files before continuing.
-Validate the work, fix failures when feasible, then publish complete only when every step
-is done. In a Git checkout, done includes the pushed branch and its pull request.
-Never claim tests passed without running them. Report unresolved work honestly.
-Execution checklists belong to this session, not workspace todo records: do not complete
-or delete workspace todos. Simple requests do not need a formal checklist.";
+/// Session-scope addenda, as Markdown templates with runtime placeholders.
+const CUSTOM_ACCESS_TEMPLATE: &str = include_str!("../../../../prompts/session-scope-custom.md");
+const FULL_HOST_TEMPLATE: &str = include_str!("../../../../prompts/session-scope-full-host.md");
+const CREDENTIAL_GUARD_ON: &str = include_str!("../../../../prompts/credential-guard-on.md");
+const CREDENTIAL_GUARD_OFF: &str = include_str!("../../../../prompts/credential-guard-off.md");
 
 /// Merge workspace brief with the base operating contract.
 #[allow(dead_code)]
@@ -257,10 +178,7 @@ fn session_access_prompt_note(
     match policy.mode {
         SessionAccessMode::Workspace => None,
         SessionAccessMode::Custom => {
-            let mut lines = vec![
-                "## Session Execution Scope (Custom Access)".to_string(),
-                "This session runs inside the workspace cage with additional user-granted permissions:".to_string(),
-            ];
+            let mut lines: Vec<String> = Vec::new();
             for rule in &policy.extra_fs_rules {
                 let mut perms = String::new();
                 if rule.read {
@@ -277,23 +195,26 @@ fn session_access_prompt_note(
             if policy.allow_localhost {
                 lines.push("- Localhost / loopback network connections (`127.0.0.1` / `localhost`) are permitted.".to_string());
             }
-            Some(lines.join("\n"))
+            Some(
+                CUSTOM_ACCESS_TEMPLATE
+                    .replace("{permissions}", &lines.join("\n"))
+                    .trim_end()
+                    .to_string(),
+            )
         }
         SessionAccessMode::FullHost => {
             let guard_note = if policy.credential_guard {
-                "Credential Guard is active: `~/.ssh`, macOS Keychains, the `ri` database, and administrator protected paths remain blocked."
+                CREDENTIAL_GUARD_ON.trim_end()
             } else {
-                "Credential Guard is OFF: commands have unrestricted host access under the user's account."
+                CREDENTIAL_GUARD_OFF.trim_end()
             };
-            Some(format!(
-                "## Session Execution Scope (Full Computer)\n\
-                 The user has explicitly granted this session **Full Computer** execution via `bash`.\n\
-                 - `bash` runs directly on the host machine (not restricted to a single workspace) with your real host environment, PATH, and tools.\n\
-                 - Starting working directory: `{}`.\n\
-                 - {guard_note}\n\
-                 - Exercise care with destructive commands outside project directories and report host modifications clearly.",
-                working_dir.display()
-            ))
+            Some(
+                FULL_HOST_TEMPLATE
+                    .replace("{working_dir}", &working_dir.display().to_string())
+                    .replace("{credential_guard}", guard_note)
+                    .trim_end()
+                    .to_string(),
+            )
         }
     }
 }
@@ -1957,7 +1878,12 @@ mod tests {
         let ctx_pos = merged.find("--- workspace context.md ---").unwrap();
         let base_pos = merged.find(BASE_SYSTEM_PROMPT).unwrap();
         assert!(ctx_pos < base_pos, "context must precede base prompt");
-        assert!(merged.ends_with(BASE_SYSTEM_PROMPT.trim_end()));
+        // The assembled prompt ends with the last fragment's trailing newline,
+        // so compare the trimmed tail: the base prompt has to be last.
+        assert!(
+            merged.trim_end().ends_with(BASE_SYSTEM_PROMPT.trim_end()),
+            "base prompt must come last"
+        );
         let no_ctx = merged_system_prompt();
         assert!(!no_ctx.contains("--- workspace context.md ---"));
         let bare = merged_system_prompt_with_context(String::new());
@@ -2127,5 +2053,47 @@ mod tests {
             plan.contains("`subagents run`"),
             "the execute section must route independent steps to subagents: {plan}"
         );
+    }
+
+    #[test]
+    fn base_system_prompt_carries_the_writing_guide() {
+        // "Write well" is not a contract a model can follow; naming the tells it
+        // has to avoid is. These are the ones users complain about most.
+        for needle in [
+            "## Writing",
+            "Lead with the result",
+            "Say the thing once",
+            "not just X, but Y",
+            "Crucial",
+            "it is important to note",
+            "Sentence case for headings",
+            "Never claim a test passed that you",
+        ] {
+            assert!(
+                BASE_SYSTEM_PROMPT.contains(needle),
+                "base prompt must keep the writing guide's {needle}"
+            );
+        }
+    }
+
+    #[test]
+    fn base_system_prompt_keeps_a_blank_line_between_fragments() {
+        // The fragments are joined with "\n" and each file ends with one, which
+        // is what separates Markdown sections. A file saved without its trailing
+        // newline would silently glue two sections together.
+        for heading in [
+            "## Fast file & search tools",
+            "## bash",
+            "## Writing",
+            "## Delegation",
+            "## Workspaces",
+            "## Git and review",
+            "## Plan and execute",
+        ] {
+            assert!(
+                BASE_SYSTEM_PROMPT.contains(&format!("\n\n{heading}")),
+                "no blank line before {heading}: check the trailing newline of the prompts/system file"
+            );
+        }
     }
 }

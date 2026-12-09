@@ -1,0 +1,1 @@
+Describe this image in thorough detail. Include all visible elements, text (transcribe verbatim), layout, colors, people, objects, and any relevant context that would help someone understand the image without seeing it.
