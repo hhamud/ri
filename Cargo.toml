@@ -100,8 +100,6 @@ libc = "0.2"
 # of ri-desktop is 3.2-3.4 s and of ri-server ~2 s. Shipped artifacts
 # opt out with CARGO_PROFILE_RELEASE_INCREMENTAL=false (see justfile) so
 # packaging stays a clean, fully optimised build.
-#
-# Measured in docs/compile-latency.md.
 [profile.release]
 debug = 1
 incremental = true
