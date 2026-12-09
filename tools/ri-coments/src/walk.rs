@@ -1,3 +1,4 @@
+// coments:allow: the skip list and the symlink stance need their rationale written down.
 //! Directory walk that finds Rust sources, skipping build output and scratch.
 //!
 //! Deliberately std-only and symlink-shy: the workspace has a `target/` with

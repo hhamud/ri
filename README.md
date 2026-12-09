@@ -123,7 +123,13 @@ FAIL   crates/ri-session/src/lib.rs  40 -> 43 (+3, doc +2, comment +1)
 ```
 
 Escape hatches: a `// coments:allow` line in the file, `RI_SKIP_COMENTS=1`, or
-`git commit --no-verify`. The hook deliberately **fails open** — a missing
+`git commit --no-verify`. The marker takes an optional reason, which the gate
+echoes back — `// coments:allow: drops every capability before exec` — so an
+exemption explains itself where it is granted; `ri-coments`' own sources carry
+one, because the tool is the one thing in the tree that has to be about
+comments.
+
+The hook deliberately **fails open** — a missing
 `cargo`, an unbuilt workspace or an offline checkout prints a warning and lets
 the commit through, because a broken toolchain must never block work; CI still
 runs the gate. Merge commits are skipped (their content was reviewed already);

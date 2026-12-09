@@ -1,3 +1,4 @@
+// coments:allow: the fixtures are the input under test, so the header states what they prove.
 //! Lexer fixtures: every case here is something a naive `//`-scanner gets wrong.
 //!
 //! The interesting failures are not "did it find the comment" but "did it eat

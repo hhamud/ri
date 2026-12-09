@@ -1,3 +1,4 @@
+// coments:allow: this tool documents itself, and this header is the argument for its existence.
 //! `ri-coments` — report, gate and strip comments and doc comments.
 //!
 //! Comments are not part of the AST: `rustc` drops them while lexing, so no
@@ -319,8 +320,8 @@ fn gate(
                 None => continue,
             },
         };
-        if head.lines().any(|line| line.trim() == "// coments:allow") {
-            allowed.push(path.clone());
+        if let Some(reason) = allow_reason(&head) {
+            allowed.push((path.clone(), reason.to_string()));
             continue;
         }
         let base_src = git_show(&before_rev, path)?;
@@ -332,8 +333,12 @@ fn gate(
     }
 
     if !allowed.is_empty() && !quiet {
-        for path in &allowed {
-            println!("allow  {}  (`// coments:allow`)", show(path));
+        for (path, reason) in &allowed {
+            if reason.is_empty() {
+                println!("allow  {}  (`// coments:allow`)", show(path));
+            } else {
+                println!("allow  {}  (`// coments:allow`: {reason})", show(path));
+            }
         }
     }
 
@@ -368,7 +373,8 @@ fn gate(
     println!(
         "{} file(s) added comments or doc comments. Remove them, or add a \
          `// coments:allow` line to the file if it needs prose comments \
-         (sandbox/security rationale, for example). `git commit --no-verify` \
+         (sandbox/security rationale, for example), with the reason after the \
+         marker so the exemption explains itself. `git commit --no-verify` \
          bypasses this check.",
         offenders.len()
     );
@@ -525,6 +531,26 @@ fn git_show_spec(spec: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     Ok(String::from_utf8(output.stdout).ok())
+}
+
+/// The reason recorded by a `// coments:allow` line, if the source carries one.
+///
+/// The marker may be followed by prose so an exemption explains itself, as in
+/// `// coments:allow: drops every capability from the helper`. Only the marker
+/// at the start of a comment counts: `// coments:allowance` and a `coments:allow`
+/// mentioned mid-sentence are ordinary comments.
+fn allow_reason(src: &str) -> Option<&str> {
+    src.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("// coments:allow")?;
+        match rest.chars().next() {
+            None => Some(""),
+            Some(sep) if !sep.is_alphanumeric() => Some(
+                rest.trim_start_matches([' ', '\t', ':', '\u{2014}', '-'])
+                    .trim(),
+            ),
+            Some(_) => None,
+        }
+    })
 }
 
 /// Path as typed by the user: no `./` noise in reports.

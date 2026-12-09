@@ -1,3 +1,4 @@
+// coments:allow: the classification rules are subtle enough to need prose and a citation.
 //! Comment scanning, classification and removal for Rust sources.
 //!
 //! Classification follows the [Rust Reference]: `///` and `/** … */` are outer
