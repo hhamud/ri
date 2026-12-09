@@ -11,24 +11,70 @@
 #   RI_DESKTOP_CARGO   # Cargo invocation for Rust 1.98+ crates (default: auto)
 #   RI_CAGE_SOCKET     # Linux ripd control socket (default: /run/ri-cage/ripd.sock)
 
-# Select Cargo toolchain for crates requiring Rust 1.98+ (ri-desktop, ri-cage-ebpf).
-# Uses default `cargo` when rustc >= 1.98, otherwise falls back to `cargo +nightly`.
+# Select the Cargo invocation for crates that need Rust 1.98+ (ri-desktop, ri-cage-ebpf).
+#     `gpui-pre-macos` calls `Option::map_or_default`, so a 1.97 rustc rejects the
+#     dependency with E0658 before reaching our code.
+# Order: RI_DESKTOP_CARGO, then the rustc on PATH when it is new enough, then a
+# nightly known to rustup, then a nightly toolchain directory found on disk (rustup's
+# CLI is not always installed -- Nix, distro packages, a `PATH`-only toolchain), and
+# finally a command that fails with the install hint instead of that E0658.
 desktop_cargo := shell('''
     export PATH="$HOME/.cargo/bin:$PATH"
+    toolchains="${RUSTUP_HOME:-$HOME/.rustup}/toolchains"
+
+    # True for any nightly rustc, or a stable one of 1.98 or newer.
+    new_enough() {
+        [ -n "${1:-}" ] || return 1
+        ver="$("$1" --version 2>/dev/null | awk '{print $2}')"
+        case "$ver" in
+            *nightly*) return 0 ;;
+        esac
+        major="${ver%%.*}"
+        rest="${ver#*.}"
+        minor="${rest%%.*}"
+        case "$major:$minor" in
+            ''|*[!0-9:]*|:*|*:) return 1 ;;
+        esac
+        [ "$major" -gt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -ge 98 ]; }
+    }
+
+    # Print the bin directory of a toolchain that is good enough, looking on PATH
+    # first and then in the rustup toolchains directory. Probed by running rustc, so
+    # it works without rustup's CLI and without being able to list the directory.
+    new_enough_bin() {
+        old_ifs="$IFS"
+        IFS=:
+        for dir in $PATH; do
+            if new_enough "$dir/rustc"; then
+                IFS="$old_ifs"
+                printf '%s' "$dir"
+                return 0
+            fi
+        done
+        IFS="$old_ifs"
+        for dir in "$toolchains"/nightly*/bin; do
+            if new_enough "$dir/rustc"; then
+                printf '%s' "$dir"
+                return 0
+            fi
+        done
+        return 1
+    }
+
     if [ -n "${RI_DESKTOP_CARGO:-}" ]; then
         printf '%s' "$RI_DESKTOP_CARGO"
-        exit 0
-    fi
-    ver="$(rustc --version 2>/dev/null | awk '{print $2}')"
-    major="${ver%%.*}"
-    rest="${ver#*.}"
-    minor="${rest%%.*}"
-    if [ "${major:-0}" -gt 1 ] || { [ "${major:-0}" -eq 1 ] && [ "${minor:-0}" -ge 98 ]; }; then
+    elif new_enough "$(command -v rustc)"; then
         printf 'cargo'
-    elif rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+    elif command -v rustup >/dev/null 2>&1 && rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
         printf 'cargo +nightly'
+    elif bin="$(new_enough_bin)"; then
+        if [ -x "$bin/cargo" ]; then
+            printf 'env RUSTC=%s %s' "$bin/rustc" "$bin/cargo"
+        else
+            printf 'env RUSTC=%s cargo' "$bin/rustc"
+        fi
     else
-        printf 'cargo'
+        printf "sh -c 'echo \"ri-desktop needs Rust 1.98+ or nightly; install it with: rustup toolchain install nightly\" >&2; exit 1'"
     fi
 ''')
 
