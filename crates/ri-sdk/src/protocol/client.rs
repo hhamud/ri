@@ -525,6 +525,50 @@ mod tests {
     }
 
     #[test]
+    fn workspace_diff_request_roundtrips() {
+        let request = ClientMessage::WorkspaceFileAction {
+            action: crate::protocol::WorkspaceFileActionPayload::GetWorkspaceDiff {
+                workspace_id: "ws-1".into(),
+                session_id: Some("s-1".into()),
+            },
+        };
+        let encoded = serde_json::to_value(&request).unwrap();
+        assert_eq!(encoded["type"], "workspace_file_action");
+        assert_eq!(encoded["payload"]["action"]["op"], "get_workspace_diff");
+        assert_eq!(encoded["payload"]["action"]["args"]["workspace_id"], "ws-1");
+        assert_eq!(encoded["payload"]["action"]["args"]["session_id"], "s-1");
+        let ClientMessage::WorkspaceFileAction {
+            action:
+                crate::protocol::WorkspaceFileActionPayload::GetWorkspaceDiff {
+                    workspace_id,
+                    session_id,
+                },
+        } = serde_json::from_value(encoded).unwrap()
+        else {
+            panic!("expected get_workspace_diff");
+        };
+        assert_eq!(workspace_id, "ws-1");
+        assert_eq!(session_id.as_deref(), Some("s-1"));
+
+        // A workspace-wide diff omits `session_id` entirely.
+        let raw = r#"{"type": "workspace_file_action",
+                      "payload": {"action": {"op": "get_workspace_diff",
+                                           "args": {"workspace_id": "ws-1"}}}}"#;
+        let ClientMessage::WorkspaceFileAction {
+            action:
+                crate::protocol::WorkspaceFileActionPayload::GetWorkspaceDiff {
+                    workspace_id,
+                    session_id,
+                },
+        } = serde_json::from_str(raw).expect("decode a workspace-wide diff request")
+        else {
+            panic!("expected get_workspace_diff");
+        };
+        assert_eq!(workspace_id, "ws-1");
+        assert!(session_id.is_none());
+    }
+
+    #[test]
     fn missing_or_null_serper_key_clears_it() {
         for raw in [
             r#"{"type":"set_serper_key","payload":{}}"#,

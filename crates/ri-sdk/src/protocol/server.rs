@@ -436,6 +436,13 @@ pub enum ServerMessage {
     WorkspaceFilesUpdated {
         workspace_id: String,
     },
+
+    /// Answer to `workspace_file_action` / `get_workspace_diff`: the raw
+    /// working-tree diff, or `is_git_repo: false` when there is no repository.
+    #[serde(rename = "workspace_diff")]
+    WorkspaceDiff {
+        diff: crate::protocol::workspace::WorkspaceDiffData,
+    },
     GithubOperationFailed {
         code: ErrorCode,
         message: String,
@@ -709,6 +716,52 @@ mod tests {
     use super::*;
     use crate::config::ThinkingLevel;
     use crate::protocol::client::ClientMessage;
+
+    #[test]
+    fn workspace_diff_response_roundtrips() {
+        let diff = crate::protocol::workspace::WorkspaceDiffData {
+            workspace_id: "ws-1".into(),
+            is_git_repo: true,
+            root_dir: "/repos/project".into(),
+            branch: Some("ri/session-1".into()),
+            diff: "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+                .into(),
+            stat: " a.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n".into(),
+            untracked: vec!["notes.txt".into()],
+            truncated: false,
+            error: None,
+        };
+        let encoded = serde_json::to_value(ServerMessage::WorkspaceDiff { diff: diff.clone() })
+            .expect("serialize workspace_diff");
+        assert_eq!(encoded["type"], "workspace_diff");
+        assert_eq!(encoded["payload"]["diff"]["workspace_id"], "ws-1");
+        assert_eq!(encoded["payload"]["diff"]["is_git_repo"], true);
+        assert_eq!(encoded["payload"]["diff"]["root_dir"], "/repos/project");
+        assert_eq!(encoded["payload"]["diff"]["branch"], "ri/session-1");
+        assert_eq!(encoded["payload"]["diff"]["truncated"], false);
+        assert!(encoded["payload"]["diff"].get("error").is_none());
+
+        match serde_json::from_value(encoded).expect("decode workspace_diff") {
+            ServerMessage::WorkspaceDiff { diff: decoded } => assert_eq!(decoded, diff),
+            other => panic!("expected workspace_diff, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn workspace_diff_tolerates_a_minimal_payload() {
+        let raw = r#"{"type": "workspace_diff",
+                      "payload": {"diff": {"workspace_id": "ws-1", "is_git_repo": false}}}"#;
+        match serde_json::from_str::<ServerMessage>(raw).expect("decode a non-repository answer") {
+            ServerMessage::WorkspaceDiff { diff } => {
+                assert!(!diff.is_git_repo);
+                assert!(diff.diff.is_empty());
+                assert!(diff.untracked.is_empty());
+                assert!(!diff.truncated);
+                assert!(diff.branch.is_none() && diff.error.is_none());
+            }
+            other => panic!("expected workspace_diff, got {other:?}"),
+        }
+    }
 
     #[test]
     fn server_config_reports_key_presence_but_never_the_key() {

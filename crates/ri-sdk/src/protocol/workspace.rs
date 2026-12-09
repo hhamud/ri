@@ -130,6 +130,46 @@ pub enum WorkspaceFileAction {
     Upload,
     Delete,
     Restore,
+    Diff,
+}
+
+/// The working-tree diff of a workspace or of one of its session worktrees.
+///
+/// The patch itself travels as one raw unified-diff string (`diff`) exactly as
+/// `git diff --no-color --no-ext-diff -U3 HEAD` prints it; clients parse it
+/// themselves. Nothing here is a parsed diff.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceDiffData {
+    pub workspace_id: String,
+    /// False when the resolved directory is not inside a git working tree; the
+    /// remaining fields are then empty and `error` stays `None`.
+    #[serde(default)]
+    pub is_git_repo: bool,
+    /// Canonical directory that was diffed: the session worktree's working
+    /// directory when a worktree was resolved, otherwise the workspace root.
+    #[serde(default)]
+    pub root_dir: String,
+    /// Current branch, absent for a detached HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Raw unified diff of every tracked change against `HEAD` (staged and
+    /// unstaged). Cut at the server's patch cap; see `truncated`.
+    #[serde(default)]
+    pub diff: String,
+    /// `git diff --stat` of the same change set, for a compact summary.
+    #[serde(default)]
+    pub stat: String,
+    /// Untracked paths as `git status --porcelain` reports them.
+    #[serde(default)]
+    pub untracked: Vec<String>,
+    /// True when `diff` was cut at the server-side patch cap.
+    #[serde(default)]
+    pub truncated: bool,
+    /// Why the diff could not be produced, when git itself failed. The
+    /// envelope-level failure (unknown workspace, git not runnable) arrives as
+    /// `workspace_file_action_failed` instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +196,15 @@ pub enum WorkspaceFileActionPayload {
 
     #[serde(rename = "restore_workspace_file")]
     RestoreWorkspaceFile { workspace_id: String, path: String },
+
+    /// Read the working-tree diff of a workspace, or of the worktree that one
+    /// of its sessions works in when `session_id` names such a session.
+    #[serde(rename = "get_workspace_diff")]
+    GetWorkspaceDiff {
+        workspace_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
