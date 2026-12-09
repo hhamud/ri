@@ -1969,163 +1969,53 @@ mod tests {
     }
 
     #[test]
-    fn base_system_prompt_documents_the_bash_first_contract() {
-        for needle in [
-            "read",
-            "edit",
-            "write",
-            "find",
-            "grep",
-            "NEVER invoke `bash` with `cat`",
-            "`sed`",
-            "`grep`",
-            "untruncated output",
-            "bash",
-            "uv/uvx",
-            "Delegation is asynchronous",
-            "Never sleep, poll, or redo",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
-            );
-        }
-        assert!(
-            !BASE_SYSTEM_PROMPT.contains("head/tail window"),
-            "base prompt must no longer advertise output truncation"
-        );
-    }
+    fn system_prompt_fragments_are_all_concatenated_in_filename_order() {
+        // What the assembly has to get right is mechanical: a fragment on disk
+        // that nobody added to the `concat!` never reaches a model, a file saved
+        // without its trailing newline glues two sections together, and an
+        // out-of-order line reorders the contract the model reads. Asserting
+        // that the prompt contains a sentence someone just wrote checks none of
+        // that, so this walks the directory instead.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prompts/system");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+            .map(|entry| entry.expect("readable entry").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "no fragments under {}", dir.display());
 
-    #[test]
-    fn base_system_prompt_ends_a_feature_in_a_pull_request() {
-        // Sessions run on throwaway `ri/session-<id>` worktrees, so work that
-        // is never pushed and opened for review is work nobody can merge. The
-        // contract has to name the push, the PR, and the hand-off of merge.
-        for needle in [
-            "## Git and review",
-            "git push origin HEAD:refs/heads/",
-            "gh pr create",
-            "pull request URL",
-            "do not merge your own pull request",
-        ] {
+        let mut previous = 0;
+        let last = files.len() - 1;
+        for (index, path) in files.into_iter().enumerate() {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text =
+                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
+            let body = text.trim_end();
+            assert!(!body.is_empty(), "{name} is empty");
             assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
+                text.ends_with('\n') && !text.ends_with("\n\n"),
+                "{name} must end with exactly one newline"
             );
-        }
-    }
-
-    #[test]
-    fn base_system_prompt_tells_the_model_to_delegate_parallelisable_work() {
-        // The machinery is useless if the contract only asks the model to
-        // "choose whether" delegation is worth it: every other capability is
-        // stated as a trigger, so delegation has to be one too.
-        for needle in [
-            "## Delegation",
-            "delegating is the default for parallelisable work",
-            "subagents run",
-            "\"depends_on\":[\"a\"]",
-            "max_parallel",
-            "timeout_secs",
-            "Delegation is asynchronous",
-            "Never sleep, poll, or redo",
-        ] {
+            if index == last {
+                assert!(
+                    BASE_SYSTEM_PROMPT.ends_with(&format!("{body}\n")),
+                    "{name} must be the last fragment in the concat"
+                );
+            } else {
+                assert!(
+                    BASE_SYSTEM_PROMPT.contains(&format!("{body}\n\n")),
+                    "{name} is glued to the fragment after it: the join needs its newline"
+                );
+            }
+            let at = BASE_SYSTEM_PROMPT
+                .find(body)
+                .unwrap_or_else(|| panic!("{name} is not in the BASE_SYSTEM_PROMPT concat"));
             assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
+                at >= previous,
+                "{name} is concatenated out of filename order"
             );
-        }
-        // ...and the hedging that talked the model out of it must stay gone.
-        for discouraged in [
-            "choose whether independent work merits delegation",
-            "Prefer the lowest-overhead useful path",
-        ] {
-            assert!(
-                !BASE_SYSTEM_PROMPT.contains(discouraged),
-                "base prompt must not hedge delegation away: {discouraged}"
-            );
-        }
-        // `## Plan and execute` is the exact moment a task list exists, so it
-        // must point at delegation instead of only telling the model to grind
-        // through the checklist serially.
-        let plan = BASE_SYSTEM_PROMPT
-            .split("## Plan and execute")
-            .nth(1)
-            .expect("base prompt keeps a Plan and execute section");
-        assert!(
-            plan.contains("`subagents run`"),
-            "the execute section must route independent steps to subagents: {plan}"
-        );
-    }
-
-    #[test]
-    fn base_system_prompt_carries_the_writing_guide() {
-        // "Write well" is not a contract a model can follow; naming the tells it
-        // has to avoid is. These are the ones users complain about most.
-        for needle in [
-            "## Writing",
-            "Lead with the result",
-            "Say the thing once",
-            "not just X, but Y",
-            "Crucial",
-            "it is important to note",
-            "Sentence case for headings",
-            "Never claim a test passed that you",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must keep the writing guide's {needle}"
-            );
-        }
-    }
-
-    #[test]
-    fn base_system_prompt_carries_the_code_guide() {
-        // The repairs every session had to make are the tells this section
-        // names: a sentinel standing in for a missing state, an error that is a
-        // `&'static str`, a test that skipped itself, a gate nobody ran.
-        for needle in [
-            "## Writing code",
-            "Read before you write",
-            "If two parameters can disagree, they are one enum",
-            "No sentinel values",
-            "`Result<T, &'static str>`",
-            "A gate that was already red is part of the work",
-            "Every fix ships with a test that fails without it",
-            "never assume a character is one byte",
-            "Move blocking work off the async runtime",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must keep the code guide's {needle}"
-            );
-        }
-        // Silencing a lint is allowed to be a local claim, never a habit.
-        assert!(
-            BASE_SYSTEM_PROMPT.contains("make the claim local"),
-            "the code guide must scope an allow to the item that needs it"
-        );
-    }
-
-    #[test]
-    fn base_system_prompt_keeps_a_blank_line_between_fragments() {
-        // The fragments are joined with "\n" and each file ends with one, which
-        // is what separates Markdown sections. A file saved without its trailing
-        // newline would silently glue two sections together.
-        for heading in [
-            "## Fast file & search tools",
-            "## bash",
-            "## Writing",
-            "## Delegation",
-            "## Workspaces",
-            "## Git and review",
-            "## Plan and execute",
-            "## Writing code",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(&format!("\n\n{heading}")),
-                "no blank line before {heading}: check the trailing newline of the prompts/system file"
-            );
+            previous = at;
         }
     }
 }
