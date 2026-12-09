@@ -6869,6 +6869,7 @@ name = "ri-coments"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clap",
  "rustc_lexer",
 ]
 

@@ -115,45 +115,162 @@ impl Tally {
     }
 }
 
+/// Label used for [`Kind::DocAttr`] hits, which have no comment text of their own.
+const DOC_ATTR_LABEL: &str = "#[doc = \"…\"]";
+
+/// A position in the source, captured when a token starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Anchor {
+    line: usize,
+    col: usize,
+    offset: usize,
+}
+
+/// Where the scanner is, in 1-based line and column terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cursor {
+    line: usize,
+    col: usize,
+}
+
+impl Default for Cursor {
+    fn default() -> Self {
+        // 1-based, like every editor and compiler diagnostic.
+        Cursor { line: 1, col: 1 }
+    }
+}
+
+impl Cursor {
+    fn anchor(self, offset: usize) -> Anchor {
+        Anchor {
+            line: self.line,
+            col: self.col,
+            offset,
+        }
+    }
+
+    /// Advance over one token's text.
+    fn advance(&mut self, text: &str) {
+        for byte in text.bytes() {
+            if byte == b'\n' {
+                self.line += 1;
+                self.col = 1;
+            } else {
+                self.col += 1;
+            }
+        }
+    }
+}
+
+/// Explicit state machine for `#[doc = "…"]`.
+///
+/// `#`, `[`, `doc`, `=` is a token *sequence*. Detecting it by peeking at
+/// `tokens[i + 1]` and `tokens[i + 3]` spreads one idea across three helpers and
+/// a chain of `.get()` calls; as a machine it is four states and one match. It
+/// also recovers on its own: anything unexpected returns to
+/// [`DocAttrState::Idle`], and a fresh `#` starts a new attempt, which is what
+/// keeps `#[doc] #[doc = "x"]` working.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DocAttrState {
+    Idle,
+    /// Saw `#`.
+    Pound(Anchor),
+    /// Saw `#!`.
+    PoundBang(Anchor),
+    /// Saw `#[` or `#![`.
+    Bracket(Anchor),
+    /// Saw `#[doc`.
+    Named(Anchor),
+}
+
+impl DocAttrState {
+    /// Advance over one non-comment, non-whitespace token.
+    ///
+    /// Returns the next state and, when the attribute just completed, the anchor
+    /// of its `#`.
+    fn step(self, token: TokenKind, text: &str, at: Anchor) -> (Self, Option<Anchor>) {
+        use DocAttrState::{Bracket, Idle, Named, Pound, PoundBang};
+        match (self, token) {
+            (Idle, TokenKind::Pound) => (Pound(at), None),
+            (Pound(anchor), TokenKind::OpenBracket) => (Bracket(anchor), None),
+            (Pound(anchor), TokenKind::Not) => (PoundBang(anchor), None),
+            (PoundBang(anchor), TokenKind::OpenBracket) => (Bracket(anchor), None),
+            (Bracket(anchor), TokenKind::Ident) if text == "doc" => (Named(anchor), None),
+            (Named(anchor), TokenKind::Eq) => (Idle, Some(anchor)),
+            // A stray `#` after a dead end starts a new attribute.
+            (_, TokenKind::Pound) => (Pound(at), None),
+            // Anything else abandons the attempt.
+            _ => (Idle, None),
+        }
+    }
+}
+
+/// What a line amounts to once comments are gone. Ordered by strength so
+/// [`mark`] can raise a line with one comparison, and matched on when rendering
+/// so each case is stated once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LineKind {
+    /// Nothing on it.
+    Blank,
+    /// Nothing but a comment: drop the content, keep the newline.
+    CommentOnly,
+    /// Real code, including interior lines of a multi-line literal.
+    Code,
+}
+
 /// Find every comment (and doc attribute) in `src`.
 ///
 /// Byte-accurate: the returned ranges index into `src` unchanged, and string,
 /// char, raw-string, byte-string and lifetime literals are never mistaken for
 /// comments because `tokenize` decides where literals start and end.
+///
+/// A comment is a single token, but a doc *attribute* (`#[doc = "…"]`) is a
+/// token sequence, so the scanner carries one explicit state machine
+/// ([`DocAttrState`]) alongside a position cursor. There is no lookahead and no
+/// remembered index arithmetic: each token either advances the machine or
+/// resets it.
 pub fn comments(src: &str) -> Vec<Comment> {
-    let tokens = tokens(src);
     let mut found = Vec::new();
-    let mut line = 1usize;
-    let mut col = 1usize;
+    let mut cursor = Cursor::default();
+    let mut attr = DocAttrState::Idle;
 
-    for (i, (kind, start, end)) in tokens.iter().enumerate() {
-        let text = &src[*start..*end];
-        let hit = match kind {
-            TokenKind::LineComment => Some(from_line(text)),
-            // `terminated` is false only for a truncated file; still a comment.
-            TokenKind::BlockComment { .. } => Some(from_block(text)),
-            TokenKind::Pound if is_doc_attr(src, &tokens, i) => Some(Kind::DocAttr),
-            _ => None,
-        };
-        if let Some(kind) = hit {
-            found.push(Comment {
-                kind,
-                line,
-                col,
-                range: *start..*end,
+    for (kind, start, end) in tokens(src) {
+        let text = &src[start..end];
+        match kind {
+            // Whitespace neither starts nor breaks an attribute: `# [doc = …]`
+            // is legal Rust, so `#` and `[` may be separated by spaces.
+            TokenKind::Whitespace => {}
+            TokenKind::LineComment => found.push(Comment {
+                kind: from_line(text),
+                line: cursor.line,
+                col: cursor.col,
+                range: start..end,
                 text: first_line(text),
-            });
-        }
-
-        // Advance the position past this token, newlines and all.
-        for byte in text.bytes() {
-            if byte == b'\n' {
-                line += 1;
-                col = 1;
-            } else {
-                col += 1;
+            }),
+            // `terminated` is false only for a truncated file; still a comment.
+            TokenKind::BlockComment { .. } => found.push(Comment {
+                kind: from_block(text),
+                line: cursor.line,
+                col: cursor.col,
+                range: start..end,
+                text: first_line(text),
+            }),
+            _ => {
+                let (next, complete) = attr.step(kind, text, cursor.anchor(start));
+                attr = next;
+                if let Some(anchor) = complete {
+                    found.push(Comment {
+                        kind: Kind::DocAttr,
+                        line: anchor.line,
+                        col: anchor.col,
+                        range: anchor.offset..end,
+                        text: DOC_ATTR_LABEL.to_string(),
+                    });
+                }
             }
         }
+
+        cursor.advance(text);
     }
 
     found
@@ -178,12 +295,40 @@ pub fn tally(src: &str) -> Tally {
 pub fn strip(src: &str) -> String {
     let blanked = blank_comments(src);
     let line_starts = line_starts(src);
-    let found = comments(src);
+    let kinds = classify_lines(src, &line_starts);
 
-    // Which lines still hold real code? A token that spans several lines (a
-    // multi-line string literal, say) protects every line it touches, so its
-    // interior whitespace survives verbatim.
-    let mut has_code = vec![false; line_starts.len()];
+    let mut out = String::with_capacity(src.len());
+    for (i, start) in line_starts.iter().copied().enumerate() {
+        let end = line_starts.get(i + 1).copied().unwrap_or(src.len());
+        match kinds[i] {
+            // Real code: keep the blanked line byte for byte, so every surviving
+            // column stays where the compiler left it.
+            LineKind::Code => out.push_str(&blanked[start..end]),
+            // Nothing but a comment: drop the line's content, keep the newline
+            // so the file's line count does not move.
+            LineKind::CommentOnly => {
+                if end > start && src.as_bytes()[end - 1] == b'\n' {
+                    out.push('\n');
+                }
+            }
+            // Blank already, and not ours to touch: this is also where the
+            // interior of a multi-line string literal survives untouched.
+            LineKind::Blank => out.push_str(&blanked[start..end]),
+        }
+    }
+    out
+}
+
+/// Decide, once, what each line of a file is.
+///
+/// Two passes over the same line index — code wins over comment, comment wins
+/// over blank — rather than a render loop consulting two boolean arrays in
+/// parallel.
+fn classify_lines(src: &str, line_starts: &[usize]) -> Vec<LineKind> {
+    let mut kinds = vec![LineKind::Blank; line_starts.len()];
+
+    // A token that spans several lines (a multi-line string literal, say) marks
+    // every line it touches as code, which is what protects its interior.
     for (kind, start, end) in tokens(src) {
         if matches!(
             kind,
@@ -191,35 +336,31 @@ pub fn strip(src: &str) -> String {
         ) {
             continue;
         }
-        for line in lines_covered(&line_starts, start, end) {
-            has_code[line] = true;
-        }
+        mark(&mut kinds, line_starts, start..end, LineKind::Code);
     }
 
-    // Lines that held nothing but a comment came out as blanks; empty them so
-    // the result has no trailing whitespace.
-    let mut was_comment = vec![false; line_starts.len()];
-    for comment in &found {
+    for comment in comments(src) {
         if comment.kind == Kind::DocAttr {
             continue;
         }
-        for line in lines_covered(&line_starts, comment.range.start, comment.range.end) {
-            was_comment[line] = true;
-        }
+        mark(
+            &mut kinds,
+            line_starts,
+            comment.range,
+            LineKind::CommentOnly,
+        );
     }
 
-    let mut out = String::with_capacity(src.len());
-    for (i, start) in line_starts.iter().copied().enumerate() {
-        let end = line_starts.get(i + 1).copied().unwrap_or(src.len());
-        if !has_code[i] && was_comment[i] {
-            if end > start && src.as_bytes()[end - 1] == b'\n' {
-                out.push('\n');
-            }
-        } else {
-            out.push_str(&blanked[start..end]);
+    kinds
+}
+
+/// Raise every line in `range` to at least `kind` (see [`LineKind`]'s ordering).
+fn mark(kinds: &mut [LineKind], line_starts: &[usize], range: Range<usize>, kind: LineKind) {
+    for line in lines_covered(line_starts, range.start, range.end) {
+        if kind > kinds[line] {
+            kinds[line] = kind;
         }
     }
-    out
 }
 
 /// Replace every comment byte with a space, keeping line structure and offsets.
@@ -347,46 +488,6 @@ fn from_block(text: &str) -> Kind {
     } else {
         Kind::Block
     }
-}
-
-/// Is the `#` at `i` the start of a `#[doc = "…"]` attribute?
-fn is_doc_attr(src: &str, tokens: &[(TokenKind, usize, usize)], i: usize) -> bool {
-    let Some(bracket) = next_significant(tokens, i + 1) else {
-        return false;
-    };
-    if !matches!(tokens[bracket].0, TokenKind::OpenBracket) {
-        // `#![doc = "…"]`
-        if !matches!(tokens[bracket].0, TokenKind::Not) {
-            return false;
-        }
-        let Some(bracket) = next_significant(tokens, bracket + 1) else {
-            return false;
-        };
-        if !matches!(tokens[bracket].0, TokenKind::OpenBracket) {
-            return false;
-        }
-        return doc_eq_after(src, tokens, bracket + 1);
-    }
-    doc_eq_after(src, tokens, bracket + 1)
-}
-
-/// `doc = "…"` starting at or after `from`?
-fn doc_eq_after(src: &str, tokens: &[(TokenKind, usize, usize)], from: usize) -> bool {
-    let Some(name) = next_significant(tokens, from) else {
-        return false;
-    };
-    let (kind, start, end) = tokens[name];
-    if !matches!(kind, TokenKind::Ident) || &src[start..end] != "doc" {
-        return false;
-    }
-    matches!(
-        next_significant(tokens, name + 1).map(|i| tokens[i].0),
-        Some(TokenKind::Eq)
-    )
-}
-
-fn next_significant(tokens: &[(TokenKind, usize, usize)], from: usize) -> Option<usize> {
-    (from..tokens.len()).find(|i| !matches!(tokens[*i].0, TokenKind::Whitespace))
 }
 
 /// First line of a comment, trimmed, for one-line-per-hit output.

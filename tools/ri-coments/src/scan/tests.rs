@@ -194,6 +194,47 @@ fn tally_breaks_down_by_kind() {
 }
 
 #[test]
+fn doc_attr_state_machine_recovers_from_dead_ends() {
+    // `#[doc]` has no `=`; the following `#[doc = …]` must still be found,
+    // which is what the "stray # restarts" arm of the machine is for.
+    assert_eq!(comments("#[doc] #[doc = \"x\"]").len(), 1);
+    assert_eq!(comments("#[doc = \"a\"] #[doc = \"b\"]").len(), 2);
+    assert_eq!(comments("#![doc = \"crate docs\"]").len(), 1);
+    assert_eq!(comments("# [ doc = \"spaced\" ]").len(), 1);
+    // Not doc attributes: `doc` nested inside another attribute, or called.
+    assert_eq!(comments("#[allow(doc = \"x\")]").len(), 0);
+    assert_eq!(comments("#[doc(alias = \"x\")]").len(), 0);
+    assert_eq!(comments("#[doc(hidden)]").len(), 0);
+}
+
+#[test]
+fn doc_attr_reports_the_hash_position() {
+    let src = "fn f() {}\n#[doc = \"x\"]\nstruct S;\n";
+    let found = comments(src);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, Kind::DocAttr);
+    assert_eq!((found[0].line, found[0].col), (2, 1));
+    assert_eq!(found[0].text, DOC_ATTR_LABEL);
+}
+
+#[test]
+fn line_classification_separates_code_comments_and_blanks() {
+    let src = "fn f() {\n    // note\n\n    let a = 1; /* tail */\n}\n";
+    let starts = line_starts(src);
+    let kinds = classify_lines(src, &starts);
+    assert_eq!(
+        kinds,
+        [
+            LineKind::Code,        // fn f() {
+            LineKind::CommentOnly, //     // note
+            LineKind::Blank,       // (empty)
+            LineKind::Code,        //     let a = 1; /* tail */
+            LineKind::Code,        // }
+        ]
+    );
+}
+
+#[test]
 fn empty_and_comment_free_sources_are_clean() {
     assert!(comments("").is_empty());
     assert_eq!(strip(""), "");

@@ -18,35 +18,99 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
+use clap::Parser as _;
 
 use scan::{Kind, Tally};
 
-const HELP: &str = "\
-ri-coments — report, gate and strip comments in Rust sources
+/// Command line surface. Parsing, `--help` and usage errors are clap's job;
+/// this type exists so each mode's flags are declared once, next to each other.
+#[derive(Debug, clap::Parser)]
+#[command(
+    name = "ri-coments",
+    version,
+    about = "Report, gate and strip comments and doc comments in Rust sources",
+    long_about = "\
+Report, gate and strip comments and doc comments in Rust sources.
 
-USAGE
-  ri-coments report [--fail] [--all] [PATH...]
-      Count comments and doc comments by kind. With --fail, exit 1 if any
-      exist; with --all, list every file rather than the worst offenders.
+Comments never reach the AST — rustc drops them while lexing — so no rustc or \
+clippy lint can see one, let alone delete one. This tool works on the token \
+stream through rustc_lexer, the lexer rust-analyzer is built on, so `//` inside \
+a string literal, `*/` inside a raw string and `'a` lifetimes are never mistaken \
+for comments.
 
-  ri-coments gate --base <REV> [--verbose] [PATH...]
-      Fail if any Rust file that changed against <REV> gains comments or doc
-      comments. Files containing a `// coments:allow` line are skipped and
-      reported. This is the CI rule: it stops new comments without demanding
-      that the existing ones be rewritten.
+Exit codes: 0 clean, 1 rule violated, 2 usage or I/O error."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Sub>,
+}
 
-  ri-coments strip --out <DIR> [--in-place] [PATH...]
-      Write comment-free copies (doc comments included, `#[doc]` attributes
-      kept) under <DIR>, mirroring the source tree; --in-place rewrites the
-      tree instead and is destructive. Every file's non-comment token stream is
-      verified unchanged before its stripped form is written.
+#[derive(Debug, clap::Subcommand)]
+enum Sub {
+    /// Count comments and doc comments by kind
+    Report(ReportArgs),
+    /// Fail when a change adds comments or doc comments
+    Gate(GateArgs),
+    /// Write comment-free copies (destructive with --in-place)
+    Strip(StripArgs),
+}
 
-PATH... defaults to the whole workspace. Exit codes: 0 clean, 1 rule violated,
-2 usage or I/O error.
-";
+#[derive(Debug, clap::Args)]
+struct ReportArgs {
+    /// Exit 1 if any comment or doc comment exists
+    #[arg(long)]
+    fail: bool,
+    /// List every file instead of the worst offenders
+    #[arg(long)]
+    all: bool,
+    /// Roots to scan (default: the whole workspace)
+    #[arg(value_name = "PATH")]
+    paths: Vec<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+struct GateArgs {
+    /// Git revision to diff against, e.g. origin/main (its merge base is used)
+    #[arg(long, value_name = "REV", required_unless_present = "staged")]
+    base: Option<String>,
+    /// Check the git index — what the next commit would contain — not commits
+    #[arg(long)]
+    staged: bool,
+    /// Print the offending comments themselves
+    #[arg(long)]
+    verbose: bool,
+    /// Silence the success line; failures still print
+    #[arg(long)]
+    quiet: bool,
+    /// Only consider these roots
+    #[arg(value_name = "PATH")]
+    paths: Vec<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+struct StripArgs {
+    /// Directory for the comment-free copies; the tree is left alone
+    #[arg(long, value_name = "DIR", required_unless_present = "in_place")]
+    out: Option<PathBuf>,
+    /// Rewrite the working tree instead (destructive)
+    #[arg(long, conflicts_with = "out")]
+    in_place: bool,
+    /// Roots to scan (default: the whole workspace)
+    #[arg(value_name = "PATH")]
+    paths: Vec<PathBuf>,
+}
+
+/// Where a stripped file goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Dest {
+    /// A mirror of the tree under this directory.
+    Out(PathBuf),
+    /// Back over the original file.
+    InPlace,
+}
 
 fn main() {
-    match run() {
+    match dispatch(Cli::parse()) {
         Ok(code) => std::process::exit(code),
         Err(err) => {
             eprintln!("error: {err:#}");
@@ -55,93 +119,39 @@ fn main() {
     }
 }
 
-fn run() -> Result<i32> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(command) = args.first().map(String::as_str) else {
-        print!("{HELP}");
-        return Ok(0);
-    };
-    let rest = &args[1..];
-
-    match command {
-        "report" => {
-            let mut fail = false;
-            let mut all = false;
-            let mut paths = Vec::new();
-            for arg in rest {
-                match arg.as_str() {
-                    "--fail" => fail = true,
-                    "--all" => all = true,
-                    "-h" | "--help" => {
-                        print!("{HELP}");
-                        return Ok(0);
-                    }
-                    other if other.starts_with('-') => bail!("unknown flag {other:?}; try --help"),
-                    other => paths.push(PathBuf::from(other)),
-                }
-            }
-            report(fail, all, &paths)
+fn dispatch(cli: Cli) -> Result<i32> {
+    match cli.command {
+        Some(Sub::Report(args)) => report(args.fail, args.all, &args.paths),
+        Some(Sub::Gate(args)) => {
+            let scope = if args.staged {
+                Scope::Staged
+            } else {
+                Scope::Committed
+            };
+            gate(
+                args.base.as_deref(),
+                scope,
+                args.verbose,
+                args.quiet,
+                &args.paths,
+            )
         }
-        "gate" => {
-            let mut base = None;
-            let mut verbose = false;
-            let mut paths = Vec::new();
-            let mut rest = rest.iter();
-            while let Some(arg) = rest.next() {
-                match arg.as_str() {
-                    "--base" => {
-                        base = Some(
-                            rest.next()
-                                .context("--base needs a git revision")?
-                                .to_string(),
-                        );
-                    }
-                    "--verbose" => verbose = true,
-                    "-h" | "--help" => {
-                        print!("{HELP}");
-                        return Ok(0);
-                    }
-                    other if other.starts_with("--base=") => {
-                        base = Some(other.trim_start_matches("--base=").to_string());
-                    }
-                    other if other.starts_with('-') => bail!("unknown flag {other:?}; try --help"),
-                    other => paths.push(PathBuf::from(other)),
-                }
-            }
-            let base = base.context("gate needs --base <REV> (for example --base origin/main)")?;
-            gate(&base, verbose, &paths)
+        Some(Sub::Strip(args)) => {
+            // clap guarantees one of these two is set; state the invariant once.
+            let dest = match (args.out, args.in_place) {
+                (Some(dir), false) => Dest::Out(dir),
+                (None, true) => Dest::InPlace,
+                _ => bail!("strip needs --out <DIR> or --in-place"),
+            };
+            strip(&dest, &args.paths)
         }
-        "strip" => {
-            let mut out = None;
-            let mut in_place = false;
-            let mut paths = Vec::new();
-            let mut rest = rest.iter();
-            while let Some(arg) = rest.next() {
-                match arg.as_str() {
-                    "--out" => {
-                        out = Some(PathBuf::from(
-                            rest.next().context("--out needs a directory")?,
-                        ));
-                    }
-                    "--in-place" => in_place = true,
-                    "-h" | "--help" => {
-                        print!("{HELP}");
-                        return Ok(0);
-                    }
-                    other if other.starts_with("--out=") => {
-                        out = Some(PathBuf::from(other.trim_start_matches("--out=")));
-                    }
-                    other if other.starts_with('-') => bail!("unknown flag {other:?}; try --help"),
-                    other => paths.push(PathBuf::from(other)),
-                }
-            }
-            strip(out, in_place, &paths)
-        }
-        "-h" | "--help" | "help" => {
-            print!("{HELP}");
+        // Bare `ri-coments`: show usage instead of guessing at a default.
+        None => {
+            use clap::CommandFactory as _;
+            Cli::command().print_help()?;
+            println!();
             Ok(0)
         }
-        other => bail!("unknown command {other:?}; try --help"),
     }
 }
 
@@ -234,44 +244,86 @@ fn report(fail: bool, all: bool, paths: &[PathBuf]) -> Result<i32> {
     Ok(if fail && totals.total() > 0 { 1 } else { 0 })
 }
 
+/// What the gate looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    /// Commits on this branch, diffed against the merge base of `base` and HEAD.
+    Committed,
+    /// The index — what the next commit would contain. Used by the hook.
+    Staged,
+}
+
 /// Fail when a change adds comments.
-fn gate(base: &str, verbose: bool, paths: &[PathBuf]) -> Result<i32> {
-    let merge_base = git(&["merge-base", base, "HEAD"])
-        .with_context(|| format!("resolving merge base of {base} and HEAD"))?;
-    let listing = git(&[
-        "diff",
-        "--name-only",
-        "--no-renames",
-        &format!("{merge_base}...HEAD"),
-        "--",
-        "*.rs",
-    ])?;
+fn gate(
+    base: Option<&str>,
+    scope: Scope,
+    verbose: bool,
+    quiet: bool,
+    paths: &[PathBuf],
+) -> Result<i32> {
+    let before_rev = match (scope, base) {
+        (_, Some(base)) => git(&["merge-base", base, "HEAD"])
+            .with_context(|| format!("resolving merge base of {base} and HEAD"))?,
+        // Nothing has been committed on top of HEAD, so HEAD is the bar.
+        (Scope::Staged, None) => "HEAD".to_string(),
+        (Scope::Committed, None) => bail!("gate needs --base <REV> or --staged"),
+    };
+
+    let listing = match scope {
+        Scope::Committed => git(&[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            &format!("{before_rev}...HEAD"),
+            "--",
+            "*.rs",
+        ])?,
+        // ACMR: added, copied, modified, renamed — deleted files have no content.
+        Scope::Staged => git(&[
+            "diff",
+            "--cached",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=ACMR",
+            &before_rev,
+            "--",
+            "*.rs",
+        ])?,
+    };
 
     let wanted: Vec<PathBuf> = listing
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(PathBuf::from)
-        .filter(|path| path.exists())
         .filter(|path| paths.is_empty() || paths.iter().any(|root| path.starts_with(root)))
         .collect();
 
     if wanted.is_empty() {
-        println!("no changed Rust files against {base} ({merge_base}); nothing to gate");
+        if !quiet {
+            println!("no changed Rust files against {before_rev}; nothing to gate");
+        }
         return Ok(0);
     }
 
     let mut offenders = Vec::new();
     let mut allowed = Vec::new();
     for path in &wanted {
-        let Ok(head) = fs::read_to_string(path) else {
-            continue;
+        let head = match scope {
+            Scope::Committed => match fs::read_to_string(path) {
+                Ok(src) => src,
+                Err(_) => continue,
+            },
+            Scope::Staged => match git_show_index(path)? {
+                Some(src) => src,
+                None => continue,
+            },
         };
         if head.lines().any(|line| line.trim() == "// coments:allow") {
             allowed.push(path.clone());
             continue;
         }
-        let base_src = git_show(&merge_base, path)?;
+        let base_src = git_show(&before_rev, path)?;
         let base_tally = base_src.as_deref().map(scan::tally).unwrap_or_default();
         let head_tally = scan::tally(&head);
         if head_tally.total() > base_tally.total() {
@@ -279,17 +331,19 @@ fn gate(base: &str, verbose: bool, paths: &[PathBuf]) -> Result<i32> {
         }
     }
 
-    if !allowed.is_empty() {
+    if !allowed.is_empty() && !quiet {
         for path in &allowed {
-            println!("allow  {}  (`// coments:allow`)", path.display());
+            println!("allow  {}  (`// coments:allow`)", show(path));
         }
     }
 
     if offenders.is_empty() {
-        println!(
-            "ok     {} changed Rust file(s) against {base} ({merge_base}); no new comments",
-            wanted.len()
-        );
+        if !quiet {
+            println!(
+                "ok     {} changed Rust file(s) against {before_rev}; no new comments",
+                wanted.len()
+            );
+        }
         return Ok(0);
     }
 
@@ -297,7 +351,7 @@ fn gate(base: &str, verbose: bool, paths: &[PathBuf]) -> Result<i32> {
         let added = after.total() - before.total();
         println!(
             "FAIL   {}  {} -> {} (+{}, doc {:+}, comment {:+})",
-            path.display(),
+            show(path),
             before.total(),
             after.total(),
             added,
@@ -314,20 +368,15 @@ fn gate(base: &str, verbose: bool, paths: &[PathBuf]) -> Result<i32> {
     println!(
         "{} file(s) added comments or doc comments. Remove them, or add a \
          `// coments:allow` line to the file if it needs prose comments \
-         (sandbox/security rationale, for example).",
+         (sandbox/security rationale, for example). `git commit --no-verify` \
+         bypasses this check.",
         offenders.len()
     );
     Ok(1)
 }
 
 /// Write comment-free copies.
-fn strip(out: Option<PathBuf>, in_place: bool, paths: &[PathBuf]) -> Result<i32> {
-    match (&out, in_place) {
-        (Some(_), true) => bail!("--out and --in-place are mutually exclusive"),
-        (None, false) => bail!("strip needs --out <DIR> (or --in-place to rewrite the tree)"),
-        _ => {}
-    }
-
+fn strip(dest: &Dest, paths: &[PathBuf]) -> Result<i32> {
     let files = walk::rust_files(paths);
     if files.is_empty() {
         bail!("no Rust sources found under {}", join_paths(paths));
@@ -357,24 +406,31 @@ fn strip(out: Option<PathBuf>, in_place: bool, paths: &[PathBuf]) -> Result<i32>
                 leftover.comments()
             );
         }
-        if stripped == src {
-            unchanged += 1;
-            if in_place {
-                // Nothing to rewrite, and rewriting would only churn mtimes.
-                continue;
-            }
-        }
 
-        let dest = if in_place {
-            file.clone()
-        } else {
-            let relative = file.strip_prefix(&cwd).unwrap_or(file);
-            out.as_ref().expect("checked above").join(relative)
+        let target = match dest {
+            // Mirror the tree, including files that had nothing to strip, so the
+            // output is complete enough to compile.
+            Dest::Out(dir) => {
+                if stripped == src {
+                    unchanged += 1;
+                }
+                dir.join(file.strip_prefix(&cwd).unwrap_or(file))
+            }
+            // Rewriting in place: a file with nothing to strip is left alone
+            // rather than rewritten with identical bytes.
+            Dest::InPlace => {
+                if stripped == src {
+                    unchanged += 1;
+                    continue;
+                }
+                file.clone()
+            }
         };
-        if let Some(parent) = dest.parent() {
+
+        if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
-        fs::write(&dest, &stripped).with_context(|| format!("writing {}", dest.display()))?;
+        fs::write(&target, &stripped).with_context(|| format!("writing {}", target.display()))?;
         written += 1;
     }
 
@@ -383,12 +439,12 @@ fn strip(out: Option<PathBuf>, in_place: bool, paths: &[PathBuf]) -> Result<i32>
         num(written),
         num(unchanged),
         num(unreadable),
-        match (&out, in_place) {
-            (Some(dir), _) => format!(" → {}", dir.display()),
-            _ => " (in place)".to_string(),
+        match dest {
+            Dest::Out(dir) => format!(" → {}", dir.display()),
+            Dest::InPlace => " (in place)".to_string(),
         }
     );
-    if written > 0 && !in_place {
+    if written > 0 && matches!(dest, Dest::Out(_)) {
         println!("source tree untouched; the stripped copy is an artifact, not a commit");
     }
     Ok(0)
@@ -450,9 +506,19 @@ fn git(args: &[&str]) -> Result<String> {
 
 /// Contents of `path` at `rev`, or `None` when the file did not exist yet.
 fn git_show(rev: &str, path: &Path) -> Result<Option<String>> {
-    let spec = format!("{rev}:{}", path.display());
+    git_show_spec(&format!("{rev}:{}", path.display()))
+}
+
+/// Contents of `path` as staged in the index, or `None` when the index has no
+/// such file (deleted, or never added).
+fn git_show_index(path: &Path) -> Result<Option<String>> {
+    git_show_spec(&format!(":{}", path.display()))
+}
+
+/// `git show <spec>` for a blob spec such as `HEAD:src/lib.rs` or `:src/lib.rs`.
+fn git_show_spec(spec: &str) -> Result<Option<String>> {
     let output = Command::new("git")
-        .args(["show", &spec])
+        .args(["show", spec])
         .output()
         .with_context(|| format!("running `git show {spec}`"))?;
     if !output.status.success() {

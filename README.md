@@ -104,18 +104,37 @@ just coments                 # counts by kind, worst files first
 just coments-all             # every file that has a comment
 just coments-none            # exit 1 if any comment exists anywhere (strict)
 just coments-gate            # fail if the branch adds comments (what CI runs)
+just staged                  # what the pre-commit hook checks, right now
 just coments-strip           # comment-free copies under target/coments (source untouched)
 ```
 
-Doc comments are rustdoc input and doctests, so nothing here rewrites the tree
-by default: a file that gains a comment fails `coments-gate` unless it carries a
-`// coments:allow` line (used for sandbox and security rationale that cannot be
-expressed in code). `just coments-strip` writes an artifact and verifies every
-file's non-comment token stream is byte-identical before writing;
+### The pre-commit hook
+
+`just hooks-install` sets `core.hooksPath=.githooks` for this clone, after which
+every `git commit` runs `.githooks/pre-commit`. It gates **the index**, not the
+worktree, so unstaged scratch work cannot trip it and the check matches exactly
+what the commit would contain:
+
+```console
+$ git commit -m "add session timeout"
+FAIL   crates/ri-session/src/lib.rs  40 -> 43 (+3, doc +2, comment +1)
+         412:5  doc  /// Timeout after which the session is reaped.
+1 file(s) added comments or doc comments. …
+```
+
+Escape hatches: a `// coments:allow` line in the file, `RI_SKIP_COMENTS=1`, or
+`git commit --no-verify`. The hook deliberately **fails open** — a missing
+`cargo`, an unbuilt workspace or an offline checkout prints a warning and lets
+the commit through, because a broken toolchain must never block work; CI still
+runs the gate. Merge commits are skipped (their content was reviewed already);
+rebase and amend are not.
+
+Doc comments are rustdoc input, doctests and the SAFETY rationale on the unsafe
+FFI in `ri-cage`, so nothing here rewrites the tree by default; `coments-gate`
+only refuses *new* ones. `just coments-strip` writes an artifact and verifies
+every file's non-comment token stream is byte-identical before writing;
 `just coments-strip-in-place` is the destructive version, for throwaway
-branches. `#[doc = "…"]` attributes are attributes, not comments, and are
-reported but never removed — `ri-coments` reports `doc-attr` separately rather
-than pretending to rewrite the AST.
+branches.
 
 ## License
 

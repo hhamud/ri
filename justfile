@@ -107,6 +107,28 @@ coments-none:
 coments-gate base="origin/main":
     cargo run --quiet -p ri-coments -- gate --base {{base}} --verbose
 
+# What the pre-commit hook runs: gate exactly what is staged, against HEAD
+coments-gate-staged:
+    cargo run --quiet -p ri-coments -- gate --staged --verbose
+
+# Shorthand for the above: `just staged`
+alias staged := coments-gate-staged
+
+# Install the git hooks (core.hooksPath=.githooks). Per clone; run once.
+hooks-install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git config core.hooksPath .githooks
+    chmod +x .githooks/*
+    echo "✅ pre-commit comment gate installed; bypass with 'git commit --no-verify'"
+
+# Uninstall the git hooks (leaves .githooks in the tree)
+hooks-uninstall:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git config --unset core.hooksPath || true
+    echo "✅ core.hooksPath unset; hooks no longer run"
+
 # Write comment-free copies of every Rust file to an artifact directory.
 # The source tree is not touched; see coments-strip-in-place for the other thing.
 coments-strip out="target/coments":

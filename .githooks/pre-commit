@@ -1,0 +1,61 @@
+#!/bin/sh
+# Block commits that add comments or doc comments.
+#
+# Installed by `just hooks-install`, which points core.hooksPath at .githooks so
+# every clone gets it. Escape hatches, in order of preference:
+#
+#   // coments:allow      in the file, for prose that cannot be expressed in code
+#   RI_SKIP_COMENTS=1     for one commit
+#   git commit --no-verify  for one commit, no explanation needed
+#
+# The check reads the git index, not the worktree, so unstaged scratch work does
+# not trip it: what gets checked is exactly what the commit would contain.
+#
+# `--quiet` keeps a passing commit silent; `--verbose` names the comments that
+# blocked it. They are independent flags, so both are passed.
+#
+# Deliberately fails open. A missing toolchain, an unbuilt workspace or a cargo
+# that cannot reach the network must never stop someone from committing; those
+# cases print a warning and let the commit through, and CI still runs the gate.
+
+set -u
+
+if [ "${RI_SKIP_COMENTS:-}" = "1" ]; then
+    exit 0
+fi
+
+# Merge commits replay content that was already reviewed once. Rebase and amend
+# go through the normal path, because they build new content.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    exit 0
+fi
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$root" || exit 0
+
+cargo_bin=${CARGO:-}
+if [ -z "$cargo_bin" ]; then
+    if command -v cargo >/dev/null 2>&1; then
+        cargo_bin=$(command -v cargo)
+    elif [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ]; then
+        # GUI clients and IDEs often run hooks without ~/.cargo/bin on PATH.
+        cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin/cargo"
+    fi
+fi
+
+if [ -z "$cargo_bin" ]; then
+    echo "coments: cargo not found on PATH; comment check skipped" >&2
+    exit 0
+fi
+
+"$cargo_bin" run --quiet -p ri-coments -- gate --staged --quiet --verbose >&2
+status=$?
+
+# 101 is cargo's own failure (build error, no manifest, offline). Anything else
+# is the gate's verdict: 0 clean, 1 new comments.
+if [ "$status" -eq 101 ]; then
+    echo "coments: could not build the checker (cargo exit $status); comment check skipped" >&2
+    exit 0
+fi
+
+exit "$status"

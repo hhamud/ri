@@ -13,4 +13,5 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+clap.workspace = true
 rustc_lexer.workspace = true
