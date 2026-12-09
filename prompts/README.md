@@ -13,6 +13,7 @@ Every prompt the agent runs is Markdown, compiled in with `include_str!`; edit i
 | `system/50-workspaces.md` | same | Workspace and todo ownership |
 | `system/60-git-and-review.md` | same | Branch, push and pull request rules |
 | `system/70-plan-and-execute.md` | same | `execution_plan` discipline |
+| `system/80-code.md` | same | Code shape, error types, tests that can fail |
 | `system/90-writing.md` | same | Prose, headings, reports, commits. Last in the fragment list |
 | `session-scope-custom.md` | `ri-server::server::session_engine` | Custom Access addendum, `{permissions}` |
 | `session-scope-full-host.md` | same | Full Computer addendum, `{working_dir}`, `{credential_guard}` |

@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 description = "ri-cage: session sandbox policy compiler, macOS Seatbelt runner, and Linux eBPF daemon (ripd)"
 
+[lints]
+workspace = true
+
 [features]
 default = ["linux-ebpf"]
 linux-ebpf = ["dep:aya", "dep:aya-log", "dep:aya-obj", "dep:log", "dep:env_logger", "dep:ri-cage-ebpf"]

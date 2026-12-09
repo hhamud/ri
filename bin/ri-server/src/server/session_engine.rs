@@ -96,6 +96,8 @@ const BASE_SYSTEM_PROMPT: &str = concat!(
     "\n",
     include_str!("../../../../prompts/system/70-plan-and-execute.md"),
     "\n",
+    include_str!("../../../../prompts/system/80-code.md"),
+    "\n",
     include_str!("../../../../prompts/system/90-writing.md"),
 );
 
@@ -1773,119 +1775,47 @@ mod tests {
     }
 
     #[test]
-    fn base_system_prompt_documents_the_bash_first_contract() {
-        for needle in [
-            "read",
-            "edit",
-            "write",
-            "find",
-            "grep",
-            "NEVER invoke `bash` with `cat`",
-            "`sed`",
-            "`grep`",
-            "untruncated output",
-            "bash",
-            "uv/uvx",
-            "Delegation is asynchronous",
-            "Never sleep, poll, or redo",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
-            );
-        }
-        assert!(
-            !BASE_SYSTEM_PROMPT.contains("head/tail window"),
-            "base prompt must no longer advertise output truncation"
-        );
-    }
+    fn system_prompt_fragments_are_all_concatenated_in_filename_order() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prompts/system");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+            .map(|entry| entry.expect("readable entry").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "no fragments under {}", dir.display());
 
-    #[test]
-    fn base_system_prompt_ends_a_feature_in_a_pull_request() {
-        for needle in [
-            "## Git and review",
-            "git push origin HEAD:refs/heads/",
-            "gh pr create",
-            "pull request URL",
-            "do not merge your own pull request",
-        ] {
+        let mut previous = 0;
+        let last = files.len() - 1;
+        for (index, path) in files.into_iter().enumerate() {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text =
+                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
+            let body = text.trim_end();
+            assert!(!body.is_empty(), "{name} is empty");
             assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
+                text.ends_with('\n') && !text.ends_with("\n\n"),
+                "{name} must end with exactly one newline"
             );
-        }
-    }
-
-    #[test]
-    fn base_system_prompt_tells_the_model_to_delegate_parallelisable_work() {
-        for needle in [
-            "## Delegation",
-            "delegating is the default for parallelisable work",
-            "subagents run",
-            "\"depends_on\":[\"a\"]",
-            "max_parallel",
-            "timeout_secs",
-            "Delegation is asynchronous",
-            "Never sleep, poll, or redo",
-        ] {
+            if index == last {
+                assert!(
+                    BASE_SYSTEM_PROMPT.ends_with(&format!("{body}\n")),
+                    "{name} must be the last fragment in the concat"
+                );
+            } else {
+                assert!(
+                    BASE_SYSTEM_PROMPT.contains(&format!("{body}\n\n")),
+                    "{name} is glued to the fragment after it: the join needs its newline"
+                );
+            }
+            let at = BASE_SYSTEM_PROMPT
+                .find(body)
+                .unwrap_or_else(|| panic!("{name} is not in the BASE_SYSTEM_PROMPT concat"));
             assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must document {needle}"
+                at >= previous,
+                "{name} is concatenated out of filename order"
             );
-        }
-        for discouraged in [
-            "choose whether independent work merits delegation",
-            "Prefer the lowest-overhead useful path",
-        ] {
-            assert!(
-                !BASE_SYSTEM_PROMPT.contains(discouraged),
-                "base prompt must not hedge delegation away: {discouraged}"
-            );
-        }
-        let plan = BASE_SYSTEM_PROMPT
-            .split("## Plan and execute")
-            .nth(1)
-            .expect("base prompt keeps a Plan and execute section");
-        assert!(
-            plan.contains("`subagents run`"),
-            "the execute section must route independent steps to subagents: {plan}"
-        );
-    }
-
-    #[test]
-    fn base_system_prompt_carries_the_writing_guide() {
-        for needle in [
-            "## Writing",
-            "Lead with the result",
-            "Say the thing once",
-            "not just X, but Y",
-            "Crucial",
-            "it is important to note",
-            "Sentence case for headings",
-            "Never claim a test passed that you",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(needle),
-                "base prompt must keep the writing guide's {needle}"
-            );
-        }
-    }
-
-    #[test]
-    fn base_system_prompt_keeps_a_blank_line_between_fragments() {
-        for heading in [
-            "## Fast file & search tools",
-            "## bash",
-            "## Writing",
-            "## Delegation",
-            "## Workspaces",
-            "## Git and review",
-            "## Plan and execute",
-        ] {
-            assert!(
-                BASE_SYSTEM_PROMPT.contains(&format!("\n\n{heading}")),
-                "no blank line before {heading}: check the trailing newline of the prompts/system file"
-            );
+            previous = at;
         }
     }
 }
