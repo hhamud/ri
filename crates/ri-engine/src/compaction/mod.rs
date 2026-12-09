@@ -306,14 +306,16 @@ pub fn chunk<'a>(
 }
 
 /// System message that carries a compaction summary into the next request.
+///
+/// The wrapper text is `prompts/compaction-summary.md`; `{summary}` is replaced
+/// at runtime, so the Markdown braces need no escaping.
+const SUMMARY_MESSAGE_TEMPLATE: &str = include_str!("../../../../prompts/compaction-summary.md");
+
 pub fn summary_message(summary: &str) -> ChatMessage {
+    let content = SUMMARY_MESSAGE_TEMPLATE.replace("{summary}", summary);
     ChatMessage {
         role: ri_sdk::message::MessageRole::System,
-        content: ri_sdk::content::ContentField::text(format!(
-            "## Compacted work summary\n\nEarlier checklist steps were compacted into this summary. \
-             Treat it as established context: keep its decisions, paths, commands and open items, \
-             and do not repeat finished work.\n\n{summary}"
-        )),
+        content: ri_sdk::content::ContentField::text(content.trim_end().to_string()),
         tool_calls: None,
         tool_call_id: None,
         reasoning_content: None,
@@ -442,15 +444,8 @@ async fn summarize_with_model(
     Ok(summary)
 }
 
-pub(super) const SYSTEM_INSTRUCTION: &str = "You compact one finished agent checklist step into the index the same agent \
-will keep working from, not a retelling of it. Keep: instructions and constraints still in force, decisions and \
-their reasons, files and paths touched with what changed, commands run with their outcomes, errors and how they \
-were resolved, and anything left open. Drop narration, abandoned dead ends and repeated output. Write Markdown \
-with the sections Goal, Decisions, Changes, Verification, Open items. It rides in every later request, so keep it \
-short: every fact the next step depends on must survive, and nothing else needs to. Oversized tool outputs may \
-carry an in-band elision marker noting that the full text remains in the session record; treat those markers as \
-elided excerpts rather than complete output. When it continues an earlier summary, merge the two instead of \
-restating the older work. Never invent facts. Output only the summary.";
+pub(super) const SYSTEM_INSTRUCTION: &str =
+    include_str!("../../../../prompts/compaction-summarizer.md");
 
 #[derive(Debug, Deserialize)]
 struct ChatCompletionResponse {

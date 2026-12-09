@@ -22,6 +22,13 @@ use crate::context::ExecutionContinuation;
 /// second refusal means folding cannot make the request fit.
 const MAX_CONTEXT_RECOVERIES: usize = 1;
 
+/// Nudge sent when a turn produced reasoning but no answer and no tool calls.
+const NUDGE_EMPTY_TURN: &str = include_str!("../../../prompts/nudge-empty-turn.md");
+
+/// Nudge sent while an `execution_plan` is still `working` but the model has
+/// stopped calling tools.
+const NUDGE_CHECKLIST_CONTINUE: &str = include_str!("../../../prompts/nudge-checklist-continue.md");
+
 /// Borrowed engine state used by the prompt loop.
 pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
@@ -581,12 +588,12 @@ impl EngineCtx<'_> {
             {
                 empty_response_retries_remaining -= 1;
                 messages.push(crate::api_types::ChatMessage {
-                role: MessageRole::System,
-                content: ContentField::text("Your previous turn produced no user-visible answer and no valid tool calls. Either emit actual tool calls or provide a concise visible response."),
-                tool_calls: None,
-                tool_call_id: None,
-                reasoning_content: None,
-            });
+                    role: MessageRole::System,
+                    content: ContentField::text(NUDGE_EMPTY_TURN.trim_end()),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    reasoning_content: None,
+                });
                 continue;
             }
 
@@ -600,10 +607,12 @@ impl EngineCtx<'_> {
                     &accumulated_reasoning,
                 );
                 messages.push(crate::api_types::ChatMessage {
-                role: MessageRole::System,
-                content: ContentField::text("The execution checklist is still working. Continue with the next useful tool call, or publish execution_plan as clarifying/blocked if input or authorization is genuinely required. Publish complete only after implementation and validation. Do not ask for approval merely because a checklist item finished."),
-                tool_calls: None, tool_call_id: None, reasoning_content: None,
-            });
+                    role: MessageRole::System,
+                    content: ContentField::text(NUDGE_CHECKLIST_CONTINUE.trim_end()),
+                    tool_calls: None,
+                    tool_call_id: None,
+                    reasoning_content: None,
+                });
                 continue;
             }
 

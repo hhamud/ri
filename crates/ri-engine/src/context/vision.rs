@@ -113,9 +113,9 @@ pub async fn describe_image(
 }
 
 /// Default instruction used when describing user-attached images for
-/// non-vision chat models.
+/// non-vision chat models. The text lives in `prompts/vision-describe.md`.
 pub fn default_instruction() -> &'static str {
-    "Describe this image in thorough detail. Include all visible elements, text (transcribe verbatim), layout, colors, people, objects, and any relevant context that would help someone understand the image without seeing it."
+    include_str!("../../../../prompts/vision-describe.md").trim_end()
 }
 
 #[cfg(test)]
