@@ -1,5 +1,3 @@
-//! Typed, multiplexed RPC connection. It never replays requests on reconnect.
-
 use crate::protocol::rpc::*;
 use crate::protocol::{ClientMessage, ServerMessage};
 use futures::{SinkExt, StreamExt};
@@ -53,7 +51,6 @@ impl Config {
 #[derive(Debug, Clone)]
 pub enum Event {
     Run(RunEvent),
-    /// Recover subscribed run snapshots; token history is not replayable.
     ResyncRequired,
 }
 
@@ -65,8 +62,6 @@ struct Inner {
     permits: Arc<Semaphore>,
     cancel: CancellationToken,
     task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// Ordered, lossless stream of `app.event` messages. Taken once by the
-    /// desktop transport; a broadcast channel would lag and drop UI updates.
     app: tokio::sync::Mutex<Option<mpsc::UnboundedReceiver<ServerMessage>>>,
     timeout: Duration,
 }
@@ -102,8 +97,6 @@ fn write_timeout(bytes: usize) -> Duration {
 }
 
 impl RpcClient {
-    /// Connect to /v2/rpc (include a configured auth token in the URL if needed)
-    /// and negotiate the application protocol. No automatic reconnect/replay.
     pub async fn connect(config: Config) -> Result<Self, Error> {
         let limits = WebSocketConfig {
             max_message_size: None,
@@ -161,7 +154,6 @@ impl RpcClient {
             let failure = result.err().unwrap_or(Error::Disconnected);
             if let Ok(mut pending) = worker_pending.lock() {
                 for (_, reply) in pending.drain() {
-                    // A dropped request future no longer has a receiver.
                     let _ = reply.send(Err(failure.clone()));
                 }
             }
@@ -204,8 +196,6 @@ impl RpcClient {
         self.inner.events.subscribe()
     }
 
-    /// Take the ordered application-event stream. Call once per connection: the
-    /// desktop transport passes these to its UI unchanged.
     pub async fn take_app_events(&self) -> Option<mpsc::UnboundedReceiver<ServerMessage>> {
         self.inner.app.lock().await.take()
     }
@@ -215,8 +205,6 @@ impl RpcClient {
             .await
     }
 
-    /// Dropping/timing out this future stops waiting, not remote execution.
-    /// Use a server deadline or runs.cancel for cancellation with known identity.
     pub async fn call_with_timeout<M: Method>(
         &self,
         params: &M::Params,
@@ -236,10 +224,6 @@ impl RpcClient {
             .await
     }
 
-    /// One request/response exchange for any method name. `Method`-typed calls
-    /// go through [`Self::call`]; this exists for the application bridge, whose
-    /// parameter type is the desktop's typed message enum rather than a
-    /// generated params struct.
     async fn exchange<P: serde::Serialize + ?Sized, T: serde::de::DeserializeOwned>(
         &self,
         method: &str,
@@ -295,9 +279,6 @@ impl RpcClient {
             result = &mut rx => result.map_err(|_| Error::Disconnected)??,
             _ = self.inner.cancel.cancelled() => return Err(Error::Disconnected),
             _ = wait_for_cancel => {
-                // Notification avoids occupying another pending-request slot
-                // when all completion slots are in use. Wait for the original
-                // terminal response rather than equating acceptance with cleanup.
                 let params = serde_json::value::to_raw_value(&CancelRequestParams { request_id: id }).map_err(|e| Error::Protocol(e.to_string()))?;
                 let request = Request { jsonrpc: JsonRpcVersion::V2, id: None, method: CancelRequest::NAME.to_string(), params: Some(params) };
                 let wire = serde_json::to_string(&request).map_err(|e| Error::Protocol(e.to_string()))?;
@@ -311,10 +292,6 @@ impl RpcClient {
         serde_json::from_str(result.get()).map_err(|error| Error::Protocol(error.to_string()))
     }
 
-    /// Send one typed application operation. Promoted operations use dedicated
-    /// methods; remaining operations use the desktop bridge. The call
-    /// resolves when the server has accepted the command; its replies and
-    /// streaming output arrive on the queue from [`Self::take_app_events`].
     pub async fn command(&self, message: &ClientMessage) -> Result<Empty, Error> {
         match message {
             ClientMessage::AttachSession { session_id } => {
@@ -447,7 +424,6 @@ fn route_frame(
             .id
             .ok_or_else(|| Error::Protocol("Uncorrelated RPC error".to_string()))?;
         if let Some(reply) = pending.lock().map_err(|_| Error::Disconnected)?.remove(&id) {
-            // Late responses for abandoned futures have no receiver.
             let _ = reply.send(result);
         }
         return Ok(());
@@ -457,8 +433,6 @@ fn route_frame(
     if notification.method == APP_EVENT {
         let message: ServerMessage = serde_json::from_str(notification.params.get())
             .map_err(|error| Error::Protocol(error.to_string()))?;
-        // The desktop queue is unbounded and ordered; a closed receiver means
-        // the owner is gone, which ends this transport on the next frame.
         let _ = app.send(message);
         return Ok(());
     }
@@ -468,9 +442,8 @@ fn route_frame(
                 .map_err(|error| Error::Protocol(error.to_string()))?,
         ),
         "events.resync_required" => Event::ResyncRequired,
-        _ => return Ok(()), // Negotiated clients tolerate unknown event kinds.
+        _ => return Ok(()),
     };
-    // No listeners is normal; lagging listeners get broadcast::RecvError::Lagged.
     let _ = events.send(event);
     Ok(())
 }
@@ -499,12 +472,6 @@ fn present_result<'de, D: serde::Deserializer<'de>>(
     <Box<RawValue> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
-/// Pacing parameters for [`AppChannel`]'s command pipeline.
-///
-/// Neither value is a hard rejection cap: callers await capacity via
-/// [`AppChannel::send`] or [`AppChannel::reserve`], and a single message larger
-/// than the byte budget acquires the entire budget once earlier queued commands
-/// drain so it is never rejected or deadlocked.
 const APP_OUTBOX_SLOTS: usize = 32;
 const APP_OUTBOX_BUDGET_KIB: u32 = 16 * 1024;
 
@@ -540,14 +507,12 @@ struct QueuedCommand {
     _budget: tokio::sync::OwnedSemaphorePermit,
 }
 
-/// Reserved slot and byte-budget capacity on an [`AppChannel`].
 pub struct CommandPermit {
     slot: mpsc::OwnedPermit<QueuedCommand>,
     budget: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl CommandPermit {
-    /// Submit the command that this permit was reserved for.
     pub fn send(self, message: ClientMessage) {
         self.slot.send(QueuedCommand {
             message,
@@ -556,22 +521,13 @@ impl CommandPermit {
     }
 }
 
-/// Either a server-pushed application event or a per-command RPC error reported
-/// by [`AppChannel`]'s background sender pipeline.
 #[derive(Debug)]
-#[allow(clippy::large_enum_variant)] // `Message` is the common streamed variant; avoid boxing per event.
+#[allow(clippy::large_enum_variant)]
 pub enum AppEvent {
     Message(ServerMessage),
     Error(Error),
 }
 
-/// The application channel: ordered commands in, ordered application events
-/// out, over one RPC connection.
-///
-/// This is the supported way to drive a ri application session from a client
-/// process. Commands are serialized through a single pipeline because the
-/// server's application state is connection-scoped; a command is never replayed
-/// on reconnect, and the event stream ends when the connection does.
 pub struct AppChannel {
     client: RpcClient,
     outbox: mpsc::Sender<QueuedCommand>,
@@ -603,17 +559,11 @@ impl AppChannel {
                 match sender.command(&queued.message).await {
                     Ok(_) => {}
                     Err(Error::Disconnected) => {
-                        // Transport is gone: close the client so the event
-                        // stream terminates too instead of leaving a zombie
-                        // connection.
                         sender_budget.close();
                         let _ = sender.close().await;
                         break;
                     }
                     Err(error) => {
-                        // A per-command RPC error or timeout must not tear down
-                        // the command pipeline; surface the real error and keep
-                        // serving subsequent commands.
                         let _ = errors_tx.send(error);
                     }
                 }
@@ -631,9 +581,6 @@ impl AppChannel {
         }
     }
 
-    /// Reserve backpressure capacity (both slot and byte budget) for `message`
-    /// without borrowing `self`, so multiplexed loops can await outgoing
-    /// capacity alongside incoming events and control commands.
     pub fn reserve(
         &self,
         message: &ClientMessage,
@@ -654,16 +601,12 @@ impl AppChannel {
         }
     }
 
-    /// Queue one application command, awaiting backpressure when the pipeline
-    /// is saturated. Ordered with respect to every other command queued before
-    /// the connection ends.
     pub async fn send(&self, message: ClientMessage) -> Result<(), Error> {
         let permit = self.reserve(&message).await?;
         permit.send(message);
         Ok(())
     }
 
-    /// Queue a command and wait until the server has accepted it.
     pub async fn call(&self, message: &ClientMessage) -> Result<Empty, Error> {
         self.client.command(message).await
     }
@@ -672,13 +615,10 @@ impl AppChannel {
         self.events.try_recv()
     }
 
-    /// The next application event, or `None` once the connection is gone.
     pub async fn recv(&mut self) -> Option<ServerMessage> {
         self.events.recv().await
     }
 
-    /// The next server-pushed application event or per-command RPC error, or
-    /// `None` once the connection is gone.
     pub async fn recv_event(&mut self) -> Option<AppEvent> {
         loop {
             tokio::select! {
@@ -709,9 +649,6 @@ impl AppChannel {
 
 impl Drop for AppChannel {
     fn drop(&mut self) {
-        // Dropping a connection must stop its command pipeline too; otherwise the
-        // task keeps the socket alive and the server sees a client that never
-        // left.
         self.sender_task.abort();
         self.budget.close();
     }
@@ -847,7 +784,6 @@ mod tests {
                     serde_json::to_string(&Success { jsonrpc: JsonRpcVersion::V2, id: id.clone(), result: text }).unwrap()
                 };
                 route_frame(&wire, &pending, &events, &app).unwrap();
-                // Duplicate/late responses must not consume another caller.
                 route_frame(&wire, &pending, &events, &app).unwrap();
             }
             for (mut receiver, code, text, fail) in receivers {
@@ -956,7 +892,6 @@ mod tests {
         .unwrap();
         assert!(call.await.unwrap().is_ok());
 
-        // Also verify incoming >2 MiB app notifications are accepted.
         let notif = serde_json::to_string(&Notification {
             jsonrpc: JsonRpcVersion::V2,
             method: APP_EVENT.to_string(),
@@ -1002,13 +937,9 @@ mod tests {
             count
         });
 
-        // 80 commands exceeds the old 64-item hardcap; async backpressure
-        // paces them without failing.
         for _ in 0..80 {
             channel.send(ClientMessage::Ping).await.unwrap();
         }
-        // A single payload larger than the 16 MiB soft byte budget is still
-        // admitted once prior commands drain (no hard rejection or deadlock).
         channel
             .send(ClientMessage::WorkspaceFileAction {
                 action: crate::protocol::WorkspaceFileActionPayload::UploadWorkspaceFile {
@@ -1035,7 +966,6 @@ mod tests {
         let mut channel = AppChannel::from_parts(client.clone(), events);
 
         let responder = tokio::spawn(async move {
-            // First command fails with a remote RPC error.
             let frame1 = wire.recv().await.unwrap();
             let req1: Request = serde_json::from_str(&frame1).unwrap();
             let fail = serde_json::to_string(&Failure {
@@ -1046,7 +976,6 @@ mod tests {
             .unwrap();
             route_frame(&fail, &client.inner.pending, &client.inner.events, &app_tx).unwrap();
 
-            // Second command succeeds, proving the pipeline stayed alive.
             let frame2 = wire.recv().await.unwrap();
             let req2: Request = serde_json::from_str(&frame2).unwrap();
             let ok = serde_json::to_string(&Success {

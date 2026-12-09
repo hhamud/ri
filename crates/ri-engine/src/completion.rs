@@ -1,5 +1,3 @@
-//! Tool-free completion through the same provider transport as agent runs.
-
 use futures::{StreamExt, TryStreamExt};
 use ri_sdk::protocol::rpc::{FinishReason, Usage};
 use ri_sdk::{content::ContentField, message::MessageRole};
@@ -75,8 +73,6 @@ impl Engine {
                 .map(str::to_owned),
             stream: Some(true),
         };
-        // Only the bounded connection-retry policy writes to this channel;
-        // completion text is consumed directly below, not queued as events.
         let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
         let sent = crate::chatgpt_impl::request::send_chat_request(
             &self.http_client,

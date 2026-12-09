@@ -1,5 +1,3 @@
-//! Tool execution entry points, implemented in `ri-engine-tool-exec`.
-
 pub use crate::tool_exec::*;
 
 use anyhow::Result;

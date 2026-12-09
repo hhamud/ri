@@ -12,8 +12,6 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type Seen = Arc<Mutex<Vec<ri_engine::api_types::ChatCompletionRequest>>>;
 
-/// A test that hangs must fail rather than stall the suite: every test body
-/// runs inside this budget, so a deadlocked server or client names itself.
 const TEST_BUDGET: Duration = Duration::from_secs(60);
 
 async fn bounded(body: impl std::future::Future<Output = ()>) {
@@ -38,7 +36,6 @@ async fn provider(
     if user == "slow" {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    // `delay:<ms>` lets a test choose which completion finishes first.
     if let Some(ms) = user.strip_prefix("delay:") {
         if let Ok(ms) = ms.parse::<u64>() {
             tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -142,7 +139,6 @@ impl World {
             .await
             .unwrap();
         server.tool_registry = Arc::new(ri_sdk::ToolRegistry::new());
-        // Explicit stored provider exercises selection and credential resolution.
         sqlx::query("INSERT INTO providers (name, api_url, api_key, category) VALUES ('fixture', ?, 'test-provider-secret', 'llm')")
             .bind(provider_url).execute(server.db.pool()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -311,7 +307,6 @@ async fn server_deadlines_and_client_wait_timeouts_are_distinct() {
             .call_with_timeout::<Complete>(&complete("slow"), Duration::from_millis(1))
             .await;
         assert!(matches!(result, Err(client_rpc::Error::Timeout)));
-        // A late response must not be misrouted to a subsequent request.
         assert_eq!(
             world.client.complete(&complete("fast")).await.unwrap().text,
             "answer:fast"
@@ -397,7 +392,6 @@ async fn run_identity_survives_disconnect_and_repeated_start() {
             }
             other => panic!("unexpected state {other:?}"),
         }
-        // Subscribing after completion returns the authoritative final snapshot.
         assert!(world
             .client
             .subscribe(run.run_id)
@@ -619,8 +613,6 @@ async fn wire_errors_batches_and_notifications_follow_json_rpc() {
 async fn responses_route_by_request_id_not_arrival_order() {
     bounded(async {
         let world = World::open().await;
-        // Delays descend, so the provider finishes them in reverse issue order:
-        // a client that paired replies with arrival order would mismatch every one.
         let prompts = [
             "delay:80", "delay:70", "delay:60", "delay:50", "delay:40", "delay:30",
         ];
@@ -639,7 +631,6 @@ async fn responses_route_by_request_id_not_arrival_order() {
 async fn explicit_targeting_and_creation_failures_map_to_rpc_errors() {
     bounded(async {
         let world = World::open().await;
-        // A run must name a session that exists.
         assert!(matches!(
             world
                 .client
@@ -655,7 +646,6 @@ async fn explicit_targeting_and_creation_failures_map_to_rpc_errors() {
                 ..
             }))
         ));
-        // A missing workspace is "not found", never a generic failure.
         assert!(matches!(
             world
                 .client
@@ -669,8 +659,6 @@ async fn explicit_targeting_and_creation_failures_map_to_rpc_errors() {
                 ..
             }))
         ));
-        // A workspace whose checkout cannot be prepared is a rejected request,
-        // not a server failure: this is the shape the desktop relies on.
         let dir = tempfile::tempdir().unwrap();
         let unborn = dir.path().join("unborn");
         std::fs::create_dir(&unborn).unwrap();
@@ -699,7 +687,6 @@ async fn explicit_targeting_and_creation_failures_map_to_rpc_errors() {
                 .await,
             Err(client_rpc::Error::Remote(RpcError { code: -32602, .. }))
         ));
-        // An archived session accepts no new run.
         let archived = world.session().await;
         sqlx::query("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?")
             .bind(&archived.0)
@@ -721,7 +708,6 @@ async fn explicit_targeting_and_creation_failures_map_to_rpc_errors() {
                 ..
             }))
         ));
-        // One run at a time per session; a different session is unaffected.
         let busy = world.session().await;
         let held = world
             .client
@@ -774,8 +760,6 @@ async fn subscriptions_deliver_until_unsubscribed_and_name_missing_runs() {
             })
             .await
             .unwrap();
-        // The subscribe reply is authoritative: a run that already finished is
-        // reported by the snapshot, so no event needs to be replayed.
         let snapshot = world
             .client
             .subscribe(run.run_id.clone())
@@ -802,7 +786,6 @@ async fn subscriptions_deliver_until_unsubscribed_and_name_missing_runs() {
             assert!(reached.is_ok(), "a subscribed run must deliver its state");
         }
         world.client.unsubscribe(run.run_id.clone()).await.unwrap();
-        // After unsubscribing, another run's events must not arrive.
         let second = world
             .client
             .start_run(&StartRunParams {
@@ -838,8 +821,6 @@ async fn the_application_bridge_lists_sessions_created_over_rpc() {
     bounded(async {
         let world = World::open().await;
         let created = world.session().await;
-        // The application bridge has no store of its own: it lists what the
-        // domain method wrote, through the same session services.
         let mut app = world
             .client
             .take_app_events()
@@ -881,7 +862,6 @@ async fn desktop_application_traffic(content: String, mode: PromptMode) {
             .take_app_events()
             .await
             .expect("one application event stream per connection");
-        // Exactly what the desktop transport sends: attach, then prompt.
         world
             .client
             .command(&ClientMessage::AttachSession {
@@ -920,8 +900,6 @@ async fn desktop_application_traffic(content: String, mode: PromptMode) {
             streamed.contains(&format!("answer:{content}")),
             "{streamed}"
         );
-        // Interrupt is a separate method too; its acceptance and application
-        // event remain distinct, even when the preceding prompt has completed.
         world.client.interrupt_app_prompt().await.unwrap();
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
@@ -955,8 +933,6 @@ async fn large_application_payload_above_two_megabytes_succeeds() {
     bounded(async {
         let world = World::open().await;
         let mut app = world.client.take_app_events().await.unwrap();
-        // Send a >2 MiB app.command frame (simulating a large workspace file
-        // upload) and verify the WebSocket accepts it and remains live.
         let big_b64 = "A".repeat(3 * 1024 * 1024);
         world
             .client
@@ -999,7 +975,6 @@ async fn new_session_while_another_session_is_running_stays_isolated() {
         let session_a = world.session().await;
         let mut app = world.client.take_app_events().await.unwrap();
 
-        // Start a slow turn on Session A so it stays in flight.
         world
             .client
             .command(&ClientMessage::AttachSession {
@@ -1018,15 +993,12 @@ async fn new_session_while_another_session_is_running_stays_isolated() {
             .await
             .unwrap();
 
-        // While Session A is actively running, create a new Session B.
         world
             .client
             .command(&ClientMessage::NewSession)
             .await
             .unwrap();
 
-        // Wait for Authenticated for the newly created Session B (ignoring any
-        // Authenticated frame belonging to Session A).
         let session_b = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 match app.recv().await {
@@ -1043,7 +1015,6 @@ async fn new_session_while_another_session_is_running_stays_isolated() {
         .await
         .expect("NewSession must authenticate promptly while Session A is running");
 
-        // Interrupting Session B must NOT cancel the ongoing Session A.
         world
             .client
             .interrupt_app_session(session_b.clone())
@@ -1061,8 +1032,6 @@ async fn new_session_while_another_session_is_running_stays_isolated() {
         .await
         .expect("interrupt ack on Session B");
 
-        // Send a prompt on Session B and verify BOTH Session B's prompt and
-        // Session A's ongoing turn complete independently in their own sessions.
         world
             .client
             .command(&ClientMessage::Prompt {
@@ -1149,7 +1118,6 @@ async fn explicit_session_id_prompt_routes_even_when_attached_elsewhere_and_reje
         let session_b = world.session().await;
         let mut app = world.client.take_app_events().await.unwrap();
 
-        // Connection is attached to Session A.
         world
             .client
             .command(&ClientMessage::AttachSession {
@@ -1158,7 +1126,6 @@ async fn explicit_session_id_prompt_routes_even_when_attached_elsewhere_and_reje
             .await
             .unwrap();
 
-        // Explicitly target Session B without re-attaching: must execute on B, NOT A.
         world
             .client
             .command(&ClientMessage::Prompt {
@@ -1207,8 +1174,6 @@ async fn explicit_session_id_prompt_routes_even_when_attached_elsewhere_and_reje
             "Session B must receive its targeted prompt: {chunks_b:?}"
         );
 
-        // Targeting a nonexistent session_id must fail closed with SessionNotFound
-        // rather than silently diverting to current_session (Session A).
         world
             .client
             .command(&ClientMessage::Prompt {
@@ -1275,7 +1240,6 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
         let mut known_set: std::collections::HashSet<String> =
             [first.clone()].into_iter().collect();
 
-        // Map each unique prompt token to its intended target session.
         let mut prompt_owner: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut expected_prompts_by_session: std::collections::HashMap<String, Vec<String>> =
@@ -1284,7 +1248,6 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
             std::collections::HashSet::new();
         let mut expected_not_found: usize = 0;
 
-        // Collect all chunks received per session and SessionNotFound count.
         let mut chunks_by_session: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut not_found_count: usize = 0;
@@ -1365,7 +1328,6 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
                 MultiSessionRpcOp::Prompt { idx, delayed } => {
                     let target = sessions[idx % sessions.len()].clone();
                     let content = if delayed {
-                        // Unique delay value so `answer:delay:<ms>` uniquely identifies this prompt.
                         format!("delay:{}", 25 + step)
                     } else {
                         format!("rpc-tag-{step}")
@@ -1409,8 +1371,6 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
             }
         }
 
-        // Wait until every non-interrupted session has received all of its expected
-        // prompt answers and every unknown-session prompt produced SessionNotFound.
         let all_satisfied = |chunks: &std::collections::HashMap<String, String>,
                              not_found: usize| {
             if not_found < expected_not_found {
@@ -1443,14 +1403,11 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
         .await
         .expect("all non-interrupted multi-session prompts must complete");
 
-        // Drain any remaining buffered events briefly so cross-session leaks would be caught.
         while let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(20), app.recv()).await
         {
             record_event(msg, &mut chunks_by_session, &mut not_found_count);
         }
 
-        // Strict cross-session isolation invariant: no prompt's answer may EVER
-        // appear in a different session's MessageChunk stream.
         for (prompt, owner) in &prompt_owner {
             let needle = format!("answer:{prompt}");
             for (sid, text) in &chunks_by_session {

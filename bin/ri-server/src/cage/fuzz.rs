@@ -1,24 +1,8 @@
-//! Seeded pseudo-fuzzers for the cage integration layer (no libFuzzer
-//! dependency; CI-friendly). Iteration count via `RI_FUZZ_ITERS` (default
-//! 5_000). The generator is deterministic for a given seed, so failures
-//! reproduce exactly.
-//!
-//! Targets:
-//! - policy_toml: template emission must survive arbitrary session ids,
-//!   workspace paths, and net configs — parse + compile round-trips with
-//!   invariants intact (TOML escaping is the real risk surface here).
-//! - render_spawn_result: the spawn→ToolResult mapping must never panic and
-//!   must keep its success/deny-annotation invariants.
-//! - audit line parsing: arbitrary bytes (incl. invalid UTF-8/JSON) must be
-//!   skipped, never panic.
-
 use super::audit_tail::read_from;
 use super::policy::{policy_toml, CageConfig};
 use super::session::render_spawn_result;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-/// Deterministic xorshift64* — same generator family as ri-cage-policy's
-/// fuzzers so both suites stay reproducible.
 struct Rng(u64);
 
 impl Rng {
@@ -51,8 +35,6 @@ fn iters() -> u64 {
         .unwrap_or(5_000)
 }
 
-/// Random strings biased toward the hostile end of the spectrum: quotes,
-/// backslashes, control chars, unicode, and empty strings all appear.
 fn hostile_string(rng: &mut Rng, max_len: usize) -> String {
     const HOSTILE: &[char] = &[
         '"', '\'', '\\', '\n', '\t', '\r', '#', '[', ']', '{', '}', '=', '/', '~', ' ', 'é', '🦀',
@@ -129,7 +111,6 @@ fn fuzz_policy_template_roundtrip() {
             }
         };
 
-        // The emitted document must parse back into the policy schema.
         let parsed: Result<ri_cage::policy::schema::SessionPolicyDoc, _> = toml::from_str(&toml);
         let parsed = parsed.unwrap_or_else(|e| {
             panic!("policy_toml emitted unparseable TOML at iter {i}:\n{toml}\n{e}")
@@ -140,7 +121,6 @@ fn fuzz_policy_template_roundtrip() {
             "session round-trip at iter {i}"
         );
 
-        // And it must compile to an enforceable policy without panicking.
         let compiled = catch_unwind(AssertUnwindSafe(|| {
             ri_cage::policy::compile::compile_session(&parsed, rng.below(u32::MAX as u64) + 1)
         }));
@@ -227,7 +207,6 @@ fn fuzz_spawn_result_mapping() {
 fn fuzz_audit_line_parsing() {
     let mut rng = Rng::new(0xA0D1_7A0D);
     for _ in 0..iters().min(2_000) {
-        // Write hostile lines to a temp file and parse them back.
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("fuzz.jsonl");
         let n_lines = rng.below(8);
@@ -245,8 +224,6 @@ fn fuzz_audit_line_parsing() {
             Ok(r) => r,
             Err(_) => panic!("read_from panicked on hostile input: {bytes:?}"),
         };
-        // Parsing must be total: whatever came back, calling again with the
-        // returned offset must be stable (no re-read of the same data).
         let Ok((again, offset2)) = parsed else {
             panic!("read_from errored on hostile input: {bytes:?}");
         };
@@ -255,7 +232,6 @@ fn fuzz_audit_line_parsing() {
         };
         assert!(third.is_empty(), "offset must track consumed bytes");
         for ev in &again {
-            // Recovered events must carry sane fields.
             match ev {
                 ri_sdk::protocol::ServerMessage::CageAuditEvent { hook, path, .. } => {
                     assert!(!hook.is_empty());
@@ -267,9 +243,6 @@ fn fuzz_audit_line_parsing() {
     }
 }
 
-/// Seeded fuzz: render_spawn_result must never panic on hostile
-/// stdout/stderr/exit-code combinations, and must keep its contract
-/// (success iff exit 0 and not killed; killed always errors).
 #[test]
 fn fuzz_render_spawn_result_hostile_outputs() {
     use super::session::render_spawn_result;
@@ -315,23 +288,17 @@ fn fuzz_render_spawn_result_hostile_outputs() {
         } else if exit == Some(0) {
             assert!(result.is_success(), "exit 0 must succeed: {result:?}");
         }
-        // Deny markers always surface as annotated errors, never panics.
         let _ = result.error_message();
     }
 }
 
-/// True when every double-quoted region in `prefix` is closed. Models the
-/// shell's own state machine: outside quotes a backslash escapes the next
-/// character; inside them a backslash escapes the next character only when
-/// the backslash itself is unescaped, so backslashes pair up and a following
-/// quote is escaped exactly when the run of backslashes before it is odd.
 fn double_quotes_balanced(prefix: &str) -> bool {
     let mut in_dq = false;
     let mut chars = prefix.chars();
     while let Some(c) = chars.next() {
         match c {
             '\\' if !in_dq => {
-                let _ = chars.next(); // escaped char is literal
+                let _ = chars.next();
             }
             '\\' => {
                 let mut run = 1usize;
@@ -350,9 +317,6 @@ fn double_quotes_balanced(prefix: &str) -> bool {
     !in_dq
 }
 
-/// The balance model must agree with a real shell on the shapes that decide
-/// the question: an escaped quote, a literal backslash before a closing
-/// quote, and an escaped backslash followed by an escaped quote.
 #[test]
 fn double_quote_balance_model_matches_bash() {
     let cases = [
@@ -376,8 +340,6 @@ fn double_quote_balance_model_matches_bash() {
     }
 }
 
-/// Seeded fuzz: the bash env prefix must never break shell syntax for
-/// hostile session ids / uv dirs (quote balance is the structural proxy).
 #[test]
 fn fuzz_bash_env_prefix_hostile_inputs() {
     use super::super::extensions::bash::bash_env_prefix;

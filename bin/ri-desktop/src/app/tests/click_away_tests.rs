@@ -1,17 +1,3 @@
-//! A press away from a menu or popover puts it away.
-//!
-//! These surfaces are anchored, not modal: the reader opens one from a chip and
-//! the next press is usually somewhere else entirely — the transcript, the
-//! composer's text, another chip. Escape has always been the keyboard's way
-//! out; this is the pointer's. Two presses are not "away", and they are what
-//! these tests guard as much as the dismissal itself: the chip that opened the
-//! surface (its own toggle is the way out) and the surface itself (that press
-//! is the reader using the menu).
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 use ri_sdk::config::{ProviderCategory, ProviderCredentialKind, ProviderSummary};
 use ri_sdk::protocol::{
@@ -69,8 +55,6 @@ fn model(id: &str, provider: &str) -> ModelSummaryData {
     }
 }
 
-/// Eight models over two providers: enough for the menu to grow its filter,
-/// which is where a press inside the surface is easiest to aim at.
 fn catalog(desktop: &Desktop, cx: &mut VisualTestContext) {
     push(
         desktop,
@@ -136,8 +120,6 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
-/// A press that belongs to the page: the reading column, well clear of the
-/// header above it and the composer below it.
 fn away() -> Point<Pixels> {
     point(px(1240.), px(240.))
 }
@@ -162,8 +144,6 @@ fn open_model_picker(desktop: &Desktop, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// The model menu is a picker, not a mode: the press that leaves it is
-/// usually on the page behind it.
 #[gpui::test]
 fn a_press_on_the_page_puts_the_model_picker_away(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -177,8 +157,6 @@ fn a_press_on_the_page_puts_the_model_picker_away(cx: &mut TestAppContext) {
     );
 }
 
-/// The chip is not the page: pressing it again closes what it opened rather
-/// than closing and reopening in one press.
 #[gpui::test]
 fn the_chip_that_opened_the_picker_still_closes_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -192,8 +170,6 @@ fn the_chip_that_opened_the_picker_still_closes_it(cx: &mut TestAppContext) {
     );
 }
 
-/// A press inside the menu is the reader using the menu, not leaving it: the
-/// clear row runs, and the menu stays up.
 #[gpui::test]
 fn a_press_inside_the_menu_is_the_menu(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -235,8 +211,6 @@ fn a_press_on_the_page_puts_the_access_popover_away(cx: &mut TestAppContext) {
     assert!(!read(cx, &desktop, |state| state.access_menu_open));
 }
 
-/// A row's menu is the same surface as a picker, one row smaller: a press
-/// anywhere else closes it and leaves the row where it was.
 #[gpui::test]
 fn a_press_on_the_page_puts_a_session_rows_menu_away(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -254,8 +228,6 @@ fn a_press_on_the_page_puts_a_session_rows_menu_away(cx: &mut TestAppContext) {
     );
 }
 
-/// A confirmation came from the row's menu and sits over it: answering it is
-/// not a press away from the menu, which is still there when it closes.
 #[gpui::test]
 fn a_press_inside_a_confirmation_leaves_the_row_menu_alone(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -283,8 +255,6 @@ fn file(name: &str, size: u64) -> WorkspaceFileData {
     }
 }
 
-/// The files pane with a workspace and two rows: enough for the sort control
-/// to be drawn and for a row to have a `⋯`.
 fn seed_files(cx: &mut VisualTestContext, desktop: &Desktop) {
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
@@ -327,8 +297,6 @@ fn seed_files(cx: &mut VisualTestContext, desktop: &Desktop) {
     cx.run_until_parked();
 }
 
-/// The files pane's own menus are the same surface: the sort list closes on a
-/// press anywhere else, and the pane stays on the order it was showing.
 #[gpui::test]
 fn a_press_on_the_page_puts_the_files_sort_menu_away(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -345,8 +313,6 @@ fn a_press_on_the_page_puts_the_files_sort_menu_away(cx: &mut TestAppContext) {
     );
 }
 
-/// A file row's `⋯` menu is the one in the pane that hangs over other rows: a
-/// press on one of those closes it and selects nothing.
 #[gpui::test]
 fn a_press_on_the_page_puts_a_file_rows_menu_away(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

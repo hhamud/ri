@@ -1,12 +1,3 @@
-//! Fuzz-corpus regression replay (test-only).
-//!
-//! Replays the libFuzzer corpora from `./fuzz/corpus` through the same
-//! harness bodies used by the cargo-fuzz targets, so
-//! `cargo llvm-cov -p ri-sdk --lib fuzz_corpus_replay` reports fuzz-only
-//! coverage. Lives inside the lib (rather than `tests/`) because macOS
-//! llvm-cov does not attribute generic/derived code executed through a
-//! separately-linked rlib — in-lib unit tests instrument fully.
-
 pub mod protocol { use crate as ri_sdk; include!("../fuzz/targets/protocol.rs"); }
 pub mod context { use crate as ri_sdk; include!("../fuzz/targets/context.rs"); }
 pub mod summary { use crate as ri_sdk; include!("../fuzz/targets/summary.rs"); }

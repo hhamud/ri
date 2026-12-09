@@ -5,21 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The destination ports a `public` posture grants on this backend.
-///
-/// Seatbelt can scope outbound connections by destination port but not by
-/// address class, so `public` here is web egress: HTTPS and plain HTTP, the
-/// ports a Git remote, package registry or API client needs. Every other port —
-/// including host services on the loopback interface — is denied. `all` is the
-/// explicit unrestricted request; `hermetic` grants nothing.
 pub const WEB_EGRESS_PORTS: [u16; 2] = [443, 80];
 
-/// Name resolution is part of web egress on macOS, and it is not a TCP port:
-/// `getaddrinfo` reaches the system resolver over a unix socket, which a
-/// port-scoped grant would otherwise exclude (measured: without it, a caged
-/// `curl https://api.github.com` fails with "Could not resolve host"). Direct
-/// UDP/53 queries are granted too, because clients that carry their own
-/// resolver never touch the system socket.
 const DNS_SOCKET: &str = "/private/var/run/mDNSResponder";
 const DNS_PORT: u16 = 53;
 
@@ -35,8 +22,6 @@ fn quoted(path: &Path) -> Result<String> {
     ))
 }
 
-/// Resolve the nearest existing ancestor, including symlinks, for deny rules
-/// whose final component does not exist yet. Allow rules require an existing path.
 fn canonical_deny(path: &Path) -> Result<PathBuf> {
     match std::fs::canonicalize(path) {
         Ok(path) => Ok(path),
@@ -48,11 +33,7 @@ fn canonical_deny(path: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Shared resolved rules keep profile grants and hard-link preflight in sync.
 pub(super) fn resolve_rules(policy: &SessionPolicyDoc) -> Result<BTreeMap<PathBuf, FsMode>> {
-    // Resolve before deduplicating: different spellings and symlinks can name
-    // the same subtree. As in the shared compiler, the last mode wins unless
-    // an explicit deny has already pinned that path.
     let mut rules = BTreeMap::new();
     for rule in &policy.fs {
         let path = Path::new(&rule.path);
@@ -82,15 +63,10 @@ pub(super) fn resolve_rules(policy: &SessionPolicyDoc) -> Result<BTreeMap<PathBu
     Ok(rules)
 }
 
-/// Compile the common cage document into a deny-by-default Seatbelt profile.
-/// This deliberately does not promise cgroup limits or session-owned loopback.
 pub fn compile_profile(policy: &SessionPolicyDoc) -> Result<String> {
     compile_profile_with_localhost(policy, false)
 }
 
-/// Like [`compile_profile`], plus an opt-in grant for connecting to host
-/// `localhost` TCP services (used by `SessionAccessMode::Custom` when the user
-/// enables local dev/LLM server access).
 pub fn compile_profile_with_localhost(
     policy: &SessionPolicyDoc,
     allow_localhost: bool,
@@ -98,14 +74,6 @@ pub fn compile_profile_with_localhost(
     compile_profile_inner(policy, allow_localhost, None)
 }
 
-/// Compile a hardened Seatbelt profile specifically for `ri-cage-worker`:
-/// - Strictly **Hermetic** (zero outbound network, zero DNS, zero localhost,
-///   zero `trustd` mach-lookup), regardless of the session's `bash` network mode.
-/// - **No `process-fork`** (worker only uses in-process threads).
-/// - **`process-exec` granted ONLY on `worker_bin`** itself (never `/bin`,
-///   `/usr/bin`, or workspace binaries), while keeping read-only `file-map-executable`
-///   for dyld system libraries (`/usr/lib`, `/System/Library`).
-/// - Preserves the session's exact filesystem allow/deny rules.
 pub fn compile_worker_profile(policy: &SessionPolicyDoc, worker_bin: &Path) -> Result<String> {
     let worker_bin =
         std::fs::canonicalize(worker_bin).context("resolve macOS caged worker binary")?;
@@ -184,13 +152,6 @@ fn compile_profile_inner(
             "(allow file-read* file-map-executable (subpath \"/usr/lib\") (subpath \"/System/Library\"))\n",
         );
     }
-    // Seatbelt has no address filter, but it can scope egress by destination
-    // port. `public` therefore means web egress — the ports a package manager,
-    // a Git remote or an API client needs — rather than every port on every
-    // address; `all` is the explicit unrestricted request. A `dns` list adds
-    // nothing at either scope (resolution is delegated to the host resolver,
-    // outside this profile) and allowlist entries cannot restrict what the mode
-    // permits, so neither is emitted.
     match policy.net.mode {
         NetMode::DenyAll => {}
         NetMode::AllowPublic => out.push_str(&format!(
@@ -209,13 +170,6 @@ fn compile_profile_inner(
     if allow_localhost && !matches!(policy.net.mode, NetMode::AllowAll) {
         out.push_str("(allow network-outbound (remote ip \"localhost:*\"))\n");
     }
-    // Clients that load the system trust store themselves — every Go build, and
-    // therefore `gh` — ask trustd for it instead of reading the keychain. With
-    // egress but without this they fail every HTTPS request with
-    // `x509: OSStatus -26276` while the TCP connection itself succeeds, which is
-    // what makes `gh` report a valid token as invalid. Measured down to these
-    // two services: trustd alone, or securityd, ocspd or opendirectoryd alone,
-    // do not clear it. Hermetic keeps no new grant.
     if !matches!(policy.net.mode, NetMode::DenyAll) {
         out.push_str(
             "(allow mach-lookup (global-name \"com.apple.trustd\") (global-name \"com.apple.trustd.agent\"))\n",
@@ -230,10 +184,6 @@ fn compile_profile_inner(
             ));
             continue;
         }
-        // Seatbelt combines matching grants. Restrict each grant to the portion
-        // of its subtree for which it is the most-specific filesystem rule.
-        // Otherwise a parent could restore read/exec removed by a child, or a
-        // read-only parent deny could prevent a writable child exception.
         let children: Vec<_> = rules
             .keys()
             .filter(|child| *child != path && child.starts_with(path))
@@ -248,8 +198,6 @@ fn compile_profile_inner(
             filter.push(')');
             filter
         };
-        // Only ancestor metadata is needed for getcwd and path traversal.
-        // This does not grant directory contents or file data outside a rule.
         for parent in path.ancestors().skip(1) {
             out.push_str(&format!(
                 "(allow file-read-metadata (literal {}))\n",
@@ -264,8 +212,6 @@ fn compile_profile_inner(
                 path.as_path() != Path::new("/"),
                 "macOS cannot grant writes to the filesystem root"
             );
-            // file-link authorizes the source inode. Creating the destination
-            // independently needs file-write-create in its writable parent.
             out.push_str(&format!("(allow file-write* file-link {filter})\n"));
         }
         let executable = match policy.exec.mode {
@@ -280,14 +226,6 @@ fn compile_profile_inner(
         }
     }
 
-    // Canonicalizing a rule drops the path as the policy spelled it, but tools
-    // still traverse the spelled path: `etc` and `var` are symlinks into
-    // `private`, so a lookup of `/etc/gitconfig` reads the `etc` link first.
-    // Denying that read fails EPERM instead of ENOENT — Apple's /usr/bin
-    // developer shims readlink /var/select/developer_dir and abort on EPERM,
-    // and Git treats an unreadable /etc/gitconfig as fatal. Allow metadata
-    // reads on each spelled rule path and its ancestors too (metadata only:
-    // no contents, no children).
     for rule in &policy.fs {
         if rule.mode.is_none() {
             continue;
@@ -303,10 +241,6 @@ fn compile_profile_inner(
     Ok(out)
 }
 
-/// Compile an allow-by-default Seatbelt profile for `FullHost` mode with
-/// Credential Guard enabled: every host operation is permitted except reading,
-/// modifying, linking, or executing anything under `denied_paths` (e.g.
-/// `~/.ssh`, `~/Library/Keychains`, `protected_paths`, and `ri`'s database).
 pub fn compile_guarded_host_profile(denied_paths: &[PathBuf]) -> Result<String> {
     let mut out = String::from("(version 1)\n(allow default)\n");
     let mut seen = std::collections::BTreeSet::new();
@@ -385,7 +319,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let base = policy(root.path());
 
-        // Hermetic: the deny default stands, with no network grant at all.
         let hermetic = compile_profile(&base).unwrap();
         assert!(hermetic.contains("(deny default)"));
         assert!(!hermetic.contains("(allow network"));
@@ -394,8 +327,6 @@ mod tests {
             "a hermetic session gains nothing: {hermetic}"
         );
 
-        // Public: web egress only, scoped by destination port. A `dns` list or
-        // allowlist entries cannot narrow a port scope and are not emitted.
         let mut web = base.clone();
         web.net.mode = NetMode::AllowPublic;
         web.net.dns = vec!["127.0.0.1".parse().unwrap()];
@@ -418,8 +349,6 @@ mod tests {
             compiled.contains(&format!("(remote udp \"*:{DNS_PORT}\")")),
             "{compiled}"
         );
-        // TLS clients that load the system trust store themselves need trustd,
-        // or every HTTPS request fails with `x509: OSStatus -26276`.
         assert!(
             compiled.contains(
                 "(allow mach-lookup (global-name \"com.apple.trustd\") (global-name \"com.apple.trustd.agent\"))"
@@ -435,7 +364,6 @@ mod tests {
             "an allowlist cannot be enforced"
         );
 
-        // All: the explicit unrestricted request.
         let mut all = base.clone();
         all.net.mode = NetMode::AllowAll;
         let compiled = compile_profile(&all).unwrap();
@@ -472,9 +400,6 @@ mod tests {
         let canon_worker = std::fs::canonicalize(&worker_bin).unwrap();
 
         let mut p = policy(root.path());
-        // Even if the caller passes a permissive session policy (AllowAll net,
-        // writable+exec workspace, extra exec dir), compile_worker_profile must
-        // strip network, localhost, trustd, process-fork, and directory exec.
         p.net.mode = NetMode::AllowAll;
         p.net.dns = vec!["1.1.1.1".parse().unwrap()];
         p.flags.connect_loopback = true;

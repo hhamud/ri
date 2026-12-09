@@ -1,5 +1,3 @@
-//! Seatbelt filters paths, so writable trees need a preflight inode-alias check.
-//! This is conservative and bounded; it is not an atomic filesystem snapshot.
 use crate::policy::schema::SessionPolicyDoc;
 use anyhow::{Context, Result};
 use std::{
@@ -40,8 +38,6 @@ pub(super) fn validate(policy: &SessionPolicyDoc) -> Result<()> {
             .filter(|(root, _)| path.starts_with(root))
             .max_by_key(|(root, _)| root.components().count())
             .is_some_and(|(_, mode)| mode.write);
-        // Traverse a read-only ancestor only to reach a writable exception.
-        // Its files must not count as safe aliases of writable files.
         if !writable
             && !rules
                 .iter()
@@ -71,7 +67,6 @@ pub(super) fn validate(policy: &SessionPolicyDoc) -> Result<()> {
             file.0 += 1;
             file.1 = file.1.max(metadata.nlink());
         }
-        // Never follow symlinks. Seatbelt checks the resolved target at access.
     }
     for (seen, total, path) in files.into_values() {
         anyhow::ensure!(

@@ -1,5 +1,3 @@
-//! Tool execution for the ri engine.
-
 use anyhow::Result;
 use futures::future::join_all;
 use ri_sdk::config::ToolOperation;
@@ -65,7 +63,6 @@ pub struct ToolExecutionRequest<'a> {
     pub cancel_token: &'a CancellationToken,
 }
 
-/// Borrowed engine state needed to run tools.
 pub struct ToolRunner<'a> {
     pub tool_registry: &'a ToolRegistry,
 }
@@ -107,12 +104,8 @@ impl ToolRunner<'_> {
         cancel_token: &CancellationToken,
         mut prefetched: HashMap<String, ri_sdk::extension::ToolResult>,
     ) -> Vec<ToolExecOutcome> {
-        // Propagate the session id from the tool context (set in process_prompt
-        // from PromptExecutionRequest.session_id). Previously this was hardcoded
-        // to `None`, which broke per-session tool state keying.
         let session_id = tool_context.session_id.clone();
 
-        // Build a context that includes the session_id for workspace registration
         let session_ctx = ToolContext {
             session_id: session_id.clone(),
             ..tool_context.clone()
@@ -393,7 +386,6 @@ impl ToolRunner<'_> {
             }
         }
 
-        // Pad outputs with cancelled results to match tool_calls length
         while outputs.len() < tool_calls.len() {
             outputs.push(ToolExecOutcome {
                 output: "Tool execution cancelled by user".to_string(),
@@ -464,7 +456,6 @@ impl ToolRunner<'_> {
             return emit_tool_result(event_tx, call_id, parse_error.to_string(), false, None).await;
         }
 
-        // Execute in the session workspace. The cage policy is the permission check.
         let mut tool_ctx = tool_context.clone();
         tool_ctx.cancel_token = cancel_token.clone();
         tool_ctx.current_tool_call_id = Some(call_id.to_string());
@@ -535,12 +526,10 @@ impl ToolRunner<'_> {
                 Err(e) => {
                     let err_msg = format!("Tool execution failed: {}", e);
 
-                    // On last attempt, return error
                     if attempt == max_retries {
                         return emit_tool_result(event_tx, call_id, err_msg, false, None).await;
                     }
 
-                    // Wait before retry with exponential backoff
                     tokio::time::sleep(tokio::time::Duration::from_millis(
                         100 * (attempt + 1) as u64,
                     ))
@@ -578,18 +567,12 @@ pub fn audit_presentation(
     presentation
 }
 
-/// Whether this call may run concurrently with the rest of its batch.
-///
-/// The extension answers, per call, because the same tool can be read-only in
-/// one action and mutating in the next. An unregistered tool is never safe:
-/// the engine cannot know what it touches.
 pub fn is_parallel_safe_call(registry: &ToolRegistry, call: &PendingToolCall) -> bool {
     registry
         .get(&call.tool_name)
         .is_some_and(|extension| extension.parallel_safe(&call.args))
 }
 
-/// Determine whether a batch of tool calls should run in parallel.
 pub fn should_parallelize_tool_calls(
     registry: &ToolRegistry,
     tool_calls: &[PendingToolCall],
@@ -600,8 +583,6 @@ pub fn should_parallelize_tool_calls(
             .all(|call| is_parallel_safe_call(registry, call))
 }
 
-/// Emit a tool result immediately.
-/// Pure domain event — callers should also persist to SessionManager separately.
 pub async fn emit_tool_result(
     event_tx: &mpsc::UnboundedSender<EngineEvent>,
     call_id: &str,

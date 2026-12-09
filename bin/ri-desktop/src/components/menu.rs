@@ -1,11 +1,3 @@
-//! The popup surface every menu shares.
-//!
-//! A menu's rows belong to the view that owns them — the header lists actions,
-//! the composer's pickers list models and thinking levels, the drawer lists a
-//! session's own actions — but the shell around them is one shape: a padded
-//! panel with 12px corners and a single soft shadow. Keeping it here means the
-//! shadow, the corners and the padding cannot drift between three surfaces.
-
 use gpui::{
     Div, ElementId, InteractiveElement, IntoElement, ParentElement, Role, Stateful,
     StatefulInteractiveElement, Styled, div, prelude::*, px,
@@ -15,12 +7,8 @@ use crate::callbacks::ClickHandler;
 use crate::components::{ICON_SM, Icon, icon_at};
 use crate::theme::{FONT_SANS, Frost, Theme, ThemeId};
 
-/// The mock's `.menu` width. A view that needs another width passes its own.
 pub const MENU_WIDTH: f32 = 240.;
 
-/// `.menu` in the design mock: 12px corners, 4px padding, and a
-/// 0 12px 40px shadow. The scroll port is a child; overflow on this node would
-/// clip the shadow.
 pub fn menu_shell(
     id: impl Into<ElementId>,
     theme: Theme,
@@ -46,26 +34,21 @@ pub fn menu_shell(
     menu
 }
 
-/// How a menu row reads: an ordinary action, or one that destroys something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuRowTone {
     Normal,
     Destructive,
 }
 
-/// One row of a menu: an icon, a label, and optionally a check.
 pub struct MenuRow {
     pub id: String,
-    /// Omitted when the label is enough, as on `Copy path` and on a choice.
     pub icon: Option<Icon>,
     pub label: String,
     pub tone: MenuRowTone,
-    /// The row currently in effect, marked with a check.
     pub checked: bool,
 }
 
 impl MenuRow {
-    /// An action row: an icon and a label.
     pub fn action(id: impl Into<String>, icon: Icon, label: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -76,8 +59,6 @@ impl MenuRow {
         }
     }
 
-    /// A row with no icon: a label that already says what it does, or a choice
-    /// whose check is the only mark it needs.
     pub fn plain(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             icon: None,
@@ -85,7 +66,6 @@ impl MenuRow {
         }
     }
 
-    /// A row that ends something, drawn in the destructive colour.
     pub fn destructive(id: impl Into<String>, icon: Icon, label: impl Into<String>) -> Self {
         Self {
             tone: MenuRowTone::Destructive,
@@ -93,8 +73,6 @@ impl MenuRow {
         }
     }
 
-    /// A row that states the choice in effect, checked while it is the active
-    /// one. The check is the marker, so colour is never the only signal.
     pub fn choice(id: impl Into<String>, label: impl Into<String>, checked: bool) -> Self {
         Self {
             checked,
@@ -103,10 +81,6 @@ impl MenuRow {
     }
 }
 
-/// An icon-and-label menu row.
-///
-/// Focusable, so a menu can be walked with Tab and answered with Enter, and
-/// labelled, so an icon never has to carry a meaning on its own.
 pub fn menu_row(theme: Theme, row: MenuRow, on_click: ClickHandler) -> impl IntoElement {
     let MenuRow {
         id,

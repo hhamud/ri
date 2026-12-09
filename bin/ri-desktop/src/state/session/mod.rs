@@ -18,7 +18,6 @@ fn parse_created_at(raw: Option<&str>, fallback: i64) -> i64 {
         .unwrap_or(fallback)
 }
 
-/// A PDF tool's JSON output: the artifact path plus any filled fields.
 #[derive(serde::Deserialize)]
 struct PdfToolOutput {
     #[serde(default)]
@@ -63,7 +62,6 @@ fn parse_pdf_tool_output(raw: &str) -> Option<(String, Option<Vec<PdfField>>)> {
     Some((path, fields))
 }
 
-/// `{"fields": {"name": "value"}}` from a fill operation.
 #[derive(serde::Deserialize)]
 struct FillProgress {
     #[serde(default)]
@@ -75,7 +73,6 @@ fn parse_fill_progress(raw: &str) -> Option<std::collections::HashMap<String, St
     parsed.fields
 }
 
-/// Finish the in-progress answer, then append each queued follow-up once.
 fn settle_turn(
     state: SessionState,
     usage: ri_sdk::protocol::TokenUsage,
@@ -159,7 +156,6 @@ pub fn reduce_session(state: SessionState, action: &ChatAction) -> SessionState 
 }
 
 fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> SessionState {
-    // Retry state is ephemeral and must not survive a terminal event (disconnects are handled by the shell).
     if matches!(
         action,
         ChatAction::Chunk { .. }
@@ -361,7 +357,6 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
             }
         }
         ChatAction::InteractionComplete { usage, model, .. } => {
-            // Commit the answer first, then the follow-ups that waited for it.
             let mut next = settle_turn(state, usage.clone(), model.clone());
             next.is_streaming = false;
             next.run_state = ri_sdk::message::RunState::Idle;
@@ -373,8 +368,6 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
             next
         }
         ChatAction::Interrupted { .. } => {
-            // Keep the partial answer and thought. Clearing the buffers alone
-            // deleted the text that was already on screen.
             let mut next = settle_turn(state, empty_usage(), None);
             next.is_streaming = false;
             next.run_state = ri_sdk::message::RunState::Idle;
@@ -458,8 +451,6 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
                 }
             }
         }
-        // Removing is not steering: nothing is sent, and a mistyped prompt
-        // simply stops existing.
         ChatAction::RemoveQueued { id, .. } => SessionState {
             queued_prompts: state
                 .queued_prompts
@@ -493,9 +484,6 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
             let mut queued_prompts = state.queued_prompts;
             let prompt = queued_prompts.remove(position);
             let mut messages = state.messages;
-            // The steer is landing in the run that is already going, so it
-            // joins the transcript now. The server persists it with the same
-            // content, and `EntryPersisted` attaches that entry id here.
             messages.push(Message {
                 id: prompt.id.replacen("queued-", "msg-", 1),
                 role: MessageRole::User,
@@ -572,8 +560,6 @@ fn reduce_session_inner(mut state: SessionState, action: &ChatAction) -> Session
             ..state
         },
         ChatAction::RemoveMessage { entry_id, .. } => {
-            // The server truncates the conversation at this entry, including
-            // everything after it. Mirror that result immediately in the UI.
             let mut messages = state.messages;
             if let Some(index) = messages
                 .iter()

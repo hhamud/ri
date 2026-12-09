@@ -83,9 +83,6 @@ struct Context {
     slots: Semaphore,
     closed: CancellationToken,
     should_close: AtomicBool,
-    /// The desktop application session, present once the startup profile
-    /// resolves. Serialized: application state is connection-scoped, exactly as
-    /// the legacy socket loop was serial.
     app: Mutex<Option<AppConnection>>,
 }
 
@@ -176,8 +173,6 @@ async fn serve(socket: WebSocket, server: Server) {
             }
         }
     }
-    // Synchronous requests belong to this socket. A runs.start execution has
-    // its own server-owned token and survives the connection closing.
     context.closed.cancel();
     for token in context.pending.lock().await.values() {
         token.cancel();
@@ -197,8 +192,6 @@ async fn process_frame(context: &Context, text: &str) -> Option<String> {
         Ok(raw) => raw,
         Err(_) => return response(None, Err(RpcError::new(-32700, "Parse error"))),
     };
-    // RawValue must be decoded directly from the JSON deserializer; serde's
-    // untagged buffering cannot preserve its raw representation.
     if raw.get().trim_start().starts_with('[') {
         let items: Vec<Box<RawValue>> = match serde_json::from_str(raw.get()) {
             Ok(items) => items,
@@ -326,8 +319,6 @@ async fn dispatch(
     match request.method.as_str() {
         Subscribe::NAME => {
             let request = params::<Subscribe>(raw)?;
-            // Read the snapshot before taking the subscription lock: the writer
-            // loop needs it to deliver events, and this call reaches the database.
             let run = super::runs::get(&context.server, &request.run_id).await?;
             let mut subscriptions = context.subscriptions.lock().await;
             if subscriptions.len() >= MAX_IN_FLIGHT && !subscriptions.contains(&request.run_id) {
@@ -371,20 +362,13 @@ fn response(id: Option<RequestId>, result: Result<Box<RawValue>, RpcError>) -> O
     }
 }
 
-/// One event's effect on the connection's outgoing wire.
 #[derive(Debug, PartialEq, Eq)]
 enum Delivery {
-    /// The event is not for a run this connection subscribed to.
     Nothing,
-    /// A notification frame to write.
     Wire(String),
-    /// The event source is gone; the connection has nothing left to wait for.
     Close,
 }
 
-/// Events are delivered only to subscribed runs. A subscriber that fell behind
-/// cannot be replayed token history, so it is told to resynchronize and read the
-/// authoritative state with runs.get instead of silently missing events.
 fn deliver(
     event: Result<RunEvent, tokio::sync::broadcast::error::RecvError>,
     subscribed: &HashSet<RunId>,

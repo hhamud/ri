@@ -203,7 +203,6 @@ pub(super) async fn refresh_token_grant(
     ))
 }
 
-/// The token endpoint's reply. Unknown fields are ignored.
 #[derive(Debug, Default, serde::Deserialize)]
 pub(super) struct TokenResponse {
     #[serde(default)]
@@ -232,7 +231,6 @@ impl TokenResponse {
     }
 }
 
-/// OAuth error bodies: `{"error": ..., "error_description": ...}`.
 #[derive(Debug, Default, serde::Deserialize)]
 struct ErrorBody {
     #[serde(default)]

@@ -1,14 +1,10 @@
-//! Workspace CRUD + list summaries.
-
 use ri_sdk::protocol::workspace::{WorkspaceData, WorkspaceSummary};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-/// Default kanban columns (plan §5.2).
 pub const DEFAULT_COLUMNS: [&str; 4] = ["Backlog", "To do", "Doing", "Done"];
-/// The seeded catch-all workspace for misc sessions.
 pub const GENERAL_WORKSPACE_ID: &str = "general";
 
 #[derive(Clone)]
@@ -53,7 +49,6 @@ fn row_to_data(row: WorkspaceRow) -> WorkspaceData {
 }
 
 impl WorkspaceRepository {
-    /// Look up one workspace.
     pub async fn get(&self, id: &str) -> Result<Option<WorkspaceData>, sqlx::Error> {
         let row: Option<WorkspaceRow> = sqlx::query_as(
             "SELECT id, name, description, columns_json, context_md, digests_enabled, root_dir, ssh_command, created_at, updated_at, archived_at
@@ -65,7 +60,6 @@ impl WorkspaceRepository {
         Ok(row.map(row_to_data))
     }
 
-    /// Create a workspace. `columns` defaults to Backlog/To do/Doing/Done.
     pub async fn create(
         &self,
         name: &str,
@@ -76,7 +70,6 @@ impl WorkspaceRepository {
         self.create_with_id(&id, name, description, columns).await
     }
 
-    /// Create with an explicit id (used for the seeded "General" workspace).
     pub async fn create_with_id(
         &self,
         id: &str,
@@ -90,9 +83,6 @@ impl WorkspaceRepository {
         };
         let columns_json = serde_json::to_string(&cols).unwrap_or_else(|_| "[]".into());
 
-        // The seeded "General" workspace keeps the legacy on-disk layout
-        // (~/.ri/workspaces/general); user workspaces are created via
-        // create_at_path and carry their chosen directory in root_dir.
         let root_dir = if id == GENERAL_WORKSPACE_ID {
             super::workspace_dir(&self.base_dir, id)
                 .to_string_lossy()
@@ -113,7 +103,6 @@ impl WorkspaceRepository {
         .execute(&self.pool)
         .await?;
 
-        // Real directory on disk: context.md + shared/ (plan §4.1, §10).
         {
             let _guard = self.dir_lock.write().await;
             let dir = super::workspace_dir(&self.base_dir, id);
@@ -123,12 +112,6 @@ impl WorkspaceRepository {
         self.get(id).await?.ok_or(sqlx::Error::RowNotFound)
     }
 
-    /// Register a workspace backed by an existing server directory (Q8a: the
-    /// directory root IS the workspace — no `~/.ri/workspaces/<id>` copy).
-    ///
-    /// The path must exist and be a directory; it is canonicalized before
-    /// storage. Idempotent by `root_dir`: registering an already-registered
-    /// path returns the existing workspace row.
     pub async fn create_at_path(
         &self,
         path: &str,
@@ -143,7 +126,6 @@ impl WorkspaceRepository {
         }
         let root_dir = canonical.to_string_lossy().into_owned();
 
-        // Idempotent: an existing registration for this directory wins.
         if let Some(existing) = self.find_by_root_dir(&root_dir).await? {
             return Ok(existing);
         }
@@ -169,17 +151,6 @@ impl WorkspaceRepository {
         self.get(&id).await?.ok_or(sqlx::Error::RowNotFound)
     }
 
-    /// Register a workspace whose directory lives on the machine reached by
-    /// `ssh_command` (`ssh me@build-box`).
-    ///
-    /// The path is normalized lexically only: a remote path never exists on
-    /// this server's filesystem, so it is never canonicalized here. That the
-    /// directory exists was established by the picker's listing; the folder
-    /// may of course disappear afterwards, and every later operation reports
-    /// that on its own.
-    ///
-    /// Idempotent by (command, path): registering the same folder twice
-    /// returns the existing workspace row.
     pub async fn create_at_remote(
         &self,
         ssh_command: &str,
@@ -236,8 +207,6 @@ impl WorkspaceRepository {
         self.get(&id).await?.ok_or(sqlx::Error::RowNotFound)
     }
 
-    /// Look up a remote workspace by its directory and the command that
-    /// reaches it. The same path on two machines is two workspaces.
     pub async fn find_by_remote(
         &self,
         root_dir: &str,
@@ -254,9 +223,6 @@ impl WorkspaceRepository {
         Ok(row.map(row_to_data))
     }
 
-    /// Look up a local workspace by its registered root directory. A remote
-    /// workspace can legitimately share the string (`/tmp/app` on this server
-    /// and on the other one), so only local rows are matched here.
     pub async fn find_by_root_dir(
         &self,
         root_dir: &str,
@@ -271,8 +237,6 @@ impl WorkspaceRepository {
         Ok(row.map(row_to_data))
     }
 
-    /// Re-point an existing workspace at a new server directory (Q7b). The
-    /// path must exist and be a directory; it is canonicalized before storage.
     pub async fn set_root_dir(
         &self,
         id: &str,
@@ -296,7 +260,6 @@ impl WorkspaceRepository {
         self.get(id).await
     }
 
-    /// Update mutable fields. None fields are left unchanged.
     pub async fn update(
         &self,
         id: &str,
@@ -347,8 +310,6 @@ impl WorkspaceRepository {
         self.get(id).await
     }
 
-    /// Archive a workspace (soft delete). Archived workspaces keep their
-    /// sessions visible and their data intact.
     pub async fn archive(&self, id: &str) -> Result<(), sqlx::Error> {
         sqlx::query("UPDATE workspaces SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
             .bind(id)
@@ -357,8 +318,6 @@ impl WorkspaceRepository {
         Ok(())
     }
 
-    /// Hard-delete a workspace and everything under it (cascade via FK).
-    /// The on-disk directory is removed as well.
     pub async fn delete(&self, id: &str) -> Result<(), sqlx::Error> {
         let _guard = self.dir_lock.write().await;
         sqlx::query("DELETE FROM todo_history WHERE workspace_id = ?")
@@ -376,7 +335,6 @@ impl WorkspaceRepository {
         Ok(())
     }
 
-    /// List summaries with session/todo counts, newest first.
     pub async fn list_with_counts(&self) -> Result<Vec<WorkspaceSummary>, sqlx::Error> {
         #[derive(sqlx::FromRow)]
         struct SummaryRow {
@@ -453,7 +411,6 @@ mod tests {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>()
         );
-        // Directory created on disk with shared/ subdir.
         let dir = super::super::workspace_dir(&store.base_dir, &ws.id);
         assert!(dir.join("shared").is_dir());
 
@@ -482,7 +439,6 @@ mod tests {
         assert_eq!(ws.name, "my-project", "name defaults to the basename");
         assert_eq!(ws.description, "");
 
-        // Idempotent: registering the same directory returns the same row.
         let again = store
             .workspaces()
             .create_at_path(path_str, Some("Renamed"))
@@ -553,7 +509,6 @@ mod tests {
         assert_eq!(ws.name, "app", "name falls back to the folder");
         assert_eq!(ws.description, "ssh:me@build-box");
 
-        // Registering the same folder on the same machine is idempotent.
         let again = store
             .workspaces()
             .create_at_remote("ssh me@build-box", "/srv/app", None)
@@ -561,7 +516,6 @@ mod tests {
             .unwrap();
         assert_eq!(again.id, ws.id);
 
-        // The same path on another machine is another workspace.
         let other = store
             .workspaces()
             .create_at_remote("ssh me@other-box", "/srv/app", Some("Other app"))
@@ -578,7 +532,6 @@ mod tests {
         assert_eq!(local.ssh_command, "ssh me@build-box");
         assert_eq!(local.root_dir, "/srv/app");
 
-        // A remote path is absolute, and the command is a real ssh command.
         assert!(store
             .workspaces()
             .create_at_remote("ssh me@box", "srv/app", None)
@@ -653,7 +606,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(ws.name, "General");
-        // Idempotent.
         store.ensure_seeded().await.unwrap();
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workspaces")
             .fetch_one(&store.db)
@@ -670,7 +622,6 @@ mod tests {
             .create("Counted", None, None)
             .await
             .unwrap();
-        // A session + an open todo + a due todo.
         sqlx::query(
             "INSERT INTO sessions (id, profile_id, title, workspace_id) VALUES ('s1', '', 'x', ?)",
         )

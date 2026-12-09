@@ -1,9 +1,6 @@
-//! Policy document schema (serde, TOML/YAML/JSON-friendly).
-
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
-/// Filesystem access modes for a path rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FsMode {
     #[serde(default)]
@@ -30,8 +27,6 @@ impl FsMode {
     }
 }
 
-/// One filesystem rule: a path (canonicalized by the compiler) and its mode.
-/// A rule with mode `none()` is an explicit deny (hidden path).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FsRule {
     pub path: String,
@@ -39,25 +34,16 @@ pub struct FsRule {
     pub mode: FsMode,
 }
 
-/// Outbound network policy mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum NetMode {
-    /// Deny all connect().
     DenyAll,
-    /// Allow connections to public (non-private) destinations, any port.
     #[default]
     AllowPublic,
-    /// Allow only the entries in `allowlist`.
     Allowlist,
-    /// Allow everything.
     AllowAll,
 }
 
-/// Transport protocol accepted by policy and capability documents.
-///
-/// Unknown spellings are rejected during deserialization, never broadened to
-/// `Any`. The default preserves the existing omitted-field TCP contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TransportProtocol {
@@ -77,18 +63,13 @@ impl std::fmt::Display for TransportProtocol {
     }
 }
 
-/// One allowlist entry for `NetMode::Allowlist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetEntry {
-    /// IP address (v4 or v6).
     pub addr: IpAddr,
-    /// CIDR prefix length (defaults to host: 32/128).
     #[serde(default)]
     pub prefix_len: Option<u8>,
-    /// Transport protocol name; "tcp"/"udp"/"any".
     #[serde(default)]
     pub proto: TransportProtocol,
-    /// Destination port; 0 = any.
     #[serde(default)]
     pub port: u16,
 }
@@ -99,8 +80,6 @@ pub struct NetPolicy {
     pub mode: NetMode,
     #[serde(default)]
     pub allowlist: Vec<NetEntry>,
-    /// DNS resolvers (UDP port 53) always allowed in DenyAll/AllowPublic
-    /// modes so name resolution works; empty = system default 1.1.1.1.
     #[serde(default)]
     pub dns: Vec<IpAddr>,
 }
@@ -115,16 +94,12 @@ impl Default for NetPolicy {
     }
 }
 
-/// Exec policy: which binaries may be executed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecMode {
-    /// execve denied entirely.
     DenyAll,
-    /// exec allowed only for binaries under `dirs`.
     #[default]
     AllowDirs,
-    /// exec allowed everywhere fs rules allow reads.
     AllowAll,
 }
 
@@ -132,7 +107,6 @@ pub enum ExecMode {
 pub struct ExecPolicy {
     #[serde(default)]
     pub mode: ExecMode,
-    /// Directories whose binaries may be executed (mode = AllowDirs).
     #[serde(default)]
     pub dirs: Vec<String>,
 }
@@ -146,70 +120,54 @@ impl Default for ExecPolicy {
     }
 }
 
-/// Resource limits applied via cgroup v2 controllers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Limits {
-    /// cpu.max string ("200000 100000" = 2 CPUs).
     pub cpu_max: Option<String>,
-    /// memory.max in bytes.
     pub memory_max_bytes: Option<u64>,
-    /// pids.max.
     pub pids_max: Option<u32>,
-    // io.max is left for a later milestone.
 }
 
-/// Feature flags for a session policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct PolicyFlags {
-    /// Allow file-backed PROT_EXEC mmap outside exec dirs (JIT libs, execmod).
     #[serde(default)]
     pub allow_jit: bool,
-    /// Allow raw sockets (AF_PACKET / SOCK_RAW).
     #[serde(default)]
     pub raw_sockets: bool,
-    /// Allow binding sockets on loopback (e.g. local dev servers).
     #[serde(default)]
     pub bind_loopback: bool,
-    /// Connect to TCP loopback listeners owned by this same session.
     #[serde(default)]
     pub connect_loopback: bool,
-    /// Reserved: enforce fd-registry rules (mutate only files the session
-    /// opened) — implemented in a later milestone.
     #[serde(default)]
     pub fd_registry: bool,
 }
 
-/// Cross-session visibility.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CrossSession {
-    /// No cross-session files, IPC, signals, ptrace, or /proc visibility.
     #[default]
     Blind,
-    /// Sessions may exchange artifacts through one shared dir.
-    Shuttle { dir: String },
-    /// Explicit peer access to a named dir.
-    Peer { dir: String },
+    Shuttle {
+        dir: String,
+    },
+    Peer {
+        dir: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct StatefulPolicy {
     #[serde(default)]
     pub fd_registry: bool,
-    /// Reserved: rate limits, keyed by rule name.
     #[serde(default)]
     pub rates: Vec<String>,
 }
 
-/// A full session policy document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionPolicyDoc {
     #[serde(default = "default_version")]
     pub version: u32,
-    /// ri session id (informational; the daemon binds policies to cgroups).
     #[serde(default)]
     pub session: Option<String>,
-    /// Default action for mutation hooks when no rule matches.
     #[serde(default = "default_default")]
     pub default_deny: bool,
     #[serde(default)]
@@ -252,17 +210,14 @@ impl Default for SessionPolicyDoc {
     }
 }
 
-/// Capability manifest for a module-created tool (§6.4 of the plan).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Caps {
     #[serde(default)]
     pub fs: Vec<FsRule>,
     #[serde(default)]
     pub net: Vec<NetEntry>,
-    /// Extra exec dirs the tool needs beyond the session's.
     #[serde(default)]
     pub exec_dirs: Vec<String>,
-    /// Reserved: rate limits.
     #[serde(default)]
     pub rate: Vec<String>,
 }
@@ -272,8 +227,6 @@ pub struct ToolManifest {
     pub tool: String,
     #[serde(default)]
     pub caps: Caps,
-    /// Grant lifetime: once / session / reuse (reuse = grant re-derived from
-    /// the manifest each time it is re-instantiated in any session).
     #[serde(default)]
     pub ttl: String,
 }

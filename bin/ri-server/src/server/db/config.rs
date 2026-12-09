@@ -4,7 +4,6 @@ use sqlx::prelude::FromRow;
 
 use crate::server::db::Database;
 
-/// Row mirror of the `server_config` single-row table.
 #[derive(Debug, Clone, FromRow)]
 struct ConfigRow {
     bind_addr: String,
@@ -140,11 +139,6 @@ impl From<&ServerConfig> for ConfigRow {
     }
 }
 
-/// Columns [`ConfigRepository::save_config`] writes.
-///
-/// One declared list, with the placeholders derived from it: an INSERT whose
-/// arity drifts from its column list silently resets columns to their
-/// defaults, which is exactly how `net_posture` was lost before.
 const SAVE_COLUMNS: &str = "\
 bind_addr,
 max_connections,
@@ -179,11 +173,8 @@ github_token_path
 
 #[async_trait]
 pub trait ConfigRepository {
-    /// Load the full server configuration from the single-row `server_config`
-    /// table. Returns `ServerConfig::default()` if no row exists yet.
     async fn load_config(&self) -> Result<ServerConfig, sqlx::Error>;
 
-    /// Persist the server configuration (UPSERT on the single row).
     async fn save_config(&self, config: &ServerConfig) -> Result<(), sqlx::Error>;
 }
 
@@ -259,7 +250,6 @@ mod tests {
     async fn test_load_config_defaults_when_empty() {
         let (db, _dir) = test_db().await;
         let cfg = db.load_config().await.unwrap();
-        // Should return ServerConfig::default() when no row exists
         assert_eq!(cfg.bind_addr, "127.0.0.1:7360");
         assert_eq!(cfg.max_connections, 100);
     }
@@ -281,10 +271,6 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        // Reopen before reading `SELECT *`. SQLite re-prepares a statement after
-        // ALTER TABLE, but sqlx keeps the column metadata from the first
-        // prepare; a cached narrower row then panics the driver while building
-        // the widened row. A fresh pool sees only the final schema.
         db.pool.close().await;
         drop(db);
         let db = Database::open(&db_path).await.unwrap();
@@ -340,12 +326,9 @@ mod tests {
     async fn test_cage_settings_roundtrip() {
         let (db, _dir) = test_db().await;
         let mut cfg = ServerConfig::default();
-        // Defaults are the safe pre-configuration state.
         assert!(cfg.cage_connect_loopback);
 
         cfg.cage_connect_loopback = false;
-        // Regression: the net posture must survive a save, not fall back to the
-        // column default because the UPSERT omitted it.
         cfg.net_posture = ri_sdk::config::NetPosture::Hermetic;
         cfg.net_allowlist = "10.0.0.0/8,192.168.1.0/24".to_string();
         cfg.cage_fs_rules =

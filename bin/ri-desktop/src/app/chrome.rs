@@ -21,9 +21,6 @@ pub(super) enum ChatScroll {
     End,
 }
 
-/// Distance for one page of the transcript. Negative moves toward older
-/// messages. A short overlap keeps the edge of the previous page on screen.
-/// Before the list has been measured, use a desktop-sized page.
 pub(super) fn page_delta(viewport_h: f32, up: bool) -> f32 {
     let page = if viewport_h > 80. {
         (viewport_h - 48.).max(32.)
@@ -33,23 +30,14 @@ pub(super) fn page_delta(viewport_h: f32, up: bool) -> f32 {
     if up { -page } else { page }
 }
 
-/// What the virtualized transcript should be told when it is reconciled with the
-/// session. Extracted from `sync_transcript` so the decisions are testable without
-/// a window, since they are the part virtualization can get wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TranscriptSync {
-    /// A different session: the indices refer to different messages, so resize
-    /// from scratch and return to the tail.
     Reset(usize),
-    /// Items were appended; keep every existing measured height.
     Append { from: usize, count: usize },
-    /// The history shrank (edited or removed); resize without renumbering.
     Shrink(usize),
-    /// Structurally unchanged.
     Unchanged,
 }
 
-/// Decide how to reconcile the transcript list with the session.
 pub(super) fn worklog_number(id: &str) -> Option<u32> {
     let rest = id.strip_prefix("worklog-")?;
     if rest.is_empty() || rest.contains(':') {
@@ -73,27 +61,13 @@ pub(super) fn transcript_sync(session_changed: bool, want: usize, have: usize) -
     }
 }
 
-/// Decide what a `SessionsList` reply should cause.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum SessionListOutcome {
-    /// Attach to this session.
     Attach(String),
-    /// Create a session, because none exist and this is the launch bootstrap.
     Create,
-    /// Leave the active session alone.
     Nothing,
 }
 
-/// Decide what to do when the server reports the session list.
-///
-/// Creating a session eagerly on the first list means the first prompt is echoed
-/// locally the moment it is submitted, instead of waiting for a
-/// `new_session` -> `Authenticated` round trip first. At the measured ~358 ms
-/// round trip that wait was the most visible latency in the app.
-///
-/// It is deliberately limited to the first list after launch: deleting every
-/// session later must leave the drawer empty, matching Electron, rather than
-/// immediately spawning a replacement.
 pub(super) fn session_list_outcome(
     sessions: &[SessionSummaryData],
     active_session_id: Option<&str>,
@@ -103,8 +77,6 @@ pub(super) fn session_list_outcome(
     if active_session_id.is_some() || pending_new_session {
         return SessionListOutcome::Nothing;
     }
-    // Archived sessions are never auto-attached: they stay resumable but the
-    // fresh launch opens a working session, matching the empty-list path below.
     if let Some(first) = sessions.iter().find(|session| !session.is_archived) {
         return SessionListOutcome::Attach(first.session_id.clone());
     }
@@ -115,17 +87,6 @@ pub(super) fn session_list_outcome(
     }
 }
 
-/// Whether an `Authenticated` frame is the session the app is waiting to open,
-/// rather than a report about one it already shows or tracks in the background.
-///
-/// Only a frame that owes a history replay opens a transcript: the replies to
-/// `NewSession` and `AttachSession`. A bare state echo answers a config command
-/// — a thinking-level change, say — and names whichever session the connection
-/// still holds, which is not necessarily the one on screen. Background sessions
-/// also broadcast `Authenticated` with `history_replay_expected: true` when a
-/// turn finishes; ignoring sessions that were already known when creation began
-/// (or already loaded into `session_states` when no session is active) prevents
-/// a running session from stealing `pending_new_session` or yanking the view.
 pub(super) fn authenticated_opens_session(
     session_id: &str,
     history_replay_expected: bool,
@@ -142,11 +103,6 @@ pub(super) fn authenticated_opens_session(
     active_session_id.is_none() && !already_loaded_session
 }
 
-/// Shell-level scrim. Its alpha is 0 at every frost level.
-///
-/// Glass is the surface alpha alone ([`crate::theme::Frost::alphas`]). A dim
-/// under a 70% canvas would composite a second time and the default would no
-/// longer read as 70%. The element stays so captures can keep calling it.
 pub fn frost_scrim(theme: Theme, frost: Frost) -> impl IntoElement {
     div()
         .id("frost-scrim")
@@ -155,12 +111,6 @@ pub fn frost_scrim(theme: Theme, frost: Frost) -> impl IntoElement {
         .bg(theme.scrim(frost))
 }
 
-/// The window the app runs in.
-///
-/// Surfaces are opaque (`Frost::Off`). The window background is opaque too, so
-/// the desktop does not show through the canvas the way a blurred visual-effect
-/// view would. The titlebar stays transparent only so the sidebar and header
-/// paint into that band under the traffic lights.
 pub fn window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(
         None,
@@ -274,7 +224,6 @@ pub(super) async fn download_to_path(url: &str, target: &std::path::Path) -> any
 pub(super) fn format_file_preview(result: Result<String, super::files::PreviewError>) -> String {
     match result {
         Ok(body) => {
-            // Mirror Electron's TextPreview: binary guard + ~20k char slice.
             if body.contains('\u{0}') || body.len() > 200_000 {
                 "(binary or too large to preview)".into()
             } else {
@@ -285,7 +234,6 @@ pub(super) fn format_file_preview(result: Result<String, super::files::PreviewEr
     }
 }
 
-/// What a workspace file is, as the row's glyph and preview treatment need it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
     Image,
@@ -296,8 +244,6 @@ pub enum FileKind {
 }
 
 impl FileKind {
-    /// The glyph a row leads with. The letter or shape carries the type, so the
-    /// tile's tint is never the only thing that says it.
     pub fn icon(self) -> crate::components::Icon {
         use crate::components::Icon;
         match self {
@@ -309,7 +255,6 @@ impl FileKind {
     }
 }
 
-/// The extension, lowercased, or empty when the name has none.
 fn file_extension(name: &str) -> String {
     name.rsplit('.')
         .next()
@@ -323,7 +268,6 @@ const CODE_EXTENSIONS: [&str; 21] = [
     "toml", "yaml", "yml", "sh", "bash", "sql", "xml",
 ];
 
-/// Classify a file by mime first, then by the extension its name carries.
 pub fn file_kind(name: &str, mime: &str) -> FileKind {
     if mime.starts_with("image/") {
         return FileKind::Image;
@@ -347,8 +291,6 @@ pub fn file_kind(name: &str, mime: &str) -> FileKind {
     }
 }
 
-/// Short kind badge for a workspace file, mirroring Electron's
-/// image/PDF/text icon treatment (`FilesPage.tsx`).
 pub fn file_kind_label(name: &str, mime: &str) -> &'static str {
     match file_kind(name, mime) {
         FileKind::Image => "IMG",
@@ -365,12 +307,8 @@ pub fn file_kind_label(name: &str, mime: &str) -> &'static str {
     }
 }
 
-/// The type word a file row leads its metadata with: `PNG`, `PDF`, `MD`, or the
-/// kind when the extension says nothing (`FILE`).
 pub fn file_type_word(name: &str, mime: &str) -> String {
     let ext = file_extension(name);
-    // `jpeg` is spelled `jpg` in the row: the word names the format, not the
-    // mime subtype.
     let word = match ext.as_str() {
         "jpeg" => "JPG".to_string(),
         "" => String::new(),
@@ -386,9 +324,6 @@ pub fn file_type_word(name: &str, mime: &str) -> String {
     }
 }
 
-/// Whether Electron would render an inline text preview for this file
-/// (`isPreviewable` in `FilesPage.tsx`: images/PDFs get native views,
-/// listed text/code extensions get `TextPreview`).
 pub fn is_inline_text_previewable(name: &str, mime: &str) -> bool {
     if mime.starts_with("image/") || mime.contains("pdf") {
         return false;
@@ -423,8 +358,6 @@ pub fn is_inline_text_previewable(name: &str, mime: &str) -> bool {
     )
 }
 
-/// Placeholder body for kinds without a native GPUI raster/view yet
-/// (images, PDFs, non-text binaries). View/Download stay available.
 pub fn preview_placeholder_for_kind(name: &str, mime: &str, size: u64) -> Option<String> {
     if is_inline_text_previewable(name, mime) {
         return None;
@@ -454,11 +387,8 @@ pub(super) fn format_preview_size(bytes: u64) -> String {
 
 pub(super) const ATTACH_MAX_DEPTH: usize = 32;
 pub(super) const ATTACH_MAX_FILES: usize = 500;
-/// Maximum single-file size accepted for workspace upload.
 pub(super) const MAX_UPLOAD_BYTES: u64 = 32 * 1_048_576;
 
-/// The name and workspace-relative path the server stores for an upload.
-/// `path: null` always lands in `shared/`.
 pub fn upload_attachment_path(name: &str) -> (String, String) {
     let safe = sanitize_upload_name(name);
     let stored = format!("shared/{safe}");
@@ -516,8 +446,6 @@ pub(super) fn collect_files_inner(
     }
 }
 
-/// Whether to show Electron's "Enter to steer · Tab to queue follow-up"
-/// hint: processing, composer non-empty, nothing queued yet.
 pub fn composer_steer_hint(state: &AppState, composer_text: &str) -> bool {
     let processing = state.current_session().is_some_and(|s| s.is_processing);
     let queued_empty = state
@@ -526,14 +454,10 @@ pub fn composer_steer_hint(state: &AppState, composer_text: &str) -> bool {
     processing && !composer_text.trim().is_empty() && queued_empty
 }
 
-/// Whether the typed delete-all confirmation matches Electron's gate:
-/// the Delete All action only fires once the user types exactly DELETE ALL.
 pub fn delete_all_armed(text: &str) -> bool {
     text == "DELETE ALL"
 }
 
-/// Whether a provider row belongs on the active tab and matches the search
-/// query (Electron's ProviderTable filter: category + name/URL substring).
 pub fn provider_visible(
     category: &ProviderCategory,
     tab: ProviderTab,
@@ -552,7 +476,6 @@ pub fn provider_visible(
     q.is_empty() || name.to_lowercase().contains(&q) || api_url.to_lowercase().contains(&q)
 }
 
-/// Status badge text for a provider row (Electron's getStatusBadge).
 pub fn refresh_badge(state: ProviderRefreshState) -> &'static str {
     match state {
         ProviderRefreshState::Refreshing => "Refreshing",
@@ -601,8 +524,6 @@ pub(super) fn image_content_blocks(
 mod kind_tests {
     use super::{FileKind, file_kind, file_kind_label, file_type_word};
 
-    /// The type word names the format a reader knows: the extension, in the
-    /// upper case a file manager uses.
     #[test]
     fn the_type_word_reads_the_extension_it_was_given() {
         assert_eq!(file_type_word("invoice.png", "image/png"), "PNG");
@@ -610,14 +531,10 @@ mod kind_tests {
         assert_eq!(file_type_word("report.pdf", "application/pdf"), "PDF");
         assert_eq!(file_type_word("notes.md", ""), "MD");
         assert_eq!(file_type_word("main.rs", ""), "RS");
-        // Nothing to name: fall back to the kind rather than an empty line.
         assert_eq!(file_type_word("LICENSE", ""), "FILE");
-        // A double extension names its last part: the archive is a gzip.
         assert_eq!(file_type_word("archive.tar.gz", ""), "GZ");
     }
 
-    /// The glyph decides what the tile draws, and the label still reads the way
-    /// the old badge did.
     #[test]
     fn a_file_is_classified_once_for_its_glyph_and_its_label() {
         assert_eq!(file_kind("photo.png", "image/png"), FileKind::Image);

@@ -1,14 +1,3 @@
-//! Per-session engine task.
-//!
-//! Each SessionEngine is a long-lived tokio task that owns an Engine and
-//! processes prompts sequentially for one session. Multiple WebSocket
-//! connections viewing the same session share the engine via a cloned
-//! SessionEngineHandle.
-//!
-//! First-writer-wins gate: only one prompt runs at a time per session.
-//! Additional tabs that try to send while the engine is busy receive a
-//! WriteConflict error.
-
 use crate::server::db::{
     message::MessageRepository, provider::ProvidersRepository, session::SessionRepository,
 };
@@ -32,28 +21,19 @@ use tokio_util::sync::CancellationToken;
 
 use super::{db, helpers::resolve_session_provider, provider_label_for_api_url};
 
-/// A request to process a prompt, sent from a WebSocket connection to the engine.
 pub(crate) struct PromptRequest {
     pub completion: Option<tokio::sync::oneshot::Sender<()>>,
     pub content: String,
     pub history: Vec<ChatMessageWrapper>,
-    /// Summary replacing steps compacted in earlier turns, if any.
     pub compacted_summary: Option<String>,
     pub tx: mpsc::UnboundedSender<ServerMessage>,
     pub cancel_token: CancellationToken,
     pub attachments: Option<Vec<ri_engine::Attachment>>,
     pub supports_vision: bool,
     pub mode: PromptMode,
-    /// Role instructions for this turn, placed before the base prompt. Set by
-    /// a delegated child so it knows it is one; `None` for a user's turn.
     pub instructions: Option<String>,
 }
 
-/// Server-owned state every engine shares.
-///
-/// Grouped rather than passed one by one so a new service (usage, alerts) does
-/// not change the signature at every spawn site, and so a spawned engine keeps
-/// the shared maps instead of a copy.
 #[derive(Clone)]
 pub(crate) struct EngineServices {
     pub(crate) tool_registry: Arc<ToolRegistry>,
@@ -67,7 +47,6 @@ pub(crate) struct EngineServices {
     pub(crate) cage_coordinator: Arc<crate::cage::CageCoordinator>,
 }
 
-/// Handle to a running SessionEngine. Cloned per WebSocket connection.
 #[derive(Clone)]
 pub(crate) struct SessionEngineHandle {
     pub(crate) prompt_tx: mpsc::UnboundedSender<PromptRequest>,
@@ -75,7 +54,6 @@ pub(crate) struct SessionEngineHandle {
     pub(crate) running: Arc<AtomicBool>,
 }
 
-/// State of the session's prompt processing.
 enum PromptState {
     Idle,
     Processing {
@@ -87,22 +65,13 @@ pub(crate) struct SessionEngine {
     engine: Engine,
     session: Arc<SessionManager>,
     db: Arc<db::Database>,
-    /// Where a finished interaction's tokens are recorded. Usage belongs to the
-    /// engine that spent them, so the socket forwarder no longer records it.
     usage: crate::usage_tracking::UsageStore,
     subscriber_map: Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
     prompt_rx: mpsc::UnboundedReceiver<PromptRequest>,
     state: PromptState,
     follow_up_queue: VecDeque<PromptRequest>,
     routed_follow_ups: Arc<tokio::sync::Mutex<VecDeque<PromptRequest>>>,
-    /// Contents that were promoted out of the queue by a steer. A copy that was
-    /// already drained out of `routed_follow_ups` before the steer arrived is
-    /// dropped here instead of running a second time. Consumed on match.
     stered_follow_ups: Arc<tokio::sync::Mutex<Vec<String>>>,
-    /// Signalled by the router whenever it parks a prompt in
-    /// `routed_follow_ups`. While idle the engine only waits on the actor
-    /// channel, so without this wake a follow-up routed into the queue would
-    /// never be looked at again.
     qued_wake: Arc<tokio::sync::Notify>,
     active_steer: Arc<tokio::sync::Mutex<Option<mpsc::UnboundedSender<String>>>>,
     active_model: String,
@@ -112,12 +81,6 @@ pub(crate) struct SessionEngine {
     cage_coordinator: Arc<crate::cage::CageCoordinator>,
 }
 
-/// Operating instructions appended to every session's system prompt.
-///
-/// The text is Markdown under `prompts/system/`, compiled in with
-/// `include_str!` so a wording change is a diff on prose rather than on escaped
-/// Rust literals. Fragments are concatenated in filename order, and that order
-/// is the order the model reads. Workspace context.md still comes first.
 const BASE_SYSTEM_PROMPT: &str = concat!(
     include_str!("../../../../prompts/system/00-intro.md"),
     "\n",
@@ -133,28 +96,19 @@ const BASE_SYSTEM_PROMPT: &str = concat!(
     "\n",
     include_str!("../../../../prompts/system/70-plan-and-execute.md"),
     "\n",
-    // Last, because the model reads the style rules closest to the turn it is
-    // about to write.
     include_str!("../../../../prompts/system/90-writing.md"),
 );
 
-/// Session-scope addenda, as Markdown templates with runtime placeholders.
 const CUSTOM_ACCESS_TEMPLATE: &str = include_str!("../../../../prompts/session-scope-custom.md");
 const FULL_HOST_TEMPLATE: &str = include_str!("../../../../prompts/session-scope-full-host.md");
 const CREDENTIAL_GUARD_ON: &str = include_str!("../../../../prompts/credential-guard-on.md");
 const CREDENTIAL_GUARD_OFF: &str = include_str!("../../../../prompts/credential-guard-off.md");
 
-/// Merge workspace brief with the base operating contract.
 #[allow(dead_code)]
 fn merged_system_prompt() -> String {
     merged_system_prompt_with_context(String::new())
 }
 
-/// workspace context.md + base instructions.
-/// Context is injected before the tool contract so it never overrides
-/// operating rules; empty parts are skipped. Profile/persona system_prompt
-/// is not used. `agents.md` is not part of this prefix — it is applied to
-/// the first user prompt so the system message stays a stable cache key.
 pub(crate) fn merged_system_prompt_with_context(workspace_context: String) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !workspace_context.trim().is_empty() {
@@ -167,9 +121,6 @@ pub(crate) fn merged_system_prompt_with_context(workspace_context: String) -> St
     parts.join("\n\n")
 }
 
-/// Execution-scope addendum appended to the system prompt when a session is
-/// granted `Custom` extra folders/localhost or `FullHost` ("Full Computer")
-/// access so the model knows its actual shell boundaries and working directory.
 fn session_access_prompt_note(
     policy: &ri_sdk::protocol::SessionAccessPolicy,
     working_dir: &std::path::Path,
@@ -257,9 +208,6 @@ fn prepend_agents_md_to_message(msg: &mut ChatMessageWrapper, block: &str) {
     }
 }
 
-/// Attach workspace `agents.md` to the first user prompt in the outgoing
-/// request. Later turns keep that same first-prompt prefix (cache-stable)
-/// instead of rebuilding the system message.
 fn apply_agents_md_to_first_prompt(
     agents_md: &str,
     history: &mut [ChatMessageWrapper],
@@ -278,17 +226,10 @@ fn apply_agents_md_to_first_prompt(
     }
 }
 
-/// Most promoted prompts ever held as pending markers. A marker only exists
-/// between the steer and the drain that throws its stale copy away.
 const MAX_STERED_MARKERS: usize = 32;
 
-/// Follow-ups held while a turn is running. The router and the engine drain
-/// share this bound, so a busy session cannot grow an unbounded queue: past it
-/// the follow-up is rejected with an explicit error instead.
 const MAX_FOLLOW_UP_QUEUE: usize = 32;
 
-/// Drop the first waiting follow-up with this content. Returns whether one was
-/// there: a steer promoted out of the queue must not also run as a follow-up.
 fn discard_waiting(content: &str, queue: &mut VecDeque<PromptRequest>) -> bool {
     let Some(position) = queue.iter().position(|pending| pending.content == content) else {
         return false;
@@ -297,15 +238,11 @@ fn discard_waiting(content: &str, queue: &mut VecDeque<PromptRequest>) -> bool {
     true
 }
 
-/// [`claim_stered`] against the shared list. The lock is released before the
-/// caller awaits anything, so a late steer can still reach the list.
 async fn claim_stered_marker(stered: &tokio::sync::Mutex<Vec<String>>, content: &str) -> bool {
     let mut stered = stered.lock().await;
     claim_stered(content, &mut stered)
 }
 
-/// Claim a marker left by a steer whose qued copy had already been drained.
-/// The marker is consumed, so it can only ever drop one follow-up.
 fn claim_stered(content: &str, stered: &mut Vec<String>) -> bool {
     let Some(position) = stered.iter().position(|marker| marker == content) else {
         return false;
@@ -314,14 +251,6 @@ fn claim_stered(content: &str, stered: &mut Vec<String>) -> bool {
     true
 }
 
-/// Route prompt requests that arrive on the socket channel: sters go into the
-/// interaction that is running, follow-ups wait in the shared routed queue,
-/// and everything else reaches the engine actor.
-///
-/// The engine only pulls the routed queue at the top of its loop, and while it
-/// is idle it is parked on the actor channel — so every request parked in the
-/// queue must also signal `wake`, or it would sit there forever and the prompt
-/// would never reach the engine.
 fn spawn_router(
     mut prompt_rx: mpsc::UnboundedReceiver<PromptRequest>,
     actor_tx: mpsc::UnboundedSender<PromptRequest>,
@@ -335,10 +264,6 @@ fn spawn_router(
             if matches!(request.mode, PromptMode::Steer) {
                 let steer = active_steer.lock().await.clone();
                 if let Some(steer) = steer {
-                    // A steer promoted out of the queue carries the same
-                    // content as the follow-up it came from. Drop that copy,
-                    // or mark it for the engine when it has already been
-                    // drained.
                     {
                         let mut queue = routed.lock().await;
                         if !discard_waiting(&request.content, &mut queue) {
@@ -361,8 +286,6 @@ fn spawn_router(
                 if queue.len() < MAX_FOLLOW_UP_QUEUE {
                     queue.push_back(request);
                     drop(queue);
-                    // The engine may be idle and blocked on the actor channel;
-                    // wake it so it drains the queue it was just handed.
                     wake.notify_one();
                     continue;
                 }
@@ -386,7 +309,6 @@ impl SessionEngine {
             .await
     }
 
-    /// Spawn a new engine task and return a handle for sending prompts.
     pub(crate) fn spawn(
         services: EngineServices,
         session: Arc<SessionManager>,
@@ -472,12 +394,10 @@ impl SessionEngine {
                     }
                     self.follow_up_queue.push_back(request);
                 }
-                // Nothing is waiting for those markers any more.
                 if self.follow_up_queue.is_empty() {
                     stered.clear();
                 }
             }
-            // ── Drain follow_up_queue when idle ──
             if matches!(self.state, PromptState::Idle) && !self.follow_up_queue.is_empty() {
                 while let Some(request) = self.follow_up_queue.pop_front() {
                     if claim_stered_marker(&self.stered_follow_ups, &request.content).await {
@@ -500,7 +420,6 @@ impl SessionEngine {
                     self.state = PromptState::Idle;
                     self.running.store(false, Ordering::Relaxed);
                 }
-                // Queue fully drained and idle → broadcast history + idle status
                 Self::broadcast_history(
                     &self.db,
                     &self.subscriber_map,
@@ -515,15 +434,11 @@ impl SessionEngine {
                     0,
                 ))
                 .await;
-                // A run may have finished while this session was busy; its
-                // alert is queued and becomes the next turn here.
                 self.flush_alerts().await;
             }
 
             tokio::select! {
                 _ = engine_cancel.cancelled() => break,
-                // A follow-up was parked in the routed queue; loop back to
-                // fold it into `follow_up_queue` and run it.
                 _ = self.qued_wake.notified() => {}
                 maybe_request = self.prompt_rx.recv() => {
                     let Some(request) = maybe_request else { break };
@@ -531,7 +446,6 @@ impl SessionEngine {
                     let is_idle = matches!(self.state, PromptState::Idle);
 
                     if is_idle {
-                        // ── Session is idle: start processing immediately ──
                         let (steer_tx, steer_rx) = mpsc::unbounded_channel();
                         *self.active_steer.lock().await = Some(steer_tx.clone());
                         self.state = PromptState::Processing { steer_tx };
@@ -549,9 +463,6 @@ impl SessionEngine {
                         self.state = PromptState::Idle;
                         self.running.store(false, Ordering::Relaxed);
 
-                        // If no follow-ups accumulated during processing, broadcast idle.
-                        // A follow-up can also be parked in the routed queue while the
-                        // wake is still pending, so treat that as pending work too.
                         if self.follow_up_queue.is_empty()
                             && self.routed_follow_ups.lock().await.is_empty()
                         {
@@ -564,7 +475,6 @@ impl SessionEngine {
                             self.flush_alerts().await;
                         }
                     } else {
-                        // ── Session is already processing a prompt ──
                         let steer_tx = match &self.state {
                             PromptState::Processing { steer_tx } => steer_tx.clone(),
                             _ => unreachable!(),
@@ -572,7 +482,6 @@ impl SessionEngine {
 
                         match request.mode {
                             PromptMode::Steer => {
-                                // Route steer content to the running engine
                                 if steer_tx.send(request.content).is_err() {
                                     let _ = request.tx.send(ServerMessage::error(
                                         ErrorCode::InternalError,
@@ -581,7 +490,6 @@ impl SessionEngine {
                                 }
                             }
                             PromptMode::FollowUp => {
-                                // Queue the follow-up for processing after current prompt finishes
                                 if self.follow_up_queue.len() >= MAX_FOLLOW_UP_QUEUE {
                                     let _ = request.tx.send(ServerMessage::error(
                                         ErrorCode::InternalError,
@@ -604,12 +512,6 @@ impl SessionEngine {
         }
     }
 
-    /// Take over the alerts that were queued while this session had no engine.
-    ///
-    /// Delivery is at-least-once because the engine owns the hand-off: the row
-    /// is cleared once the turn is queued here, so a crash before it runs
-    /// leaves it queued for the next start. The wake matters — this runs while
-    /// the loop is about to park, and a queued follow-up alone would not.
     async fn flush_alerts(&mut self) {
         let session_id = self.session.get_session_id().to_string();
         let queued = super::alerts::take_pending(&self.db, &session_id).await;
@@ -632,9 +534,6 @@ impl SessionEngine {
         }
     }
 
-    /// Process a single prompt request through the engine.
-    /// Handles persistence, provider resolution, engine execution, error
-    /// handling, and spawned title generation.
     async fn process_one_prompt(
         &mut self,
         mut request: PromptRequest,
@@ -642,16 +541,12 @@ impl SessionEngine {
     ) {
         let completion = request.completion.take();
         if completion.is_some() {
-            // Server-owned RPC runs may have waited behind a desktop turn.
-            // Build their history when the actor actually starts processing,
-            // not when runs.start was acknowledged.
             let context = self.session.build_model_context().await;
             request.history = context.messages;
             request.compacted_summary = context.summary.map(|summary| summary.text);
         }
         self.process_one_prompt_inner(request, steer_rx).await;
         if let Some(completion) = completion {
-            // A disconnected RPC observer may already have stopped waiting.
             let _ = completion.send(());
         }
     }
@@ -688,8 +583,6 @@ impl SessionEngine {
                     return;
                 }
             };
-        // Persist user message to session, attaching image content
-        // blocks so uploaded images survive history replay.
         let user_content = request.content.clone();
         let content_blocks =
             request
@@ -700,12 +593,7 @@ impl SessionEngine {
                     let mut blocks =
                         vec![ri_sdk::content::ContentBlock::text(user_content.clone())];
                     for a in attachments.iter().filter(|a| a.mime.starts_with("image/")) {
-                        // Store the resolved base64 payload. Replay then hands the
-                        // provider a real `data:` URL with no file read, and the
-                        // filename rides along as a UI-only label (the engine strips
-                        // it before the block reaches a model).
                         let url = match &a.data_url {
-                            // Same `Arc` the prompt builder just used — no re-encode.
                             Some(url) => url.to_string(),
                             None => format!(
                                 "uploads/{}",
@@ -742,7 +630,6 @@ impl SessionEngine {
             content: user_content.clone(),
         });
 
-        // Resolve session model first so Authenticated + the request agree.
         let mut api_url_override: Option<String> = None;
         let mut api_key_override: Option<String> = None;
         let mut model_override: Option<String> = None;
@@ -752,8 +639,6 @@ impl SessionEngine {
 
         if let Some(model_info) = self.session.get_model().await {
             self.active_model = model_info.model_id.clone();
-            // Provider identity persisted on the session is authoritative.
-            // The model catalog only contributes optional request metadata.
             let provider = match resolve_session_provider(
                 self.db.as_ref(),
                 &model_info.provider,
@@ -810,16 +695,10 @@ impl SessionEngine {
                     }
                 }
             } else {
-                // Compatibility path for a session created from the original
-                // local model configuration before provider rows were added.
                 api_url_override = Some(self.engine.model_config().api_url.clone());
                 api_key_override = self.engine.model_config().api_key.clone();
                 provider_override = Some(model_info.provider.clone());
             }
-            // Always pass the session's selected model so the engine uses it
-            // instead of falling back to the server's default model — even
-            // when a provider was resolved above, the model_id must be
-            // forwarded or the API request body keeps the default.
             model_override = Some(model_info.model_id.clone());
         }
 
@@ -832,10 +711,6 @@ impl SessionEngine {
             false,
         ));
 
-        // ── Stable system prefix: context.md + base prompt ──
-        // Workspace context.md stays the project brief (plan §5.3).
-        // agents.md is applied to the first user prompt only (not this
-        // prefix) so prompt cache is not busted every turn.
         let (workspace_context, agents_md) = tokio::join!(
             self.db
                 .load_session_workspace_context(self.session.get_session_id()),
@@ -846,7 +721,6 @@ impl SessionEngine {
             persona_prompt = format!("{persona_prompt}\n\n{scope_note}");
         }
         if let Some(instructions) = request.instructions.as_deref() {
-            // The role frames everything after it, so it goes first.
             persona_prompt = format!("{instructions}\n\n{persona_prompt}");
         }
         let mut prompt = request.content;
@@ -854,15 +728,11 @@ impl SessionEngine {
         let compacted_summary = request.compacted_summary;
         apply_agents_md_to_first_prompt(&agents_md, &mut history, &mut prompt);
 
-        // ── Run engine ──
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<EngineEvent>();
 
-        // Spawn event handler: translates EngineEvent → ServerMessage + persistence
         let event_session = self.session.clone();
         let event_tx_frontend = request.tx.clone();
         let usage = self.usage.clone();
-        // A provider that names its context window in a rejection stores it on
-        // the model's catalog row, so later turns fold under the real limit.
         let event_db = self.db.clone();
         let overflow_reported = Arc::new(AtomicBool::new(false));
         let overflow_reported_event = overflow_reported.clone();
@@ -927,8 +797,6 @@ impl SessionEngine {
             let err_msg = format!("{}", e);
             if !err_msg.contains("cancelled") {
                 log::error!("Error processing prompt: {}", err_msg);
-                // `EngineEvent::ContextOverflow` already sent an `InvalidRequest`
-                // with the full breakdown, so avoid a duplicate `InternalError`.
                 if !overflow_reported.load(Ordering::Relaxed) {
                     let _ = request
                         .tx
@@ -937,9 +805,6 @@ impl SessionEngine {
             }
         }
 
-        // The turn is over. Clear the run flag before the list broadcast below
-        // is built, or that list reports a session that has already finished as
-        // Running until something unrelated refreshes it.
         self.running.store(false, Ordering::Relaxed);
 
         let sid = self.session.get_session_id().to_string();
@@ -975,23 +840,17 @@ impl SessionEngine {
             .await;
         }
 
-        // Auto-generate title if needed
         let db_clone = self.db.clone();
         let user_content_clone = user_content.clone();
         let subs = self.subscriber_map.clone();
         let engines = self.session_engines.clone();
         tokio::spawn(async move {
             set_initial_session_title(&db_clone, &sid, &user_content_clone).await;
-            // Notify all connected clients after title update
-            // Uses the shared build/broadcast helper with proper message counts
             crate::server::dispatch::session::broadcast_sessions_list(&db_clone, &subs, &engines)
                 .await;
         });
     }
 
-    /// Broadcast a message to all subscribers of the current session.
-    /// Prunes dead senders (closed channels) to prevent memory leaks from
-    /// disconnected WebSocket connections.
     async fn broadcast(&self, msg: ServerMessage) {
         let mut sub = self.subscriber_map.write().await;
         if let Some(senders) = sub.get_mut(self.session.get_session_id()) {
@@ -1146,9 +1005,6 @@ impl SessionEngine {
                 provider,
                 session_id,
             } => {
-                // Recorded here, not in the socket forwarder: the event knows
-                // the provider and model actually used, and a turn with no
-                // client attached still spent the tokens.
                 usage_store
                     .record_interaction(
                         session_id.as_deref().unwrap_or(session.get_session_id()),
@@ -1328,8 +1184,6 @@ impl SessionEngine {
         };
         let mut sub = subscriber_map.write().await;
         if let Some(senders) = sub.get_mut(session_id) {
-            // Prune dead senders during broadcast, same pattern as
-            // broadcast_to_session in mod.rs.
             senders.retain(|sender| sender.send(batch.clone()).is_ok());
             if senders.is_empty() {
                 sub.remove(session_id);
@@ -1338,12 +1192,6 @@ impl SessionEngine {
     }
 }
 
-/// Persist an engine compaction as a `CompactionEntry`.
-///
-/// The boundary is the entry the folded messages ended on: later turns rebuild
-/// the prompt from the summary plus everything written after that entry. A
-/// failed write only degrades the *next* turn (it replays more history), so it
-/// is logged instead of aborting the running prompt.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn persist_compaction(
     session: &SessionManager,
@@ -1375,8 +1223,6 @@ pub(crate) async fn persist_compaction(
                  {tokens_before} tokens before, {tokens_after} after",
                 folded_messages
             );
-            // Tell the reader. Without this the transcript simply loses rows
-            // between two turns, with nothing on screen saying why.
             let _ = tx.send(ServerMessage::ContextCompacted {
                 session_id: session.get_session_id().to_string(),
                 folded_messages,
@@ -1390,16 +1236,11 @@ pub(crate) async fn persist_compaction(
     }
 }
 
-/// Entry the fold ended on, given how many messages stayed verbatim.
-///
-/// `kept` counts the trailing messages the engine kept; the boundary is the
-/// entry immediately before them. `None` when that would leave nothing folded.
 fn compaction_boundary(message_entries: &[String], kept: usize) -> Option<String> {
     let index = message_entries.len().checked_sub(kept + 1)?;
     message_entries.get(index).cloned()
 }
 
-/// User-facing explanation for a request that cannot fit the model window.
 pub(crate) fn context_overflow_message(
     estimated_tokens: usize,
     context_window: usize,
@@ -1419,7 +1260,6 @@ pub(crate) fn context_overflow_message(
     )
 }
 
-/// Persist a deterministic title without racing explicit titles or deletion.
 async fn set_initial_session_title(db: &db::Database, session_id: &str, first_message: &str) {
     let Some(title) = derive_session_title(first_message) else {
         return;
@@ -1464,9 +1304,6 @@ mod tests {
         }
     }
 
-    /// Usage is recorded where the event is produced, so a turn with no client
-    /// attached is still counted — and the row is attributed to the provider
-    /// and model the engine actually used.
     #[tokio::test]
     async fn an_interaction_records_its_tokens_with_the_calling_engine() {
         let dir = tempfile::tempdir().unwrap();
@@ -1524,9 +1361,6 @@ mod tests {
         assert_eq!(record.cache_miss_tokens, 113);
     }
 
-    /// A run that finished while this session had no engine must not be
-    /// forgotten: the engine takes the queued alert when it comes up and runs
-    /// it as the session's next turn.
     #[tokio::test]
     async fn an_engine_takes_over_an_alert_queued_while_it_was_away() {
         let dir = tempfile::tempdir().unwrap();
@@ -1573,7 +1407,6 @@ mod tests {
             "provider".to_string(),
         );
 
-        // The alert leaves the queue and reaches the session's clients.
         let started = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {
                 if let Some(message) = seen_rx.recv().await {
@@ -1615,12 +1448,9 @@ mod tests {
     fn the_compaction_boundary_anchors_on_the_last_folded_message() {
         let entries: Vec<String> = (0..5).map(|i| format!("e{i}")).collect();
 
-        // Everything folded: the boundary is the newest entry.
         assert_eq!(compaction_boundary(&entries, 0).as_deref(), Some("e4"));
-        // A live tail of one message keeps it: the boundary sits before it.
         assert_eq!(compaction_boundary(&entries, 1).as_deref(), Some("e3"));
         assert_eq!(compaction_boundary(&entries, 4).as_deref(), Some("e0"));
-        // Nothing was folded before the tail, so there is nothing to record.
         assert_eq!(compaction_boundary(&entries, 5), None);
         assert_eq!(compaction_boundary(&[], 0), None);
         assert_eq!(compaction_boundary(&entries, 99), None);
@@ -1633,23 +1463,17 @@ mod tests {
             .collect()
     }
 
-    /// R6: the waiting copy of a promoted prompt is dropped, and only that one.
     #[test]
     fn promoting_a_qued_prompt_drops_one_matching_copy() {
         let mut queue = VecDeque::from([request("first"), request("second")]);
         assert!(discard_waiting("second", &mut queue));
         assert_eq!(contents(&queue), vec!["first".to_string()]);
-        // A second promotion of the same content finds nothing to drop.
         assert!(!discard_waiting("second", &mut queue));
         assert_eq!(contents(&queue), vec!["first".to_string()]);
-        // Its neighbour is untouched.
         assert!(discard_waiting("first", &mut queue));
         assert!(queue.is_empty());
     }
 
-    /// The router parks follow-ups in the routed queue instead of handing them
-    /// to the engine, so it has to wake the engine — otherwise an idle engine
-    /// stays parked on the actor channel and the prompt never runs.
     #[tokio::test]
     async fn a_routed_follow_up_wakes_the_engine() {
         let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
@@ -1680,8 +1504,6 @@ mod tests {
         );
     }
 
-    /// The bound is one number now: whatever the router parks and whatever the
-    /// engine drains share it, so neither can grow without limit.
     #[tokio::test]
     async fn the_routed_queue_rejects_follow_ups_past_the_shared_bound() {
         let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
@@ -1706,8 +1528,6 @@ mod tests {
             prompt_tx.send(pending).expect("router alive");
         }
 
-        // The router drains asynchronously; wait until it has answered the
-        // one request it had to reject.
         let rejection = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 for reply in replies.iter_mut() {
@@ -1728,7 +1548,6 @@ mod tests {
             ),
             "got {rejection:?}"
         );
-        // The queue kept exactly the bound, and the overflow never entered it.
         let queued = contents(&*routed.lock().await);
         assert_eq!(queued.len(), MAX_FOLLOW_UP_QUEUE);
         assert_eq!(queued.last().map(String::as_str), Some("follow up 31"));
@@ -1742,8 +1561,6 @@ mod tests {
         }
     }
 
-    /// A steer with nothing running has no interaction to join, so it must
-    /// still reach the engine as a normal prompt.
     #[tokio::test]
     async fn a_steer_with_nothing_running_reaches_the_engine() {
         let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
@@ -1770,8 +1587,6 @@ mod tests {
         assert!(contents(&*routed.lock().await).is_empty());
     }
 
-    /// R6: a marker is good for exactly one copy, so a later follow-up with the
-    /// same text still runs.
     #[test]
     fn a_stered_marker_is_claimed_once() {
         let mut stered = vec!["same text".to_string()];
@@ -1781,9 +1596,6 @@ mod tests {
         assert!(!claim_stered("other text", &mut stered));
     }
 
-    /// R6, over the four shapes the queue can be in when a qued prompt is
-    /// promoted: the promoted content runs zero more times, and an unrelated
-    /// qued prompt keeps its single copy.
     #[test]
     fn a_promoted_prompt_never_runs_twice() {
         for drained in [false, true] {
@@ -1800,14 +1612,11 @@ mod tests {
                     }
                 }
 
-                // The router promotes one copy out of the queue.
                 let promoted = queued[slot];
                 if !discard_waiting(promoted, &mut routed) {
                     stered.push(promoted.to_string());
                 }
 
-                // The engine moves the routed queue into the waiting one, then
-                // drains the waiting queue as runs.
                 while let Some(next) = routed.pop_front() {
                     if claim_stered(&next.content, &mut stered) {
                         continue;
@@ -1878,8 +1687,6 @@ mod tests {
         let ctx_pos = merged.find("--- workspace context.md ---").unwrap();
         let base_pos = merged.find(BASE_SYSTEM_PROMPT).unwrap();
         assert!(ctx_pos < base_pos, "context must precede base prompt");
-        // The assembled prompt ends with the last fragment's trailing newline,
-        // so compare the trimmed tail: the base prompt has to be last.
         assert!(
             merged.trim_end().ends_with(BASE_SYSTEM_PROMPT.trim_end()),
             "base prompt must come last"
@@ -1995,9 +1802,6 @@ mod tests {
 
     #[test]
     fn base_system_prompt_ends_a_feature_in_a_pull_request() {
-        // Sessions run on throwaway `ri/session-<id>` worktrees, so work that
-        // is never pushed and opened for review is work nobody can merge. The
-        // contract has to name the push, the PR, and the hand-off of merge.
         for needle in [
             "## Git and review",
             "git push origin HEAD:refs/heads/",
@@ -2014,9 +1818,6 @@ mod tests {
 
     #[test]
     fn base_system_prompt_tells_the_model_to_delegate_parallelisable_work() {
-        // The machinery is useless if the contract only asks the model to
-        // "choose whether" delegation is worth it: every other capability is
-        // stated as a trigger, so delegation has to be one too.
         for needle in [
             "## Delegation",
             "delegating is the default for parallelisable work",
@@ -2032,7 +1833,6 @@ mod tests {
                 "base prompt must document {needle}"
             );
         }
-        // ...and the hedging that talked the model out of it must stay gone.
         for discouraged in [
             "choose whether independent work merits delegation",
             "Prefer the lowest-overhead useful path",
@@ -2042,9 +1842,6 @@ mod tests {
                 "base prompt must not hedge delegation away: {discouraged}"
             );
         }
-        // `## Plan and execute` is the exact moment a task list exists, so it
-        // must point at delegation instead of only telling the model to grind
-        // through the checklist serially.
         let plan = BASE_SYSTEM_PROMPT
             .split("## Plan and execute")
             .nth(1)
@@ -2057,8 +1854,6 @@ mod tests {
 
     #[test]
     fn base_system_prompt_carries_the_writing_guide() {
-        // "Write well" is not a contract a model can follow; naming the tells it
-        // has to avoid is. These are the ones users complain about most.
         for needle in [
             "## Writing",
             "Lead with the result",
@@ -2078,9 +1873,6 @@ mod tests {
 
     #[test]
     fn base_system_prompt_keeps_a_blank_line_between_fragments() {
-        // The fragments are joined with "\n" and each file ends with one, which
-        // is what separates Markdown sections. A file saved without its trailing
-        // newline would silently glue two sections together.
         for heading in [
             "## Fast file & search tools",
             "## bash",

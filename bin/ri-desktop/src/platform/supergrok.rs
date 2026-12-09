@@ -1,9 +1,3 @@
-//! SuperGrok (xAI) PKCE login for the native client.
-//!
-//! The browser returns to `127.0.0.1`, this process exchanges the code, and
-//! only the resulting tokens are handed to the server. Nothing is written to
-//! the client keychain.
-
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
@@ -42,7 +36,6 @@ pub(super) enum Grant {
     ApiKey(String),
 }
 
-/// Classify a paste. A callback URL is checked against `expected_state`.
 mod cli;
 mod loopback;
 mod token;
@@ -125,7 +118,6 @@ fn extract_oauth_code(input: &str, expected_state: Option<&str>) -> Result<Strin
     Ok(code)
 }
 
-/// Classify a paste when no PKCE login is waiting. Callback URLs skip state.
 pub fn resolve_standalone_paste(raw: &str) -> PasteResolution {
     let value = raw.trim();
     if value.is_empty() {
@@ -173,8 +165,6 @@ pub fn build_authorize_url(
     url.into()
 }
 
-/// Discover xAI, open the browser, and exchange the code. Blocking; run it
-/// off the UI thread. `paste_rx` receives a raw paste while the browser is open.
 pub fn login_blocking(paste_rx: Receiver<String>, cancel: Arc<AtomicBool>) -> SuperGrokOutcome {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -196,8 +186,6 @@ pub fn login_blocking(paste_rx: Receiver<String>, cancel: Arc<AtomicBool>) -> Su
         Err(error) => return SuperGrokOutcome::Failed(error.to_string()),
     };
     let authorize = build_authorize_url(&redirect_uri, &challenge, &state, &nonce);
-    // The registered redirect is the system browser's loopback callback.
-    // That browser can autofill the Grok account; this app only waits for it.
     if let Err(error) = crate::platform::open_external(&authorize) {
         return SuperGrokOutcome::Failed(format!("Could not open the browser: {error}"));
     }
@@ -226,8 +214,6 @@ pub fn login_blocking(paste_rx: Receiver<String>, cancel: Arc<AtomicBool>) -> Su
     }
 }
 
-/// Redeem a paste without an open PKCE session. Grok Build refresh tokens
-/// look like long base64url strings; authorization codes from another app fail.
 pub fn redeem_standalone_blocking(raw: String) -> SuperGrokOutcome {
     match resolve_standalone_paste(&raw) {
         PasteResolution::ApiKey(key) => SuperGrokOutcome::ApiKey(key),
@@ -244,7 +230,6 @@ pub fn redeem_standalone_blocking(raw: String) -> SuperGrokOutcome {
     }
 }
 
-/// Load the Grok CLI / Grok Build xAI session from `~/.grok/auth.json`.
 pub fn import_grok_session_blocking() -> SuperGrokOutcome {
     match load_grok_cli_session() {
         Ok(session) => match with_runtime(|runtime| {

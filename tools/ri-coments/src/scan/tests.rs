@@ -1,36 +1,22 @@
-// coments:allow: the fixtures are the input under test, so the header states what they prove.
-//! Lexer fixtures: every case here is something a naive `//`-scanner gets wrong.
-//!
-//! The interesting failures are not "did it find the comment" but "did it eat
-//! code": a regex stripper happily deletes `http://…` out of a string literal
-//! and turns `'a` lifetimes into parse errors. Each fixture therefore checks
-//! both the count and that the non-comment token stream survives stripping.
-
 use super::*;
 
-/// `(source, expected number of comments incl. doc attributes)`.
 const FIXTURES: &[(&str, usize)] = &[
-    // Comments hidden inside literals.
     ("let url = \"http://example.com//path\";", 0),
     ("let s = r#\"a // b */ c\"#;", 0),
     ("let s = r##\"// not a comment\"##;", 0),
     ("let s = \"a\\\"//\";", 0),
     ("let s = \"line\\\n  // not a comment\";", 0),
     ("let b = b\"// bytes\";", 0),
-    // Char literals that look like comment delimiters.
     ("let c = '/';", 0),
     ("let c = '\"';", 0),
     ("let c = '\\'';", 0),
     ("let c = '\\n';", 0),
     ("let b = b'/';", 0),
-    // Lifetimes are not char literals.
     ("fn f<'a>(x: &'a str) -> &'a str { x }", 0),
     ("fn f<'a, 'b>(x: &'a str, y: &'b str) {}", 0),
-    // Comments that contain delimiters.
     ("/* a /* nested */ still */", 1),
     ("// /* not open", 1),
     ("/* // line marker inside block */", 1),
-    // The doc-comment forms and their lookalikes.
     ("/// doc\nlet a = 1;", 1),
     ("//! inner doc\nlet a = 1;", 1),
     ("//// plain, not doc\nlet a = 1;", 1),
@@ -41,11 +27,8 @@ const FIXTURES: &[(&str, usize)] = &[
     ("#[doc = \"x\"]\nlet a = 1;", 1),
     ("#![doc = \"x\"]\nlet a = 1;", 1),
     ("#[doc(hidden)]\nlet a = 1;", 0),
-    // Shebang lines are not Rust, and must not shift report positions.
     ("#!/usr/bin/env run-cargo-script\nlet a = 1; // one", 1),
-    // Multibyte text in a comment must not corrupt the output.
     ("/// héllo → wörld\nlet a = 1;", 1),
-    // Truncated file: still a comment, still removable.
     ("let a = 1; /* unterminated", 1),
 ];
 
@@ -53,7 +36,6 @@ fn kinds(src: &str) -> Vec<Kind> {
     comments(src).into_iter().map(|c| c.kind).collect()
 }
 
-/// Strip, then prove nothing but comments changed.
 fn assert_strip_preserves(src: &str) {
     let stripped = strip(src);
     assert_eq!(
@@ -65,9 +47,9 @@ fn assert_strip_preserves(src: &str) {
         panic!("{err}\nsource: {src:?}\nstripped: {stripped:?}");
     }
     assert_eq!(
-        stripped.matches('\n').count(),
-        src.matches('\n').count(),
-        "line structure changed for {src:?}: {stripped:?}"
+        strip(&stripped),
+        stripped,
+        "strip is not idempotent for {src:?}"
     );
 }
 
@@ -129,7 +111,7 @@ fn shebang_does_not_shift_positions() {
 #[test]
 fn strip_removes_doc_comments_but_keeps_doc_attributes() {
     let src = "//! Module docs.\n//! More.\n\n/// Item docs.\n#[doc = \"kept\"]\npub fn f() {}\n";
-    assert_eq!(strip(src), "\n\n\n\n#[doc = \"kept\"]\npub fn f() {}\n");
+    assert_eq!(strip(src), "\n#[doc = \"kept\"]\npub fn f() {}\n");
 }
 
 #[test]
@@ -142,7 +124,6 @@ fn strip_blanks_block_comments_in_place() {
 
 #[test]
 fn strip_keeps_interior_of_multiline_strings() {
-    // A whitespace-only line inside a literal is data, not a blank line.
     let src = "let s = \"a\n   \nb\"; // tail\n";
     let stripped = strip(src);
     assert!(
@@ -153,9 +134,18 @@ fn strip_keeps_interior_of_multiline_strings() {
 }
 
 #[test]
-fn strip_leaves_no_trailing_whitespace_on_comment_lines() {
+fn strip_removes_a_trailing_comment_and_its_spaces() {
+    assert_eq!(strip("let a = 1; // one\n"), "let a = 1;\n");
+    assert_eq!(strip("let a = 1; /* one */\n"), "let a = 1;\n");
+    let inline = "let a = /* one */ 1;\n";
+    assert_eq!(strip(inline), inline.replace("/* one */", &" ".repeat(9)));
+}
+
+#[test]
+fn strip_drops_comment_only_lines() {
     let src = "fn f() {\n    // note\n    let a = 1;\n}\n";
-    assert_eq!(strip(src), "fn f() {\n\n    let a = 1;\n}\n");
+    assert_eq!(strip(src), "fn f() {\n    let a = 1;\n}\n");
+    assert_strip_preserves(src);
 }
 
 #[test]
@@ -196,13 +186,10 @@ fn tally_breaks_down_by_kind() {
 
 #[test]
 fn doc_attr_state_machine_recovers_from_dead_ends() {
-    // `#[doc]` has no `=`; the following `#[doc = …]` must still be found,
-    // which is what the "stray # restarts" arm of the machine is for.
     assert_eq!(comments("#[doc] #[doc = \"x\"]").len(), 1);
     assert_eq!(comments("#[doc = \"a\"] #[doc = \"b\"]").len(), 2);
     assert_eq!(comments("#![doc = \"crate docs\"]").len(), 1);
     assert_eq!(comments("# [ doc = \"spaced\" ]").len(), 1);
-    // Not doc attributes: `doc` nested inside another attribute, or called.
     assert_eq!(comments("#[allow(doc = \"x\")]").len(), 0);
     assert_eq!(comments("#[doc(alias = \"x\")]").len(), 0);
     assert_eq!(comments("#[doc(hidden)]").len(), 0);
@@ -226,11 +213,11 @@ fn line_classification_separates_code_comments_and_blanks() {
     assert_eq!(
         kinds,
         [
-            LineKind::Code,        // fn f() {
-            LineKind::CommentOnly, //     // note
-            LineKind::Blank,       // (empty)
-            LineKind::Code,        //     let a = 1; /* tail */
-            LineKind::Code,        // }
+            LineKind::Code,
+            LineKind::CommentOnly,
+            LineKind::Blank,
+            LineKind::Code,
+            LineKind::Code,
         ]
     );
 }

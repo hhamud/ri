@@ -1,10 +1,3 @@
-//! GPUI interaction tests for the Limits page: the meters render from a
-//! `LimitsData` reply, the ceiling editor opens on the right window, and a Save
-//! sends exactly one message carrying the parsed number.
-//!
-//! Compiled behind `visual-capture` like the other whole-app interaction tests,
-//! because it needs GPUI's debug selectors and simulated input.
-
 use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{
     ClientMessage, LimitSource, LimitWindow, PlanKind, PlanLimits, PlanStatus, ServerMessage,
@@ -93,12 +86,10 @@ fn plan(
     }
 }
 
-/// A subscription metered in both windows.
 fn subscription(provider: &str, status: PlanStatus, windows: Vec<UsageWindow>) -> PlanLimits {
     plan(provider, PlanKind::Subscription, status, windows)
 }
 
-/// An API key: billed by the token, so the server sends it no windows at all.
 fn api_key(provider: &str) -> PlanLimits {
     plan(provider, PlanKind::ApiKey, PlanStatus::PerToken, Vec::new())
 }
@@ -124,7 +115,6 @@ fn seed_limits(desktop: &Desktop, cx: &mut VisualTestContext) {
     );
 }
 
-/// Open the page the way the menu and the shortcut do, from a connected shell.
 fn open_limits(desktop: &Desktop, cx: &mut VisualTestContext) {
     dispatch(
         &desktop.app,
@@ -158,8 +148,6 @@ fn ceiling_commands(transport: &TransportHandle) -> Vec<(String, LimitWindow, Op
         .collect()
 }
 
-/// The page draws one editable meter per window per provider, and the composer
-/// keeps its ring while the page is open.
 #[gpui::test]
 fn p1_the_page_lists_a_meter_for_every_window(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -176,14 +164,11 @@ fn p1_the_page_lists_a_meter_for_every_window(cx: &mut TestAppContext) {
     );
 }
 
-/// Meters stay inside the shell at every width: side by side when there is
-/// room, and wrapped onto their own lines when there is not.
 #[gpui::test]
 fn p10_meters_never_overflow_the_shell(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     open_limits(&desktop, cx);
 
-    // Wide: the two windows of one provider share a row.
     let wide_five = cx.debug_bounds("limits-edit-anthropic-5h").expect("5h");
     let wide_week = cx.debug_bounds("limits-edit-anthropic-7d").expect("7d");
     assert_eq!(
@@ -222,8 +207,6 @@ fn p10_meters_never_overflow_the_shell(cx: &mut TestAppContext) {
     }
 }
 
-/// An API key is billed by the token, so it has no window and no ceiling: its
-/// card says so, and the table still lists the provider instead of dropping it.
 #[gpui::test]
 fn p11_an_api_key_draws_no_window_and_says_why(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -239,7 +222,6 @@ fn p11_an_api_key_draws_no_window_and_says_why(cx: &mut TestAppContext) {
         "the table lists the API key rather than pretending it is not there"
     );
 
-    // And no editor can be opened on a window that does not exist, at any width.
     for width in [760.0_f32, 520.0] {
         cx.simulate_resize(size(px(width), px(900.)));
         cx.run_until_parked();
@@ -249,9 +231,6 @@ fn p11_an_api_key_draws_no_window_and_says_why(cx: &mut TestAppContext) {
     }
 }
 
-/// The composer carries the near-term number even with the page closed. Before
-/// a window is metered there is no ring at all: an empty circle reads as a
-/// broken control, not as "no ceiling".
 #[gpui::test]
 fn p8_the_composer_ring_appears_once_a_window_is_metered(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -286,8 +265,6 @@ fn p8_the_composer_ring_appears_once_a_window_is_metered(cx: &mut TestAppContext
     assert_eq!(f32::from(filled.size.width), 30.0);
     assert_eq!(f32::from(filled.size.height), 30.0);
 
-    // It sits beside the send control without overlapping it: the ring is the
-    // widest thing in the row and the arrow is the only interactive one.
     let send = cx.debug_bounds("send").expect("send control");
     assert!(
         f32::from(filled.origin.x) + f32::from(filled.size.width) <= f32::from(send.origin.x) + 0.5,
@@ -297,9 +274,6 @@ fn p8_the_composer_ring_appears_once_a_window_is_metered(cx: &mut TestAppContext
     );
 }
 
-/// The ring belongs to the active model's provider. With that provider under an
-/// API key there is no window anywhere in its data, so the ring is not drawn at
-/// all rather than borrowing the subscription's figure.
 #[gpui::test]
 fn p12_a_per_token_provider_draws_no_ring_rather_than_borrowing_one(cx: &mut TestAppContext) {
     use ri_sdk::protocol::ModelSummaryData;
@@ -326,15 +300,11 @@ fn p12_a_per_token_provider_draws_no_ring_rather_than_borrowing_one(cx: &mut Tes
         "an API-key provider has nothing to draw, so no ring"
     );
 
-    // The subscription in the same reply is metered, and its meters are on the
-    // page — so a figure drawn here would have been borrowed from it.
     open_limits(&desktop, cx);
     assert!(mounted(cx, "limits-edit-anthropic-5h"));
     assert!(mounted(cx, "limits-nowindow-openai"));
 }
 
-/// A connecting shell asks for limits with the rest of the page furniture, so
-/// the ring is populated before the page is ever opened.
 #[gpui::test]
 fn p9_connecting_fetches_limits_with_the_shell(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -352,8 +322,6 @@ fn p9_connecting_fetches_limits_with_the_shell(cx: &mut TestAppContext) {
     assert!(asked_for_limits);
 }
 
-/// Clicking a meter's percentage opens an editor on that window, prefilled with
-/// the stored ceiling, and Save sends exactly one message.
 #[gpui::test]
 fn p2_saving_a_ceiling_sends_the_parsed_number_once(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -365,7 +333,6 @@ fn p2_saving_a_ceiling_sends_the_parsed_number_once(cx: &mut TestAppContext) {
     let draft = cx.read_entity(&desktop.app, |app, cx| app.limit_input.read(cx).text());
     assert_eq!(draft, "1000000", "prefilled with the stored ceiling");
 
-    // The field took focus when it opened, so typing goes straight into it.
     cx.simulate_input("0");
     cx.run_until_parked();
     click(cx, "limits-save");
@@ -377,8 +344,6 @@ fn p2_saving_a_ceiling_sends_the_parsed_number_once(cx: &mut TestAppContext) {
     assert!(!mounted(cx, "limits-save"), "saving closes the editor");
 }
 
-/// A number that cannot be a ceiling leaves the editor open with the reason and
-/// sends nothing, rather than closing over a change that never happened.
 #[gpui::test]
 fn p3_a_bad_ceiling_keeps_the_editor_open_and_sends_nothing(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -399,7 +364,6 @@ fn p3_a_bad_ceiling_keeps_the_editor_open_and_sends_nothing(cx: &mut TestAppCont
     assert!(error.expect("an error").contains("not a number"));
 }
 
-/// Clearing removes the ceiling, which is a different message from saving one.
 #[gpui::test]
 fn p4_clearing_sends_an_explicit_absence(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -415,7 +379,6 @@ fn p4_clearing_sends_an_explicit_absence(cx: &mut TestAppContext) {
     );
 }
 
-/// Cancel is a client-side exit: no message, and the stored ceiling still reads.
 #[gpui::test]
 fn p5_cancelling_sends_nothing(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -430,8 +393,6 @@ fn p5_cancelling_sends_nothing(cx: &mut TestAppContext) {
     assert!(mounted(cx, "limits-edit-anthropic-7d"));
 }
 
-/// Refresh asks for both halves: windows, and the credit the server has to
-/// fetch from the provider.
 #[gpui::test]
 fn p6_refresh_asks_for_limits_and_balances(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -453,8 +414,6 @@ fn p6_refresh_asks_for_limits_and_balances(cx: &mut TestAppContext) {
     assert_eq!(asked, vec!["limits", "balance"]);
 }
 
-/// A provider list can exist without a limits reply arriving: the page still
-/// renders, and says it is waiting rather than showing an empty table.
 #[gpui::test]
 fn p7_before_the_reply_the_page_says_it_is_waiting(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

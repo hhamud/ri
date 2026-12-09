@@ -1,10 +1,3 @@
-//! GPUI interaction tests for per-session archiving: the Archive/Unarchive
-//! controls on session rows and the drawer's Active/Archived views.
-//!
-//! These need GPUI's `test-support` (debug selectors, simulated input), so the
-//! module is compiled behind the `visual-capture` feature like the other
-//! whole-app interaction tests.
-
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::{ClientMessage, SessionSummaryData, WorkspaceActionPayload};
 
@@ -70,7 +63,6 @@ fn mounted(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.debug_bounds(id).is_some()
 }
 
-/// Recorded archive/unarchive commands as (verb, session_id).
 fn archive_commands(transport: &TransportHandle) -> Vec<(String, String)> {
     transport
         .take_recorded()
@@ -87,8 +79,6 @@ fn archive_commands(transport: &TransportHandle) -> Vec<(String, String)> {
         .collect()
 }
 
-/// R2, R3, R4, R6: the section lists the archived rows below the active list,
-/// and each row shows the archive-or-unarchive control that matches its state.
 #[gpui::test]
 fn views_partition_rows_and_expose_the_matching_control(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -102,8 +92,6 @@ fn views_partition_rows_and_expose_the_matching_control(cx: &mut TestAppContext)
         ],
     );
 
-    // The active list holds the non-archived rows; the archived row is hidden
-    // while the section is collapsed, which is the default.
     assert!(mounted(cx, "act-1") && mounted(cx, "act-2"));
     assert!(
         !mounted(cx, "arch-1"),
@@ -113,38 +101,29 @@ fn views_partition_rows_and_expose_the_matching_control(cx: &mut TestAppContext)
         mounted(cx, "archived-section"),
         "the section header is always there"
     );
-    // Archive sits behind the row's menu, so the row itself offers neither
-    // until the menu opens — and an active row offers Archive, never Unarchive.
     assert!(!mounted(cx, "archive-act-1"));
     assert!(!mounted(cx, "delete-act-1"));
     click(cx, "more-act-1");
     assert!(mounted(cx, "archive-act-1"));
     assert!(!mounted(cx, "unarchive-act-1"));
-    // One menu at a time: closing it takes its items with it.
     click(cx, "more-act-1");
     assert!(!mounted(cx, "archive-act-1"));
 
-    // Open the section: the archived row appears below the list, and the
-    // active rows are still there (one list, one scroll).
     click(cx, "archived-section");
     assert!(mounted(cx, "act-1") && mounted(cx, "act-2"));
     assert!(
         mounted(cx, "arch-1"),
         "the archived row shows in the section"
     );
-    // An archived row offers Unarchive, never Archive.
     click(cx, "more-arch-1");
     assert!(mounted(cx, "unarchive-arch-1"));
     assert!(!mounted(cx, "archive-arch-1"));
 
-    // Collapsing hides it again.
     click(cx, "archived-section");
     assert!(!mounted(cx, "arch-1"));
     assert!(mounted(cx, "act-1"));
 }
 
-/// R5: the Archive control sends exactly its own session's command; the
-/// Unarchive control sends the unarchive command for its own session.
 #[gpui::test]
 fn controls_send_only_their_own_session_command(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -161,7 +140,6 @@ fn controls_send_only_their_own_session_command(cx: &mut TestAppContext) {
         archive_commands(&desktop.transport),
         vec![("archive".to_string(), "act-1".to_string())]
     );
-    // The menu that sent the command is done; the next row must not inherit it.
     assert!(!mounted(cx, "archive-act-1"));
 
     click(cx, "archived-section");
@@ -174,21 +152,16 @@ fn controls_send_only_their_own_session_command(cx: &mut TestAppContext) {
     );
 }
 
-/// R9: the list and the section each keep their own empty note.
 #[gpui::test]
 fn each_surface_shows_its_own_empty_note(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed(cx, &desktop, vec![session("act-1", false)]);
 
-    // The list is non-empty, so it has no note; the section is empty, so
-    // opening it shows the archived note.
     assert!(!mounted(cx, "drawer-empty-active"));
     click(cx, "archived-section");
     assert!(mounted(cx, "drawer-empty-archived"));
     assert!(!mounted(cx, "drawer-empty-active"));
 
-    // With every session archived, the list falls back to its own note and the
-    // open section lists the row instead.
     seed(cx, &desktop, vec![session("arch-1", true)]);
     assert!(!mounted(cx, "arch-1") || mounted(cx, "archived-section"));
     assert!(mounted(cx, "drawer-empty-active"));

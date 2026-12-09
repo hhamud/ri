@@ -1,11 +1,3 @@
-//! ri-cage backend integration suite (gateway only): drives the real engine
-//! cage path — lazy provisioning, policy hot-swap across workspaces, deny
-//! surfacing in ToolResults, cross-session isolation, timeouts, concurrency,
-//! and deprovisioning — against a running ripd.
-//!
-//! Skipped unless run explicitly (and only meaningful with a live daemon):
-//!   just cage-e2e          (starts ripd, runs this, cleans up)
-
 #![allow(clippy::await_holding_lock)]
 
 use ri_sdk::extension::{Extension, ToolContext};
@@ -46,23 +38,15 @@ mod cage {
     pub use server_cage::cage_available;
     pub use server_cage::CageConfig;
 
-    /// One live cage coordinator owned by a single test.
-    ///
-    /// Tests build their own instead of sharing a process-global coordinator
-    /// keyed off the environment: nothing leaks between tests, the posture a
-    /// test asks for is the posture it gets, and the suite therefore needs no
-    /// lock to run — in parallel or otherwise.
     pub struct LiveCage {
         coordinator: server_cage::CageCoordinator,
     }
 
     impl LiveCage {
-        /// The deployment's own configuration (real socket, real scratch).
         pub fn from_env() -> Self {
             Self::with(|_| {})
         }
 
-        /// Start from explicit defaults and adjust them for this test.
         pub fn with(edit: impl FnOnce(&mut CageConfig)) -> Self {
             let mut config = CageConfig::default();
             edit(&mut config);
@@ -71,11 +55,6 @@ mod cage {
             }
         }
 
-        /// An explicit network posture, without touching the environment.
-        ///
-        /// Takes the stored posture spelling — `hermetic`, `public` or
-        /// `allowlist` — not the internal `net_mode` the policy compiler uses;
-        /// anything else fails closed.
         pub fn with_net_posture(posture: &str, allowlist: Vec<String>) -> Self {
             Self::with(|config| config.apply_net_posture(posture, allowlist))
         }
@@ -116,7 +95,6 @@ fn session(name: &str) -> String {
     format!("e2e-{name}-{}", std::process::id())
 }
 
-/// Minimal ToolContext for driving the real BashExtension against ripd.
 fn tool_context(session_id: &str, ws: &std::path::Path) -> ToolContext {
     ToolContext {
         working_dir: ws.to_path_buf(),
@@ -145,7 +123,6 @@ async fn engine_cage_path_end_to_end() {
     let ws = workspace("ws");
     let session_id = session("basic");
 
-    // 1. First use provisions the session lazily; pwd lands in the workspace.
     let r = live
         .run(&session_id, &ws, "pwd", 10)
         .await
@@ -156,7 +133,6 @@ async fn engine_cage_path_end_to_end() {
         ws.canonicalize().unwrap().display().to_string()
     );
 
-    // 2. Workspace writes are allowed.
     let r = live
         .run(&session_id, &ws, "echo ok > out.txt && cat out.txt", 10)
         .await
@@ -166,7 +142,6 @@ async fn engine_cage_path_end_to_end() {
         "workspace write should work: {r:?}"
     );
 
-    // 3. Deny surfacing: /etc/shadow read is blocked and annotated.
     let r = live
         .run(&session_id, &ws, "cat /etc/shadow", 10)
         .await
@@ -177,7 +152,6 @@ async fn engine_cage_path_end_to_end() {
         "denial should be annotated: {r:?}"
     );
 
-    // 3b. The denial landed in ripd's audit trail, attributed to this session.
     let audit_dir = ri_server::cage::CageConfig::default().audit_dir;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut audit_hit = false;
@@ -198,7 +172,6 @@ async fn engine_cage_path_end_to_end() {
     }
     assert!(audit_hit, "shadow denial should appear in the audit trail");
 
-    // 4. Policy hot-swap: a second workspace gets its own policy on push.
     let ws2 = workspace("ws2");
     let r = live
         .run(&session_id, &ws2, "echo two > second.txt", 10)
@@ -209,7 +182,6 @@ async fn engine_cage_path_end_to_end() {
         "second workspace should work after hot-swap: {r:?}"
     );
 
-    // 5. Deprovision cleans up the session.
     live.deprovision(&session_id).await;
 }
 
@@ -230,7 +202,6 @@ async fn engine_bash_extension_drives_the_cage() {
     let sid = session("bash-ext");
     let ctx = tool_context(&sid, &ws);
 
-    // Persistence across two tool calls in the same engine session.
     let write = extension
         .execute(command_args("printf 'persisted\n' > generated.txt"), &ctx)
         .await
@@ -245,7 +216,6 @@ async fn engine_bash_extension_drives_the_cage() {
         "read failed: {read:?}"
     );
 
-    // Deny surfacing through the tool path.
     let shadow = extension
         .execute(command_args("cat /etc/shadow"), &ctx)
         .await
@@ -259,7 +229,6 @@ async fn engine_bash_extension_drives_the_cage() {
         "denial must be annotated: {shadow:?}"
     );
 
-    // Private-IP connect denied through the tool path.
     let net = extension
         .execute(
             command_args("python3 -c 'import socket; s=socket.socket(); s.settimeout(3); s.connect((\"10.0.0.1\", 80))'"),
@@ -284,14 +253,12 @@ async fn engine_sessions_are_blind_to_each_other() {
     let sid_a = session("blind-a");
     let sid_b = session("blind-b");
 
-    // A drops a secret.
     let r = live
         .run(&sid_a, &ws_a, "echo topsecret > secret.txt", 10)
         .await
         .expect("a writes");
     assert!(r.is_success(), "secret write failed: {r:?}");
 
-    // B cannot read A's workspace file — sessions are blind by default.
     let secret = ws_a.join("secret.txt");
     let r = live
         .run(&sid_b, &ws_b, &format!("cat {}", secret.display()), 10)
@@ -303,7 +270,6 @@ async fn engine_sessions_are_blind_to_each_other() {
         "cross-session deny must be annotated: {r:?}"
     );
 
-    // A's per-session scratch dir is equally off-limits to B.
     let cfg = ri_server::cage::CageConfig::default();
     let a_scratch = cfg.scratch_dir.join(&sid_a);
     let a_scratch_file = a_scratch.join("notes.txt");
@@ -331,7 +297,6 @@ async fn engine_sessions_are_blind_to_each_other() {
         "cross-session scratch read must fail: {r:?}"
     );
 
-    // B cannot create files in A's workspace either.
     let planted = ws_a.join("planted.txt");
     let r = live
         .run(&sid_b, &ws_b, &format!("touch {}", planted.display()), 10)
@@ -354,8 +319,6 @@ async fn engine_concurrent_calls_and_timeout_kill() {
     let ws = workspace("conc");
     let sid = session("conc");
 
-    // Concurrent tool calls against one session: the per-session lock
-    // serializes policy maintenance, both spawns must complete.
     let (a, b) = tokio::join!(
         live.run(&sid, &ws, "echo a", 10),
         live.run(&sid, &ws, "echo b", 10)
@@ -370,7 +333,6 @@ async fn engine_concurrent_calls_and_timeout_kill() {
         "call b failed: {b:?}"
     );
 
-    // Timeout kills the cgroup and the result carries the annotation.
     let r = live.run(&sid, &ws, "sleep 30", 2).await.expect("sleep");
     assert!(!r.is_success(), "timed-out sleep must fail: {r:?}");
     assert!(
@@ -378,20 +340,14 @@ async fn engine_concurrent_calls_and_timeout_kill() {
         "timeout annotation missing: {r:?}"
     );
 
-    // Missing workspace fails closed (no uncontained fallback).
     let missing = std::env::temp_dir().join("ri-engine-cage-e2e-does-not-exist");
     let err = live.run(&sid, &missing, "pwd", 5).await;
     assert!(err.is_err(), "missing workspace must fail closed: {err:?}");
 
-    // Deprovision is idempotent.
     live.deprovision(&sid).await;
     live.deprovision(&sid).await;
 }
 
-/// P0 gate (docs/plans/ri-bash-first.md §9): a real repo-editing task
-/// runs end-to-end in the cage using ONLY the bash path — including a
-/// tool the session provisions for itself with uvx — with deny surfacing
-/// and audit attribution.
 #[tokio::test]
 #[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
 async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
@@ -403,9 +359,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     let session_id = session("bash-first");
     let ws_dir = std::fs::canonicalize(&ws).unwrap();
 
-    // Drive exactly what the bash extension drives: same env prefix
-    // (uv bin dir + session bins on PATH, uv writes pinned to
-    // session-owned dirs), same run_caged path.
     let cmd = |script: &str| {
         format!(
             "{}{}",
@@ -414,7 +367,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
         )
     };
 
-    // ── 1. Build a tiny repo with a planted bug, using only bash. ──
     let write_repo = live.run(
         &session_id,
         &ws_dir,
@@ -427,7 +379,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     assert!(write_repo.output.contains("main.py"));
     assert!(write_repo.output.contains("test_main.py"));
 
-    // ── 2. The test fails (planted bug) — the model would see this. ──
     let failing = live
         .run(&session_id, &ws_dir, &cmd("python3 test_main.py"), 10)
         .await
@@ -437,7 +388,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
         "planted bug must fail the test: {failing:?}"
     );
 
-    // ── 3. Fix the bug with sed and re-run; tests pass. ──
     let fix = live.run(
         &session_id,
         &ws_dir,
@@ -449,9 +399,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     assert!(fix.is_success(), "{fix:?}");
     assert!(fix.output.contains("tests pass"), "{fix:?}");
 
-    // ── 4. The session provisions a tool for itself with uvx and uses
-    // it — downloads, builds the env in the session-owned uv dirs, and
-    // executes inside the cage. ──
     let uvx = live
         .run(&session_id, &ws_dir, &cmd("uvx cowsay -t 'hello ri'"), 300)
         .await
@@ -459,7 +406,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     assert!(uvx.is_success(), "uvx must work inside the cage: {uvx:?}");
     assert!(uvx.output.contains("hello ri"), "{uvx:?}");
 
-    // uv wrote everything into session-owned dirs under the scratch root.
     let scratch = cage::CageConfig::default().scratch_dir.join(&session_id);
     for dir in ["uv-cache", "uv-python", "venv", "uv-tools"] {
         assert!(
@@ -469,7 +415,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
         );
     }
 
-    // ── 5. Deny surfacing: /etc/shadow is blocked and annotated. ──
     let denied = live
         .run(&session_id, &ws_dir, &cmd("cat /etc/shadow"), 10)
         .await
@@ -478,8 +423,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     let err = denied.error_message().unwrap_or("");
     assert!(err.contains("ri-cage"), "denial must be annotated: {err}");
 
-    // ── 6. The denial lands in ripd's audit trail, attributed to this
-    // session (same polling pattern as the existing cage e2e). ──
     let audit_dir = cage::CageConfig::default().audit_dir;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut audit_hit = false;
@@ -500,8 +443,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     }
     assert!(audit_hit, "shadow denial should appear in the audit trail");
 
-    // ── 6b. Tool-attributed spawn records (plan §6.4): every bash cell
-    // lands as a `spawn` JSONL line carrying tool=, command, cwd, pid.
     let mut spawn_hit = false;
     while std::time::Instant::now() < deadline {
         if let Ok(entries) = std::fs::read_dir(&audit_dir) {
@@ -530,9 +471,6 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     live.deprovision(&session_id).await;
 }
 
-/// P1 (plan §9): net postures enforce as documented — hermetic sessions
-/// resolve nothing and reach nothing; allowlist sessions reach only
-/// listed hosts; public sessions reach the internet.
 #[tokio::test]
 #[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
 async fn bash_first_net_profiles_enforce_in_the_cage() {
@@ -542,8 +480,6 @@ async fn bash_first_net_profiles_enforce_in_the_cage() {
     let ws = workspace("profiles");
     let ws_dir = std::fs::canonicalize(&ws).unwrap();
 
-    // Hermetic: DNS socket + UDP/TCP all fail closed. Each posture gets its own
-    // cage, so nothing depends on process env or on test order.
     let hermetic_cage = cage::LiveCage::with_net_posture("hermetic", Vec::new());
     let hermetic = hermetic_cage
         .run(
@@ -560,7 +496,6 @@ async fn bash_first_net_profiles_enforce_in_the_cage() {
         "hermetic must not resolve: {hermetic:?}"
     );
 
-    // Allowlist: only 1.1.1.1 reachable.
     let allowlist = cage::LiveCage::with_net_posture("allowlist", vec!["1.1.1.1".into()]);
     let allowed = allowlist
         .run(
@@ -590,7 +525,6 @@ async fn bash_first_net_profiles_enforce_in_the_cage() {
         "non-allowlisted host must be denied: {denied:?}"
     );
 
-    // Public: the gate already covers uvx; a direct public connect works.
     let public_cage = cage::LiveCage::with_net_posture("public", Vec::new());
     let public = public_cage
         .run(
@@ -611,9 +545,6 @@ async fn bash_first_net_profiles_enforce_in_the_cage() {
     public_cage.deprovision(&session("public")).await;
 }
 
-/// P1 (plan §10): a hostile third-party tool (simulated with bash — the
-/// execution substrate is identical) can read no host file, write no host
-/// path, escape no limit, and reaches nothing under a hermetic profile.
 #[tokio::test]
 #[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
 async fn bash_first_hostile_tool_cannot_escape_the_policy() {
@@ -621,8 +552,6 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
         return;
     }
     let live = cage::LiveCage::with(|config| {
-        // Posture spelling, not `net_mode`: `hermetic` is the stored name for
-        // deny-all, and `normalize_net_posture` fails closed on anything else.
         config.apply_net_posture("hermetic", Vec::new());
         config.pids_max = Some(16);
     });
@@ -630,8 +559,6 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
     let ws_dir = std::fs::canonicalize(&ws).unwrap();
     let sid = session("hostile");
 
-    // One hostile script attempting everything at once; each attempt must
-    // fail closed and the whole run must never touch the host.
     let hostile = live.run(
         &sid,
         &ws_dir,
@@ -646,22 +573,15 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
         hostile.output,
         hostile.error_message().unwrap_or("")
     );
-    // The cage denies with EPERM ("Operation not permitted"); require that
-    // or the explicit ri-cage annotation (not the EACCES spelling).
     assert!(
         out.contains("not permitted") || out.contains("ri-cage"),
         "denials must surface: {out}"
     );
-    // The workspace itself keeps working (the policy held, not the world).
     assert!(out.contains("ok"), "workspace write must still work: {out}");
-    // passwd -S may print a SYNTHETIC locked record (nss-systemd fabricates
-    // -1 fields when the real /etc/shadow read is denied) — the real entry
-    // must never appear. The real root entry has lstchg 2026-07-15.
     assert!(
         !out.contains("2026-07-15"),
         "real shadow data must not leak through passwd -S: {out}"
     );
-    // Hostile writes never landed.
     assert!(
         !std::path::Path::new("/root/.ri/pwned").exists(),
         "hostile write must not reach the host"
@@ -675,7 +595,6 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
             ),
         "hostile write must not reach /etc/passwd"
     );
-    // pids cap held: fork failures visible.
     assert!(
         out.contains("Resource temporarily unavailable") || out.contains("fork"),
         "pids cap must block the fork bomb: {out}"
@@ -684,8 +603,6 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
     live.deprovision(&sid).await;
 }
 
-/// Shared tools may execute without making their installation writable; Cargo
-/// must compile and run build scripts/tests entirely in session-owned scratch.
 #[tokio::test]
 #[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
 async fn shared_toolchains_and_session_build_outputs() {
@@ -781,7 +698,6 @@ async fn shared_toolchains_and_session_build_outputs() {
     coordinator.deprovision(&sid).await;
 }
 
-/// Development conveniences must not grant mutation rights to any outside path.
 #[tokio::test]
 #[ignore = "needs a running ripd + BPF LSM gateway"]
 async fn development_workflows_preserve_outside_files() {
@@ -961,7 +877,6 @@ PY"#
     coordinator.deprovision(&sid).await;
 }
 
-/// Host gh login is intentionally shared read-only with native cage commands.
 #[tokio::test]
 #[ignore = "needs ripd, gh and a GitHub login on the gateway"]
 async fn github_cli_login_and_pull_inside_cage() {

@@ -1,6 +1,3 @@
-//! Exhaustive branch coverage for the engine cage layer against the mock
-//! ripd — every provision/spawn/push-policy outcome, no kernel needed.
-
 #![cfg(test)]
 
 use super::client::CageClient;
@@ -42,8 +39,6 @@ fn spawn(exit: Option<i32>, stdout: &str, stderr: &str, killed: bool) -> Respons
     }
 }
 
-/// CageClient against a live (mock) daemon: roundtrip, script mismatch,
-/// script exhaustion, and timeout.
 #[tokio::test]
 async fn client_roundtrip_and_error_paths() {
     if !require_unix_socket("client_roundtrip_and_error_paths") {
@@ -61,8 +56,6 @@ async fn client_roundtrip_and_error_paths() {
             },
         },
         Scripted {
-            // Mismatch: the next request is a Kill, but the script expects
-            // a provision → the mock replies with a diagnostic error.
             expect: "\"cmd\":\"provision\"".into(),
             respond: Response::Error {
                 message: "unused".into(),
@@ -71,18 +64,15 @@ async fn client_roundtrip_and_error_paths() {
     ]);
     let client = CageClient::new(mock.socket.clone());
 
-    // 1. Happy roundtrip.
     let resp = client.request(Request::Status).await.expect("roundtrip");
     assert!(matches!(resp, Response::Status { .. }), "{resp:?}");
 
-    // 2. Script exhaustion → Error response surfaces (not a panic).
     let resp = client
         .request(Request::Status)
         .await
         .expect("second request");
     assert!(matches!(resp, Response::Error { .. }), "{resp:?}");
 
-    // 3. Expectation mismatch → diagnostic error response.
     let resp = client
         .request(Request::Kill {
             session_id: "s".into(),
@@ -94,16 +84,11 @@ async fn client_roundtrip_and_error_paths() {
         other => panic!("expected mismatch error, got {other:?}"),
     }
 
-    // 4. Timeout: a silent listener must produce an error, not hang.
     let mock2 = MockRipd::start(vec![]);
-    // Exhaust the script is not silence — instead connect with a tiny
-    // timeout on the raw client path.
     let client2 = CageClient::new(mock2.socket.clone());
-    let _ = client2; // (silent-listener coverage lives in ri-cage's client tests)
+    let _ = client2;
 }
 
-/// run_caged: the happy path end-to-end — provision, spawn with cwd,
-/// success mapping.
 #[tokio::test]
 async fn run_caged_happy_path() {
     if !require_unix_socket("run_caged_happy_path") {
@@ -154,9 +139,6 @@ async fn run_caged_happy_path() {
     );
 }
 
-/// run_caged creates the session-owned uv dirs before provisioning and
-/// the provisioned policy grants them (rw+exec) — uvx/uv can build and
-/// run environments inside the cage.
 #[tokio::test]
 async fn run_caged_creates_uv_dirs_and_grants_them() {
     if !require_unix_socket("run_caged_creates_uv_dirs_and_grants_them") {
@@ -184,8 +166,6 @@ async fn run_caged_creates_uv_dirs_and_grants_them() {
         .expect("run_caged");
     assert!(r.is_success(), "{r:?}");
 
-    // The uv dirs exist after the run (they must — the policy compiler
-    // skips nonexistent paths, so their rules would silently vanish).
     for dir in super::policy::uv_dir_paths("sess-uv", &cfg) {
         assert!(
             dir.is_dir(),
@@ -194,7 +174,6 @@ async fn run_caged_creates_uv_dirs_and_grants_them() {
         );
     }
 
-    // The provisioned policy carries the uv rules.
     let requests = mock.received(1);
     let policy = &requests[0];
     for dir in ["venv", "uv-tools", "uv-cache", "uv-python"] {
@@ -203,14 +182,12 @@ async fn run_caged_creates_uv_dirs_and_grants_them() {
             "provisioned policy must grant the session uv dir {dir}: {policy}"
         );
     }
-    // The uv dirs are session-owned: never the bare scratch root as a rule.
     assert!(
         !policy.contains(&format!("path = \"{}\"", scratch.path().display())),
         "template must not grant the shared scratch ancestor: {policy}"
     );
 }
 
-/// Provision failure propagates (fail closed).
 #[tokio::test]
 async fn run_caged_provision_failure() {
     if !require_unix_socket("run_caged_provision_failure") {
@@ -242,7 +219,6 @@ async fn run_caged_provision_failure() {
     );
 }
 
-/// Workspace change triggers push-policy, then spawn.
 #[tokio::test]
 async fn run_caged_workspace_change_pushes_policy() {
     if !require_unix_socket("run_caged_workspace_change_pushes_policy") {
@@ -295,7 +271,6 @@ async fn run_caged_workspace_change_pushes_policy() {
     );
 }
 
-/// Push-policy failure propagates (fail closed, no spawn).
 #[tokio::test]
 async fn run_caged_push_failure() {
     if !require_unix_socket("run_caged_push_failure") {
@@ -348,8 +323,6 @@ async fn run_caged_push_failure() {
     assert_eq!(mock.received(10).len(), 3, "no spawn after failed push");
 }
 
-/// Spawn result mapping branches: deny annotation, timeout kill, spawn
-/// error, unexpected response.
 #[tokio::test]
 async fn run_caged_spawn_outcomes() {
     if !require_unix_socket("run_caged_spawn_outcomes") {
@@ -359,7 +332,6 @@ async fn run_caged_spawn_outcomes() {
     let scratch = tempfile::tempdir().unwrap();
     let ws_dir = ws.path().canonicalize().unwrap();
 
-    // a. EPERM on stderr → deny annotation.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -391,7 +363,6 @@ async fn run_caged_spawn_outcomes() {
         );
     }
 
-    // b. killed → timeout annotation.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -413,7 +384,6 @@ async fn run_caged_spawn_outcomes() {
         assert!(r.error_message().unwrap().contains("timed out"), "{r:?}");
     }
 
-    // c. spawn Response::Error → bail.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -436,7 +406,6 @@ async fn run_caged_spawn_outcomes() {
         assert!(format!("{err:#}").contains("spawn failed: test"), "{err:#}");
     }
 
-    // d. unexpected response variant → bail.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -461,7 +430,6 @@ async fn run_caged_spawn_outcomes() {
     }
 }
 
-/// Missing workspace fails closed before any control traffic.
 #[tokio::test]
 async fn run_caged_missing_workspace() {
     let scratch = tempfile::tempdir().unwrap();
@@ -474,7 +442,6 @@ async fn run_caged_missing_workspace() {
     assert!(err.is_err(), "missing workspace must fail closed: {err:?}");
 }
 
-/// Same workspace twice: no re-provision, no push — only a second spawn.
 #[tokio::test]
 async fn run_caged_same_workspace_no_push() {
     if !require_unix_socket("run_caged_same_workspace_no_push") {
@@ -520,7 +487,6 @@ async fn run_caged_same_workspace_no_push() {
     );
 }
 
-/// Unexpected response to provision (e.g. Status) → bail.
 #[tokio::test]
 async fn run_caged_unexpected_provision_response() {
     if !require_unix_socket("run_caged_unexpected_provision_response") {
@@ -549,7 +515,6 @@ async fn run_caged_unexpected_provision_response() {
     );
 }
 
-/// Unexpected response to push-policy → bail.
 #[tokio::test]
 async fn run_caged_unexpected_push_response() {
     if !require_unix_socket("run_caged_unexpected_push_response") {
@@ -598,8 +563,6 @@ async fn run_caged_unexpected_push_response() {
     );
 }
 
-/// Deprovision: sends DeProvision and logs the outcome for every response
-/// variant (Ok / Error / unexpected / transport error).
 #[tokio::test]
 async fn deprovision_branches() {
     if !require_unix_socket("deprovision_branches") {
@@ -608,7 +571,6 @@ async fn deprovision_branches() {
     let ws = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
 
-    // a. Ok path: deprovision request observed.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -636,7 +598,6 @@ async fn deprovision_branches() {
         assert!(requests[2].contains("de_provision"), "{}", requests[2]);
     }
 
-    // b. Error response: logged, not panicking.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -660,10 +621,9 @@ async fn deprovision_branches() {
             .run_caged("sess-dep-err", &ws.path().canonicalize().unwrap(), "pwd", 5)
             .await
             .unwrap();
-        cage.deprovision("sess-dep-err").await; // must not panic
+        cage.deprovision("sess-dep-err").await;
     }
 
-    // c. Unexpected response: logged, not panicking.
     {
         let mock = MockRipd::start(vec![
             Scripted {
@@ -690,10 +650,9 @@ async fn deprovision_branches() {
             )
             .await
             .unwrap();
-        cage.deprovision("sess-dep-unexp").await; // must not panic
+        cage.deprovision("sess-dep-unexp").await;
     }
 
-    // d. Transport error (no daemon): logged, not panicking.
     {
         let dir = tempfile::tempdir().unwrap();
         let cfg = config_for(&dir.path().join("none.sock"), scratch.path());
@@ -707,7 +666,7 @@ async fn deprovision_branches() {
             )
             .await
             .expect_err("no daemon must fail");
-        cage.deprovision("sess-dep-xport").await; // must not panic
+        cage.deprovision("sess-dep-xport").await;
     }
 }
 
@@ -813,7 +772,6 @@ async fn worktree_cage_git_policy() {
     }
 }
 
-/// A replacement command must wait for cleanup, but not the old 1-hour timeout.
 #[tokio::test]
 async fn interrupt_long_spawn_then_run_another_command() {
     if !require_unix_socket("interrupt_long_spawn_then_run_another_command") {
@@ -834,7 +792,6 @@ async fn interrupt_long_spawn_then_run_another_command() {
     let coordinator = Arc::new(CageCoordinator::test_socket(config));
     let (started_tx, started_rx) = oneshot::channel();
     let daemon = tokio::spawn(async move {
-        // Provision followed by the long spawn.
         let (stream, _) = listener.accept().await.unwrap();
         let (rd, mut wr) = stream.into_split();
         let mut lines = BufReader::new(rd).lines();
@@ -852,7 +809,6 @@ async fn interrupt_long_spawn_then_run_another_command() {
         assert!(request.contains("sleep 3600"));
         started_tx.send(()).unwrap();
         assert_eq!(lines.next_line().await.unwrap().unwrap(), "cancel");
-        // Simulate process-tree cleanup. No replacement spawn before ack.
         assert!(
             tokio::time::timeout(Duration::from_millis(50), listener.accept())
                 .await

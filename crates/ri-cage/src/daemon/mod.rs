@@ -1,6 +1,3 @@
-//! The ripd daemon core: eBPF loading, session lifecycle, policy
-//! application, audit, and the control socket.
-
 pub mod audit;
 pub mod cgroup;
 pub mod control;
@@ -26,10 +23,6 @@ pub struct Daemon {
     registry_path: PathBuf,
 }
 
-/// Session registry persisted to disk so a restart/reload can rehydrate the
-/// in-memory session table (the pinned maps keep the enforcement state; this
-/// file restores manageability: spawn/kill/deprovision/audit attribution).
-/// See `crate::registry` for the pure load/save/filter logic (fuzzed).
 use crate::registry::RegistryEntry;
 
 impl Daemon {
@@ -41,14 +34,12 @@ impl Daemon {
         let mut loaded = loader::load_with(mode).context("load ri-cage eBPF programs")?;
         std::fs::create_dir_all(&audit_dir)?;
 
-        // Hand the audit ring buffer to a dedicated consumer thread.
         let rb = loaded
             .audit
             .take()
             .context("audit ring buffer missing from loaded object")?;
         let registry_path = PathBuf::from("/run/ri-cage/sessions.json");
         let mut sessions = HashMap::new();
-        // Only rehydrate sessions whose kernel state is intact.
         let entries = crate::registry::load(&registry_path);
         let kept = crate::registry::rehydrate(
             entries,
@@ -88,8 +79,6 @@ impl Daemon {
             );
         }
 
-        // Repair legacy PID indexes (older tracepoint offsets were wrong) and
-        // re-index actual threads, including processes that survive a reload.
         let stale = loaded
             .pid_cage
             .keys()
@@ -166,7 +155,6 @@ impl Daemon {
             },
         );
         tracing::info!(session_id, cgid, "session provisioned");
-        // The sessions guard is still held here: use the lock-free variant.
         self.sync_registry_locked(&sessions);
         Ok(())
     }
@@ -215,17 +203,11 @@ impl Daemon {
         Ok(())
     }
 
-    /// Rewrite the registry file from the in-memory session table.
     fn sync_registry(&self) {
         let sessions = self.sessions.lock().expect("sessions lock");
         self.sync_registry_locked(&sessions);
     }
 
-    /// Registry write that does NOT take the lock — callers already
-    /// holding the sessions guard use this. The lock is non-reentrant, so
-    /// calling the locking variant under the guard deadlocks (provision
-    /// hit exactly this; the first control request then blocked every
-    /// later connection on the mutex forever).
     fn sync_registry_locked(&self, sessions: &HashMap<String, session::Session>) {
         let entries: Vec<RegistryEntry> = sessions
             .values()
@@ -306,7 +288,6 @@ impl Daemon {
             .collect()
     }
 
-    /// Track a session root pid so in-session kill/ptrace targets resolve.
     pub fn with_pid_cage(&self, pid: u32, cgid: u64) {
         let mut loaded = self.maps.lock().expect("maps lock");
         let _ = loaded.pid_cage.insert(&pid, cgid, 0);
@@ -328,7 +309,6 @@ impl Daemon {
     }
 }
 
-/// Convenience for CLI/serve paths.
 pub fn ensure_socket_dir(socket: &Path) -> Result<()> {
     if let Some(dir) = socket.parent() {
         std::fs::create_dir_all(dir)?;
@@ -343,11 +323,6 @@ pub fn default_socket_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/run/ri-cage/ripd.sock"))
 }
 
-/// Append a tool-attributed spawn record to the session's audit JSONL
-/// (plan §6.4): every caged command gets one line — session, tool,
-/// command, cwd, pid — alongside the eBPF denial events. Best-effort:
-/// a failed append is logged, never propagated (the spawn itself must
-/// not fail because audit logging failed).
 pub fn record_spawn(
     daemon: &Daemon,
     session: &session::Session,

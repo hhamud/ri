@@ -22,15 +22,10 @@ pub fn chat_header(
 ) -> impl IntoElement {
     let session_title = current_title(state);
     let crumb = workspace_crumb(state).filter(|_| width_px >= 560.0);
-    // A delegated session keeps its lineage in the breadcrumb, so collapsing
-    // the group in the drawer still leaves the way back to the parent visible.
     let parent = state
         .active_subagent_parent()
         .map(|parent| (parent.session_id.clone(), parent.name.clone()));
     let crumb_visible = width_px >= 560.0;
-    // A docked drawer already shifts this column past the window buttons.
-    // An overlay drawer covers the left of the window, so the title starts
-    // where that drawer ends. Otherwise the column itself clears the buttons.
     let inset = if !at_window_origin {
         34.0
     } else if state.drawer_open {
@@ -47,10 +42,6 @@ pub fn chat_header(
     let total_undo_turns = undo_turns.len();
     let changes = session_change_count(state);
     let dark = theme.id == ThemeId::Nord;
-    // The header is the menu's anchor: the control that opens it hangs at the
-    // end of this row and the menu below the row, so a press inside the header
-    // is the header's, and a press anywhere else in the window puts the menu
-    // away.
     click_away(state.header_menu_open, handlers.on_press_away.clone())
         .id("chat-header")
         .w_full()
@@ -224,8 +215,6 @@ pub fn chat_header(
                 )),
         )
         .when(state.header_menu_open, move |el| {
-            // The reading column is the next sibling and paints after this header,
-            // so an absolute menu here is covered. `deferred` paints after that pass.
             el.child(deferred(header_menu(
                 theme,
                 state.frost,
@@ -239,7 +228,6 @@ pub fn chat_header(
         })
 }
 
-/// Clickable execution-access indicator pill in the top chat header.
 fn header_access_pill(theme: Theme, state: &AppState, on_click: ClickHandler) -> impl IntoElement {
     use ri_sdk::protocol::SessionAccessMode;
     let policy = state.current_session().map(|s| &s.access_policy);
@@ -304,8 +292,6 @@ fn header_access_pill(theme: Theme, state: &AppState, on_click: ClickHandler) ->
         .child(label)
 }
 
-/// Persistent red warning strip shown directly below the header whenever the
-/// active session has Full Computer (`SessionAccessMode::FullHost`) access.
 pub fn host_access_banner(
     theme: Theme,
     state: &AppState,
@@ -430,7 +416,6 @@ pub fn host_access_banner(
         .into_any_element()
 }
 
-/// Compact pill control for one-click Undo / Redo in the top chat header.
 fn header_undo_btn(
     theme: Theme,
     id: &'static str,
@@ -477,8 +462,6 @@ fn header_undo_btn(
         })
 }
 
-/// Warning strip shown below the header when an Undo/Redo detects that one or
-/// more tracked files were modified on disk outside the session.
 pub fn undo_conflict_banner(
     theme: Theme,
     state: &AppState,
@@ -577,7 +560,6 @@ pub fn undo_conflict_banner(
         .into_any_element()
 }
 
-/// `studio / layout` when the workspace name and its root directory differ.
 fn workspace_crumb(state: &AppState) -> Option<String> {
     let id = state.active_workspace_id.as_deref()?;
     if id.is_empty() || id == "general" {
@@ -599,7 +581,6 @@ fn workspace_crumb(state: &AppState) -> Option<String> {
     }
 }
 
-/// Optional entries the menu offers for the current session.
 #[derive(Clone, Copy)]
 pub(in crate::views::chat) struct HeaderMenuFlags {
     pub(in crate::views::chat) can_open_zed: bool,
@@ -730,7 +711,6 @@ fn icon_btn(
         .flex()
         .items_center()
         .justify_center()
-        // Idle fill was opaque `background`, a canvas chip on frosted chrome.
         .when(active, |el| el.bg(theme.accent))
         .text_color(if active {
             theme.foreground
@@ -747,7 +727,6 @@ fn icon_btn(
         }))
 }
 
-/// Labeled header control from the proposal: quiet until hover, optional count.
 fn header_text_btn(
     theme: Theme,
     id: &'static str,

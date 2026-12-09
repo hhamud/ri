@@ -1,15 +1,3 @@
-//! Workspaces — the P2 organizing unit of the ri desktop plan
-//! (`docs/plans/desktop-gpui-redesign.md`, §4.1 / §5).
-//!
-//! Everything here is pure server-side domain logic on top of the ri-server
-//! SQLite database: project workspaces, per-workspace kanban todos,
-//! `context.md` maintenance (versioned, size-capped), inbox triage + routing
-//! rules, and FTS5 unified search.
-//!
-//! The desktop stays a thin client: every mutation goes through the
-//! WebSocket protocol (`ri_sdk::protocol::workspace`) and lands in these
-//! tables. There is no local persistence on the client.
-
 pub mod agents;
 pub mod context;
 pub mod documents;
@@ -34,36 +22,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-/// Legacy on-disk layout helper (`base/<workspace_id>/`).
-///
-/// Registered user workspaces no longer use this path: their files,
-/// `agents.md`, and `context.md` live at the registered `root_dir`.
-/// This helper remains for the seeded General workspace and any row
-/// whose `root_dir` is still empty.
-///
-/// ```text
-/// <root_dir>/                 — registered workspace (preferred)
-///   agents.md                 — instructions only
-///   context.md                — agent-maintained brief (≈4 KB, versioned)
-///   <user files…>
-///
-/// ~/.ri/workspaces/<id>/      — legacy / General fallback only
-///   context.md
-///   shared/
-/// ```
 pub fn workspace_dir(base: &std::path::Path, workspace_id: &str) -> PathBuf {
     base.join(workspace_id)
 }
 
-/// Facade over all workspace-domain repositories. One instance per server.
 pub struct WorkspaceStore {
     pub db: sqlx::SqlitePool,
     pub read_db: sqlx::SqlitePool,
-    /// Base directory holding one subdir per workspace (defaults to
-    /// `~/.ri/workspaces`).
     pub base_dir: PathBuf,
-    /// Guards the on-disk workspace directory creation so concurrent
-    /// requests don't race `create_dir_all`.
     dir_lock: Arc<RwLock<()>>,
 }
 
@@ -86,7 +52,6 @@ impl WorkspaceStore {
         }
     }
 
-    /// Default base dir: `~/.ri/workspaces`.
     pub fn default_base_dir() -> PathBuf {
         dirs_next::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
@@ -127,8 +92,6 @@ impl WorkspaceStore {
         }
     }
 
-    /// Seed the "General" workspace (id `general`) if it does not exist.
-    /// Idempotent; safe to call on every server start.
     pub async fn ensure_seeded(&self) -> Result<(), sqlx::Error> {
         let ws = self.workspaces();
         if ws.get(GENERAL_WORKSPACE_ID).await?.is_none() {
@@ -143,7 +106,6 @@ impl WorkspaceStore {
         Ok(())
     }
 
-    /// Full workspace record incl. current context.md (for the snapshot).
     pub async fn workspace_data(
         &self,
         workspace_id: &str,
@@ -151,7 +113,6 @@ impl WorkspaceStore {
         self.workspaces().get(workspace_id).await
     }
 
-    /// List with per-workspace counts (sessions, open todos, due todos).
     pub async fn summaries(&self) -> Result<Vec<WorkspaceSummary>, sqlx::Error> {
         self.workspaces().list_with_counts().await
     }

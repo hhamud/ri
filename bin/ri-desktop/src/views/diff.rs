@@ -19,34 +19,20 @@ pub use parse::{
     parse_unified_diff,
 };
 
-/// The panel's controls, gathered into one value so a new control is a field
-/// rather than a seventh positional argument.
 pub struct DiffHandlers {
     pub on_wrap: ClickHandler,
-    /// Show or hide changed lines that differ only in whitespace.
     pub on_whitespace: ClickHandler,
     pub on_select_file: IndexHandler,
-    /// Fold or unfold one hunk: the file's path and the hunk's index.
     pub on_toggle_hunk: HunkHandler,
     pub on_close: ClickHandler,
-    /// Expand or collapse the Undo History drawer inside the panel.
     pub on_toggle_undo_history: ClickHandler,
-    /// Expand or collapse one turn in the Undo History drawer by turn id.
     pub on_toggle_undo_turn: StrHandler,
-    /// Undo all active changes in one turn (by turn id).
     pub on_undo_turn: StrHandler,
-    /// Redo all undone changes in one turn (by turn id).
     pub on_redo_turn: StrHandler,
-    /// Surgically undo one tool step by step id.
     pub on_undo_step: StepHandler,
-    /// Surgically undo one file inside a turn: `(turn_id, rel_path)`.
     pub on_undo_file: UndoFileHandler,
 }
 
-/// How many rows of one file the body lays out. `ri-web` renders a file's diff
-/// whole; GPUI shapes every element it is given, so a five-thousand-line
-/// changeset would be five thousand rows in one layout pass. The transcript's
-/// inline gutter is capped for the same reason.
 const DIFF_BODY_MAX_ROWS: usize = 500;
 
 fn status_color(theme: Theme, status: DiffStatus) -> gpui::Rgba {
@@ -59,7 +45,6 @@ fn status_color(theme: Theme, status: DiffStatus) -> gpui::Rgba {
     }
 }
 
-/// `+42 -17`, in the colours the strip has always used for the two sides.
 fn counts(theme: Theme, additions: usize, deletions: usize) -> impl IntoElement {
     div()
         .flex_shrink_0()
@@ -80,9 +65,6 @@ fn counts(theme: Theme, additions: usize, deletions: usize) -> impl IntoElement 
         )
 }
 
-/// One hunk's header, as the disclosure it now is: a chevron, the `@@` line, and
-/// the hunk's own `+4 -4`. Clicking it folds the rows beneath without touching
-/// the selected file or the panel's scroll position.
 fn hunk_header(
     theme: Theme,
     path: &str,
@@ -141,7 +123,6 @@ fn hunk_header(
         .child(counts(theme, additions, deletions))
 }
 
-/// What a folded hunk leaves behind: one row that says how much is inside it.
 fn folded_summary(theme: Theme, index: usize, lines: usize) -> impl IntoElement {
     let selector = format!("diff-hunk-folded-{index}");
     div()
@@ -159,15 +140,6 @@ fn folded_summary(theme: Theme, index: usize, lines: usize) -> impl IntoElement 
         ))
 }
 
-/// The changeset review surface: which files changed, and one file's hunks with
-/// both line numbers.
-///
-/// The change-snapshot list that used to sit here is gone. `ri-web` keeps the
-/// snapshots as an allow-list behind the message row's Undo and renders none of
-/// them; drawing one row per recorded change turned this panel into a wall of
-/// identical `restore_changeset` rows with the diff itself pushed out of the
-/// window - which is exactly how a demo workspace with a few hundred snapshots
-/// made the panel unusable.
 pub fn git_diff_panel(
     theme: Theme,
     state: &AppState,
@@ -206,8 +178,6 @@ pub fn git_diff_panel(
     let selected_file = files.get(selected);
     let selected_undo_turn_id = selected_file
         .and_then(|file| find_active_turn_for_file(undo_turns, &file.path).map(str::to_string));
-    // The changeset total belongs in the subtitle: the header is where a reader
-    // asks how much changed, and `Git diff` alone answers nothing.
     let subtitle = if total > 0 {
         format!(
             "{} · {}",
@@ -353,8 +323,6 @@ pub fn git_diff_panel(
                             .text_color(theme.foreground)
                             .child(file.path.clone()),
                     )
-                    // The same counts the strip shows for the file it draws:
-                    // one changeset, one arithmetic, two places to read it.
                     .child(counts(theme, additions, deletions))
             }
         }));
@@ -426,8 +394,6 @@ pub fn git_diff_panel(
                     .font_family(FONT_SANS)
                     .text_xs()
                     .cursor_pointer()
-                    // The toggle states itself with a word and a wash; the note
-                    // under the last hunk says how much it hid.
                     .role(Role::Button)
                     .aria_label("Hide whitespace-only changes")
                     .when(whitespace, |el| {
@@ -478,9 +444,6 @@ pub fn git_diff_panel(
 
     let mut rows: Vec<gpui::AnyElement> = Vec::new();
     let mut rendered = 0usize;
-    // Rows the whitespace mode hid, and rows this panel would draw if nothing
-    // were folded. The first is stated under the last hunk; the second is what
-    // the truncation note counts against.
     let mut hidden_whitespace = 0usize;
     let mut visible_total = 0usize;
     if let Some(file) = selected_file {
@@ -500,8 +463,6 @@ pub fn git_diff_panel(
             let (shown, hidden) = changeset.hunk_visible(hunk, whitespace);
             hidden_whitespace += hidden;
             if folded {
-                // The rows are gone from the layout, not from the diff: the
-                // header above still carries the hunk's `+4 -4`.
                 rows.push(folded_summary(theme, index, shown.len()).into_any_element());
                 continue;
             }
@@ -530,8 +491,6 @@ pub fn git_diff_panel(
                         .with_highlights(highlights)
                         .into_any_element()
                 };
-                // Named by its drawn position, so a test can say how many rows
-                // the panel is showing without reading the code column.
                 let row_selector = format!("diff-line-{rendered}");
                 rows.push(
                     div()
@@ -683,8 +642,6 @@ pub fn git_diff_panel(
         .child(body)
 }
 
-/// Find the most recent active (non-undone) turn that still has an un-reverted
-/// change for `rel_path`.
 fn find_active_turn_for_file<'a>(turns: &'a [UndoTurnSummary], rel_path: &str) -> Option<&'a str> {
     turns.iter().find_map(|turn| {
         let matched = turn.steps.iter().any(|step| {
@@ -704,8 +661,6 @@ fn undo_kind_meta(theme: Theme, kind: UndoChangeKind) -> (&'static str, gpui::Rg
     }
 }
 
-/// Compact collapsible Undo History drawer grouped by Turn, with expandable
-/// per-step and per-file surgical undo rows.
 #[allow(clippy::too_many_arguments)]
 fn undo_history_section(
     theme: Theme,
@@ -1129,10 +1084,6 @@ fn undo_history_section(
 mod tests {
     use super::*;
 
-    /// The payload the server sends for a changeset is a *bare* unified diff - no
-    /// `diff --git` line, so the file has to start at the `---`/`+++` pair.
-    /// Recognising only the git header is what left the panel with an empty tree
-    /// and no body for every real changeset.
     #[test]
     fn bare_unified_diff_parses_into_one_added_file() {
         let diff = "--- /dev/null\n+++ b/hello_ri.py\n@@ -0,0 +1,5 @@\n+def main():\n+    print('Hello from RI')\n+\n+if __name__ == '__main__':\n+    main()\n";
@@ -1143,8 +1094,6 @@ mod tests {
         assert_eq!(files[0].status, DiffStatus::Added);
         assert_eq!(files[0].status.letter(), "A");
         assert_eq!((files[0].additions, files[0].deletions), (5, 0));
-        // The first row under the hunk header is line 1, on both sides as the
-        // hunk declares them.
         let hunk = &changeset.file_hunks(&files[0])[0];
         let lines = changeset.hunk_lines(hunk);
         assert_eq!((lines[0].old, lines[0].new), (None, Some(1)));
@@ -1152,7 +1101,6 @@ mod tests {
         assert!(lines.iter().all(|line| line.old.is_none()));
     }
 
-    /// A git-style diff still parses, and its metadata lines are not content.
     #[test]
     fn git_header_diff_keeps_counts_and_both_columns() {
         let diff = "diff --git a/src/app.rs b/src/app.rs\nindex 1a2b..3c4d 100644\n--- a/src/app.rs\n+++ b/src/app.rs\n@@ -1,2 +1,3 @@\n context\n-removed\n+added\n+added too\n";
@@ -1170,8 +1118,6 @@ mod tests {
         assert_eq!((lines[3].old, lines[3].new), (None, Some(3)));
     }
 
-    /// Without a `diff --git` line, the next `---`/`+++` pair is the next file -
-    /// not a second pair of headers for the file already open.
     #[test]
     fn a_second_file_starts_at_its_own_header() {
         let diff = "--- a/one.txt\n+++ b/one.txt\n@@ -1 +1 @@\n-old\n+new\n--- a/two.txt\n+++ b/two.txt\n@@ -1 +1 @@\n-x\n+y\n";
@@ -1184,7 +1130,6 @@ mod tests {
         assert_eq!(changeset.hunk_lines(hunk)[0].content, "-x");
     }
 
-    /// A deleted file has no new side, so its path comes from the old one.
     #[test]
     fn a_deleted_file_takes_its_path_from_the_old_side() {
         let diff = "--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-bye\n";
@@ -1195,12 +1140,8 @@ mod tests {
         assert_eq!((files[0].additions, files[0].deletions), (0, 1));
     }
 
-    /// A changeset with two files, one of them carrying a blank line that
-    /// differs only in whitespace: the case the Whitespace toggle exists for.
     const TWO_FILES: &str = "--- a/one.txt\n+++ b/one.txt\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+extra\n--- a/two.txt\n+++ b/two.txt\n@@ -1,2 +1,2 @@\n keep\n-\n+  \n";
 
-    /// The header's total is summed from the parsed files, so it can never
-    /// disagree with the tree rows or the strip that read the same structs.
     #[test]
     fn the_changeset_total_is_summed_from_the_parsed_files() {
         let changeset = parse_unified_diff(TWO_FILES);
@@ -1210,7 +1151,6 @@ mod tests {
         assert_eq!(totals.additions, 3);
         assert_eq!(totals.deletions, 2);
         assert_eq!(totals.summary(), "2 files · +3 -2");
-        // Every file's own label, which is what the tree and the strip print.
         assert_eq!(
             counts_label(files[0].additions, files[0].deletions),
             "+2 -1"
@@ -1219,7 +1159,6 @@ mod tests {
             counts_label(files[1].additions, files[1].deletions),
             "+1 -1"
         );
-        // The two sides add up to the total they are printed beside.
         let summed: (usize, usize) = files.iter().fold((0, 0), |(adds, dels), file| {
             (adds + file.additions, dels + file.deletions)
         });
@@ -1234,8 +1173,6 @@ mod tests {
         assert_eq!(counts_label(0, 0), "+0 -0");
     }
 
-    /// A hunk counts its own rows, and the whitespace mode reports what it
-    /// hides without touching the rows themselves.
     #[test]
     fn a_hunk_counts_its_rows_and_what_whitespace_hides() {
         let changeset = parse_unified_diff(TWO_FILES);
@@ -1247,16 +1184,11 @@ mod tests {
         assert_eq!((shown.len(), hidden), (3, 0));
         let (shown, hidden) = changeset.hunk_visible(hunk, true);
         assert_eq!((shown.len(), hidden), (1, 2));
-        // The row that remains is the same row: the mode borrows, it does not
-        // rewrite the patch a copy would come from.
         assert_eq!(shown[0].content, " keep");
         assert_eq!(changeset.hunk_lines(hunk).len(), 3);
         assert_eq!(hunk.stats(), (1, 1));
     }
 
-    /// Only a `+`/`-` with nothing but spaces is whitespace-only. A context row
-    /// is not a change, and hiding one would misplace both line numbers around
-    /// it.
     #[test]
     fn whitespace_only_means_a_changed_blank_row() {
         let changeset = parse_unified_diff(TWO_FILES);
@@ -1273,8 +1205,6 @@ mod tests {
         let single =
             parse_unified_diff("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-let a = 1;\n+let  a  =  1;\n");
         let single_hunk = &single.file_hunks(&single.files[0])[0];
-        // A row that changes the code, not only the spacing, is a change a
-        // reader has to see even in Whitespace mode.
         assert!(
             single
                 .hunk_lines(single_hunk)

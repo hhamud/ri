@@ -116,8 +116,6 @@ fn persisted_entry_routes_by_session_after_stream_ends() {
     ));
 }
 
-/// A fold the engine made on its own reaches the transcript as a system row in
-/// the session the frame named, carrying the numbers the notice gave.
 #[test]
 fn context_compacted_lands_as_a_divider_in_its_own_session() {
     let wire = ServerMessage::ContextCompacted {
@@ -392,10 +390,6 @@ fn a_live_stream_stays_on_the_session_that_started_it() {
     assert_eq!(acc.current_streaming_session_id(), Some("A"));
 }
 
-/// The server tags live-stream events with their session. A chunk for a
-/// background session must land in that session even while another session is
-/// attached and sits on top of the streaming stack; an untagged chunk (older
-/// server) still falls back to the attached session.
 #[test]
 fn a_background_sessions_chunk_does_not_land_in_the_attached_session() {
     let (state, acc, _) = drive(
@@ -432,7 +426,6 @@ fn a_background_sessions_chunk_does_not_land_in_the_attached_session() {
         "the attached session must stay untouched"
     );
 
-    // Legacy fallback: an untagged chunk still follows the streaming stack.
     let (_state, _acc, actions) = drive(
         state,
         acc,
@@ -514,11 +507,8 @@ fn interleaved_stream_auth_from_running_session_does_not_steal_new_session_histo
         StreamingAccumulators::default(),
         authenticated("A", false),
     );
-    // New session B arrives expecting history replay.
     let (state, acc, _) = drive(state, acc, authenticated("B", true));
     assert_eq!(acc.history_collecting_for_session_id.as_deref(), Some("B"));
-    // Running session A emits a non-replay Authenticated (e.g. next turn start / thinking echo)
-    // AND a tagged background HistoryBatch before B's HistoryBatch arrives.
     let (state, acc, _) = drive(state, acc, authenticated("A", false));
     assert_eq!(acc.history_collecting_for_session_id.as_deref(), Some("B"));
     assert_eq!(acc.streaming_session_stack, vec!["A".to_string()]);
@@ -542,7 +532,6 @@ fn interleaved_stream_auth_from_running_session_does_not_steal_new_session_histo
             }],
         },
     );
-    // Tagged HistoryBatch for A must route to A while keeping B's pending collection intact.
     assert_eq!(state.session_states["A"].messages[0].content, "for-a");
     assert_eq!(acc.history_collecting_for_session_id.as_deref(), Some("B"));
 
@@ -647,9 +636,6 @@ fn a_tool_result_follows_its_call_after_the_stream_ends() {
 
 #[test]
 fn panel_commands_never_reach_state_routing() {
-    // The native browser owns panel messages. They are intercepted before
-    // routing, so a control request can never open a page as a side effect of
-    // being rejected, and an unauthenticated request can never mutate state.
     for session in [None, Some("s")] {
         let mut state = AppState::default();
         if let Some(session_id) = session {
@@ -785,9 +771,6 @@ fn stream_reset_routes_to_its_session_and_resets_partial_parsers() {
     assert_eq!(acc.current_streaming_session_id(), Some("foreground"));
 }
 
-/// A refused ceiling is answered with `Error { InvalidRequest }`, and the reason
-/// has to land under the editor that asked for it — the editor stays open, since
-/// nothing was stored.
 #[test]
 fn a_refused_ceiling_shows_its_reason_where_the_editor_is() {
     let app = AppState {
@@ -813,8 +796,6 @@ fn a_refused_ceiling_shows_its_reason_where_the_editor_is() {
     );
 }
 
-/// Every other error keeps to itself: an editor left open is not an invitation
-/// for unrelated failures to appear under it.
 #[test]
 fn an_unrelated_failure_does_not_land_in_the_ceiling_editor() {
     let app = AppState {
@@ -835,9 +816,6 @@ fn an_unrelated_failure_does_not_land_in_the_ceiling_editor() {
     assert_eq!(next.limits_error, None, "not a ceiling complaint");
 }
 
-/// Archiving can leave a worktree behind. The server says so with `Notice`,
-/// which is a toast: the archive itself worked, so nothing may be appended to
-/// the transcript as a failed turn.
 #[test]
 fn a_retained_worktree_is_a_toast_not_a_chat_error() {
     let app = AppState {
@@ -856,8 +834,6 @@ fn a_retained_worktree_is_a_toast_not_a_chat_error() {
             .any(|action| matches!(action, ChatAction::Error { .. })),
         "{actions:?}"
     );
-    // The notice is now a toast: same message, dismissible, and out of the
-    // transcript's way.
     assert_eq!(
         next.toasts.last().map(|toast| toast.message.as_str()),
         Some(text)

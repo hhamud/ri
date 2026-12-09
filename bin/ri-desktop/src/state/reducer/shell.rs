@@ -8,8 +8,6 @@ use super::{reduce_session_action, update_session};
 use crate::theme::Frost;
 use std::collections::HashSet;
 
-/// The open SSH picker, or a blank one. Every mutation keeps a value, so an
-/// action that arrives after the modal closed cannot resurrect a stale one.
 fn pick(picker: Option<SshPicker>) -> SshPicker {
     picker.unwrap_or_default()
 }
@@ -107,8 +105,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             thinking_menu_open: false,
             header_menu_open: false,
             access_menu_open: false,
-            // An editor left open on a page that is no longer showing would
-            // reopen with its draft if the user came back through the shortcut.
             ceiling_target: if page == AppPage::Limits {
                 state.ceiling_target
             } else {
@@ -133,8 +129,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             archived_open: !state.archived_open,
             ..state
         },
-        // Per session: folding one session's checklist says nothing about the
-        // next one's.
         ChatAction::ToggleExecutionChecklist => {
             let mut state = state;
             if let Some(id) = state.active_session_id.clone()
@@ -148,9 +142,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             selected_evidence_id: id,
             ..state
         },
-        // One notice and a toast are the same message. Routing the old action
-        // here means every existing call site gets the new presentation without
-        // being touched.
         ChatAction::SetZedNotice { notice } => match notice {
             Some(message) => {
                 let mut state = state;
@@ -165,8 +156,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             None => state,
         },
         ChatAction::PushToast { tone, message } => {
-            // A notice and a toast are the same thing to the reader, so the old
-            // single-notice path lands here too.
             let mut state = state;
             state.toasts.push(Toast {
                 id: format!("toast-{}", state.toast_seq),
@@ -205,9 +194,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             ..state
         },
         ChatAction::AskDeleteSession { session_id, name } => AppState {
-            // The menu stays open behind the confirmation. It is what holds the
-            // keyboard's place: closing it here would drop focus on the way to
-            // the modal, and Escape would have nothing to reach.
             session_delete: Some(SessionDeleteRequest { session_id, name }),
             ..state
         },
@@ -220,8 +206,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             ..state
         },
         ChatAction::AskDeleteFile { path, name } => AppState {
-            // The menu stays open behind the confirmation, as the session
-            // row's does: it is what holds the keyboard's place.
             file_delete: Some(FileDeleteRequest { path, name }),
             ..state
         },
@@ -258,8 +242,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::ToggleModelMenu => AppState {
             model_menu_open: !state.model_menu_open,
-            // The filter and its highlight belong to one opening. Reopening the
-            // menu starts from every model again.
             model_query: String::new(),
             model_highlight: 0,
             thinking_menu_open: false,
@@ -332,8 +314,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             thinking_menu_open: false,
             header_menu_open: false,
             access_menu_open: false,
-            // The two row menus and the files sort menu are popovers too: the
-            // same press away that puts a picker away puts them away.
             file_sort_menu_open: false,
             file_menu: None,
             session_menu: None,
@@ -368,8 +348,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             ..state
         },
         ChatAction::ToggleDiffHunk { path, hunk } => {
-            // Folding is a view of the same rows: no file is selected, nothing
-            // is re-parsed, and the panel keeps its scroll position.
             let mut collapsed = state.collapsed_hunks;
             if !collapsed.remove(&(path.clone(), hunk)) {
                 collapsed.insert((path, hunk));
@@ -404,8 +382,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             github_clone_open: open,
             ..state
         },
-        // The SSH modal keeps one value across both steps, so opening it
-        // resets to step one and closing it drops the whole flow.
         ChatAction::SetSshPickerOpen { open } => AppState {
             ssh_picker: open.then(SshPicker::default),
             ..state
@@ -452,8 +428,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             }),
             ..state
         },
-        // Back to the command step with the command still typed: the folder,
-        // its listing and any failure belong to the step being left.
         ChatAction::SshPickerBack => AppState {
             ssh_picker: Some(SshPicker {
                 command: pick(state.ssh_picker).command,
@@ -492,7 +466,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         ChatAction::ChooseWorkspace { workspace_id } => adopt_workspace(state, workspace_id),
         ChatAction::SetSettingsSection { section } => AppState {
             settings_section: section,
-            // The messages belong to the section they were asked for.
             settings_save_attempted: false,
             ..state
         },
@@ -541,8 +514,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         ChatAction::SetDiffOpen { open } => AppState {
             diff_open: open,
             diff_file_index: if open { state.diff_file_index } else { 0 },
-            // Closing the panel forgets what was folded: the next changeset
-            // should not inherit a fold from the last one.
             collapsed_hunks: if open {
                 state.collapsed_hunks
             } else {
@@ -597,7 +568,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::OpenSkillPalette { draft } => AppState {
             skill_palette: SkillPalette::Open { draft, index: 0 },
-            // A fresh open is a fresh scan; last inspection's note is stale.
             skill_notice: None,
             ..state
         },
@@ -668,15 +638,11 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
                 generated_at,
                 received_at: now_secs(),
             }),
-            // A reply means the last save landed, so any complaint about it is
-            // stale.
             limits_error: None,
             ..state
         },
         ChatAction::SetCeilingTarget { target } => AppState {
             ceiling_target: target,
-            // Reopening the editor starts from a clean slate, not last time's
-            // failure.
             limits_error: None,
             ..state
         },
@@ -722,8 +688,6 @@ pub(super) fn adopt_workspace(mut state: AppState, workspace_id: String) -> AppS
 mod catalog;
 use catalog::apply_catalog;
 
-/// The wall clock in unix seconds. Limits stamps are compared against it to say
-/// how old a snapshot is.
 pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -16,14 +16,10 @@ use crate::state::{AppState, PROJECTS_LIST_KEY, session_in_workspace};
 use crate::theme::{FONT_MONO, FONT_SANS, TITLEBAR_HEIGHT, TRAFFIC_LIGHT_CLEARANCE, Theme};
 
 const GENERAL_WORKSPACE: &str = "general";
-/// Stored in `collapsed_workspaces` so All projects can toggle without a new handler.
 const PROJECTS_VIEW: &str = PROJECTS_LIST_KEY;
 
-/// Docked session drawer width.
 const DRAWER_WIDTH: f32 = 242.0;
-/// Section kicker size (`.kicker` / `.day` are 11px).
 const SECTION_LABEL: f32 = 11.0;
-/// Idle session dot from the mock (`.dot`).
 fn dot_idle() -> Rgba {
     rgb(0xb0b3b8)
 }
@@ -43,36 +39,25 @@ pub struct DrawerHandlers {
     pub on_archive: StrHandler,
     pub on_unarchive: StrHandler,
     pub on_toggle_archived: ClickHandler,
-    /// Open or close one row's `⋯` menu.
     pub on_session_menu: StrHandler,
-    /// Ask before deleting one session. The confirmation is what deletes.
     pub on_ask_delete: StrHandler,
-    /// Delete the session the confirmation names. Only the confirmation calls
-    /// this: no row action reaches it directly.
     pub on_delete: StrHandler,
     pub on_cancel_delete_session: ClickHandler,
     pub on_new_in: StrHandler,
     pub on_new_workspace: ClickHandler,
     pub on_agents: StrHandler,
     pub on_toggle_group: StrHandler,
-    /// Expand/collapse the subagent sessions nested under one parent.
     pub on_toggle_subagents: StrHandler,
     pub on_choose: StrHandler,
     pub on_github: ClickHandler,
-    /// Add a workspace on another machine, over SSH.
     pub on_ssh: ClickHandler,
-    /// Empty the drawer's search field. The empty state offers this instead of a
-    /// "new session" button, so a typo cannot read as an empty workspace.
     pub on_clear_search: ClickHandler,
     pub on_delete_all: ClickHandler,
     pub on_confirm_delete_all: ClickHandler,
     pub on_cancel_delete_all: ClickHandler,
-    /// A press away from a row's `⋯` menu: put it away, the way Escape does.
     pub on_press_away: OutsidePress,
 }
 
-/// The empty-state note `(text, selector)` for the drawer's active list when it
-/// rendered no rows. The archived section below it carries its own note.
 pub(super) fn drawer_empty_state(querying: bool) -> (&'static str, &'static str) {
     if querying {
         ("No sessions match this search.", "drawer-empty-active")
@@ -92,9 +77,7 @@ pub fn session_drawer(
     }
     let frost = state.frost;
     let now = crate::views::chat::cached_local_now();
-    // One menu at a time: the row that owns it reads this, the rest close.
     let open_menu = state.session_menu.clone();
-    // Search lives in the shell dialog. Keep the day list stable behind it.
     let query = String::new();
     let workspace_names: BTreeMap<String, String> = if !query.is_empty() || state.archived_open {
         state
@@ -105,8 +88,6 @@ pub fn session_drawer(
     } else {
         BTreeMap::new()
     };
-    // The workspace grouping (and the active-workspace filter) belong to the
-    // active list; archived sessions render in the section below it.
     let projects_view = state.collapsed_workspaces.contains(PROJECTS_VIEW);
     let chosen = state.active_workspace_id.as_deref();
     let sessions: Vec<SessionSummaryData> = state
@@ -123,9 +104,6 @@ pub fn session_drawer(
         })
         .cloned()
         .collect();
-    // Delegated sessions nest under the session that delegated them instead of
-    // repeating as top-level rows. Nesting is applied to each visible batch, so
-    // a child whose parent is archived or filtered out stays reachable.
     let nested = nest_sessions(&sessions);
     let days = if projects_view {
         Vec::new()
@@ -137,9 +115,6 @@ pub fn session_drawer(
     } else {
         Vec::new()
     };
-    // Archived sessions are listed in the drawer's Archived section, across
-    // workspaces, below the active list. When collapsed, count top-level groups
-    // without cloning every archived SessionSummaryData.
     let (archived, archived_count) = if state.archived_open {
         let archived_raw: Vec<SessionSummaryData> = state
             .sessions
@@ -202,8 +177,6 @@ pub fn session_drawer(
                     state.sessions_loaded && !projects_view && days.is_empty(),
                     |el| {
                         let (text, id) = drawer_empty_state(!query.is_empty());
-                        // A search that found nothing is not an empty drawer:
-                        // it offers the way back, not a new session.
                         let action = if query.is_empty() {
                             Some(EmptyAction {
                                 label: "New session",
@@ -443,12 +416,6 @@ pub fn session_drawer(
             handlers.on_settings,
         ))
 }
-/// Confirm ending one session.
-///
-/// The row menu asks for this rather than deleting: a session's transcript is
-/// gone for good once it is deleted, so the one irreversible action in the
-/// drawer is never one click from an open menu. The confirmation names the
-/// session, so two rows with the same name cannot be confused.
 pub fn session_delete_modal(
     theme: Theme,
     name: String,
@@ -669,10 +636,6 @@ mod tests {
         }
     }
 
-    /// R3, R4: the active list holds the non-archived sessions of the chosen
-    /// workspace; archived sessions belong to the section below it and never
-    /// join the list. Enumerated exhaustively over archive state x workspace x
-    /// chosen workspace.
     #[test]
     fn active_list_excludes_archived_and_filters_by_workspace() {
         let sessions = [
@@ -684,9 +647,6 @@ mod tests {
         let chosen_cases: [Option<&str>; 4] = [None, Some(""), Some("general"), Some("proj-a")];
         for chosen in chosen_cases {
             for session in &sessions {
-                // Independent oracle: with no chosen workspace there is no
-                // workspace filter; empty and "general" are the one general
-                // workspace; a named choice holds exactly its own id.
                 let ws = session.workspace_id.as_str();
                 let in_scope = match chosen {
                     None => true,
@@ -710,10 +670,6 @@ mod tests {
         }
     }
 
-    /// R9: the active list keeps its two notes (empty vs filtered); the
-    /// archived section carries its own note and selector. The copy names the
-    /// workspace and the search, because "No sessions yet" was answering a
-    /// question the reader had not asked.
     #[test]
     fn empty_drawer_notes_are_list_specific() {
         use super::drawer_empty_state;
@@ -732,9 +688,6 @@ mod tests {
         session
     }
 
-    /// A delegated session is listed once, under the session that delegated it.
-    /// The child keeps its own row (and so its own conversation), which is the
-    /// difference between nesting and merging.
     #[test]
     fn delegated_sessions_nest_under_their_parent() {
         let sessions = vec![
@@ -757,9 +710,6 @@ mod tests {
         assert_eq!(nested[0].summary(), "1 subagent · all idle");
     }
 
-    /// Nesting is presentation, not the only record of lineage: a child whose
-    /// parent is archived, deleted, or filtered out still has to be reachable,
-    /// so it falls back to a top-level row instead of vanishing.
     #[test]
     fn a_child_whose_parent_is_not_listed_stays_top_level() {
         let orphan = nest_sessions(&[child(sess("kid", "general", false), "gone")]);
@@ -767,16 +717,12 @@ mod tests {
         assert_eq!(orphan[0].parent.session_id, "kid");
         assert!(orphan[0].children.is_empty());
 
-        // A self-parenting row is its own parent; it must not disappear into
-        // its own children list.
         let self_parented = nest_sessions(&[child(sess("loop", "general", false), "loop")]);
         assert_eq!(self_parented.len(), 1);
         assert_eq!(self_parented[0].parent.session_id, "loop");
         assert!(self_parented[0].children.is_empty());
     }
 
-    /// The day heading follows the parent: a child that ran across midnight
-    /// belongs to its parent's bucket, or the group would split in two.
     #[test]
     fn day_buckets_follow_the_parent() {
         let now = chrono::Local::now();
@@ -792,9 +738,6 @@ mod tests {
         assert_eq!(days[0].1[0].children[0].session_id, "kid");
     }
 
-    /// The collapsed summary reports progress, so a hidden group cannot go
-    /// quiet: the count is every child, the number beside it only the running
-    /// ones.
     #[test]
     fn collapsed_summary_counts_children_and_running_ones() {
         let mut sessions = vec![sess("main", "general", false)];
@@ -824,8 +767,6 @@ mod tests {
         assert_eq!(relative_when(""), "");
     }
 
-    /// One grammar for every row: a parent and a child differ in the workspace
-    /// prefix the section adds, never in the order of what they say.
     #[test]
     fn every_session_row_shares_one_metadata_grammar() {
         assert_eq!(message_count_label(1), "1 message");
@@ -836,13 +777,10 @@ mod tests {
             session_meta_lead(3, false, Some("studio")),
             "studio · 3 messages"
         );
-        // A row with no workspace and a whitespace-only name read the same.
         assert_eq!(session_meta_lead(3, false, Some("   ")), "3 messages");
         assert_eq!(session_meta_lead(3, false, Some("")), "3 messages");
     }
 
-    /// The tooltip answers with a day and a time, and says nothing it cannot
-    /// parse.
     #[test]
     fn an_absolute_stamp_names_the_day_and_the_time() {
         let now = Local.with_ymd_and_hms(2026, 3, 6, 10, 0, 0).unwrap();
@@ -851,8 +789,6 @@ mod tests {
             absolute_when_at(&same_year.to_rfc3339(), now),
             "Thu 5 Mar, 09:41"
         );
-        // A stamp from another year keeps it, so two March mornings cannot be
-        // mistaken for each other.
         let last_year = Local.with_ymd_and_hms(2024, 3, 5, 9, 41, 0).unwrap();
         assert_eq!(
             absolute_when_at(&last_year.to_rfc3339(), now),

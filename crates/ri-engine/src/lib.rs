@@ -1,5 +1,3 @@
-//! Engine for running profile-driven ri interactions.
-
 pub mod api_types;
 pub mod chatgpt_impl;
 pub mod compaction;
@@ -40,7 +38,6 @@ use ri_sdk::config::ToolOperation;
 #[cfg(test)]
 use tokio_util::sync::CancellationToken;
 
-/// Engine for processing prompts
 pub struct Engine {
     tool_registry: Arc<ToolRegistry>,
     model_config: ModelConfig,
@@ -48,14 +45,9 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Create engine with pre-built registry and model config
     pub fn new(tool_registry: ToolRegistry, model_config: ModelConfig) -> Self {
-        // Provider sockets die while idle; `ri_sdk::transport` keeps them out
-        // of the pool so a request is never written onto a dead connection.
         let builder = ri_sdk::transport::provider_client(Duration::from_secs(600))
             .connect_timeout(Duration::from_secs(30));
-        // Tests may run inside a sandbox that denies SystemConfiguration.
-        // Production keeps normal system proxy discovery.
         #[cfg(test)]
         let builder = builder.no_proxy();
         let http_client = builder.build().expect("Failed to build reqwest client");
@@ -66,7 +58,6 @@ impl Engine {
         }
     }
 
-    /// Create engine with a shared tool registry and pre-built HTTP client.
     pub fn with_client(
         tool_registry: Arc<ToolRegistry>,
         model_config: ModelConfig,
@@ -79,12 +70,10 @@ impl Engine {
         }
     }
 
-    /// Get the tool registry
     pub fn tool_registry(&self) -> &ToolRegistry {
         &self.tool_registry
     }
 
-    /// Get available tool names
     pub fn tool_names(&self) -> Vec<String> {
         self.tool_registry
             .names()
@@ -93,12 +82,10 @@ impl Engine {
             .collect()
     }
 
-    /// Get model configuration
     pub fn model_config(&self) -> &ModelConfig {
         &self.model_config
     }
 
-    /// Get HTTP client
     pub fn http_client(&self) -> &reqwest::Client {
         &self.http_client
     }
@@ -241,9 +228,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_bash_first_batches_execute_sequentially() {
-        // Bash-first: no tool is parallel-safe (bash can mutate the
-        // workspace), so even a batch of would-be read-only calls runs
-        // sequentially, like a shell session.
         let in_flight = Arc::new(AtomicUsize::new(0));
         let max_in_flight = Arc::new(AtomicUsize::new(0));
         let mut registry = ToolRegistry::new();
@@ -518,9 +502,6 @@ mod tests {
 
     #[tokio::test]
     async fn custom_mutation_runs_even_when_approval_channel_denies() {
-        // Permissions UI removed: even if the approval channel carries a deny
-        // decision, the tool runs automatically (the channel is no longer
-        // consulted).
         let in_flight = Arc::new(AtomicUsize::new(0));
         let max_in_flight = Arc::new(AtomicUsize::new(0));
         let mut registry = ToolRegistry::new();
@@ -635,8 +616,6 @@ mod tests {
         assert_eq!(sanitized[0].content.as_deref(), Some("Checking"));
     }
 
-    /// A tool that declares whether *this* call is concurrent-safe. `bash`
-    /// mutates the workspace; a read-only call does not.
     struct DeclaredTool {
         name: &'static str,
         safe_actions: &'static [&'static str],
@@ -658,7 +637,6 @@ mod tests {
             true
         }
         fn parallel_safe(&self, args: &ri_sdk::extension::ToolArguments) -> bool {
-            // `clippy.toml` bans `serde_json::Value`; parse a concrete shape.
             #[derive(serde::Deserialize)]
             struct Action {
                 action: String,
@@ -700,27 +678,22 @@ mod tests {
         let parallel =
             |calls: &[PendingToolCall]| Engine::should_parallelize_tool_calls(&registry, calls);
 
-        // bash never declares itself safe, so a bash batch stays sequential.
         assert!(!parallel(&[
             call("a", "bash", r#"{"command": "cat a.txt"}"#),
             call("b", "bash", r#"{"command": "cat b.txt"}"#),
         ]));
-        // One mutating call is enough to keep the whole batch sequential.
         assert!(!parallel(&[
             call("a", "reads", r#"{"action": "read"}"#),
             call("b", "reads", r#"{"action": "write"}"#),
         ]));
-        // The same tool parallelizes when every call is read-only.
         assert!(parallel(&[
             call("a", "reads", r#"{"action": "read"}"#),
             call("b", "reads", r#"{"action": "read"}"#),
         ]));
-        // A tool nobody registered is never safe: the engine cannot know.
         assert!(!parallel(&[
             call("a", "reads", r#"{"action": "read"}"#),
             call("b", "unknown", r#"{"action": "read"}"#),
         ]));
-        // Parallelism needs at least two calls to parallelize.
         assert!(!parallel(&[call("a", "reads", r#"{"action": "read"}"#)]));
     }
 
@@ -825,20 +798,11 @@ mod tests {
         assert_eq!(total.cache_miss_tokens, 100);
     }
 
-    /// Regression: cancelling the prompt-scoped `CancellationToken` must stop the
-    /// tool-call loop from starting further tools. The `Interrupt` path on the
-    /// server (socket.rs) cancels the engine handle's token; that token must
-    /// propagate into the per-prompt token used here. If the wiring breaks
-    /// (e.g. a fresh unrelated token is used instead of `child_token`), the
-    /// loop runs every tool to completion regardless of cancel.
     #[tokio::test]
     async fn cancelling_prompt_token_halts_remaining_tool_calls() {
         let run_count = Arc::new(AtomicUsize::new(0));
         let mut registry = ToolRegistry::new();
 
-        // "blocker" is intentionally not in the parallel-safe allowlist, so the
-        // calls run strictly sequentially and we can observe the between-tool
-        // cancel check deciding whether to start the next one.
         struct BlockingProbe {
             ran: Arc<AtomicUsize>,
             delay: Duration,
@@ -905,11 +869,9 @@ mod tests {
                 .await
         });
 
-        // Let the first tool start + finish, then cancel before the next one begins.
         tokio::time::sleep(Duration::from_millis(120)).await;
         cancel_token.cancel();
 
-        // Must return promptly (well under running all 5 tools at 80ms each).
         let outputs = tokio::time::timeout(Duration::from_secs(3), handle)
             .await
             .expect("execute_tool_calls did not return after cancel")
@@ -920,7 +882,6 @@ mod tests {
             ran_final < calls_len,
             "cancel did not stop the tool loop: ran {ran_final} of {calls_len}"
         );
-        // Cancelled slots are padded to full length with failure markers.
         assert_eq!(outputs.len(), calls_len);
         let success_count = outputs.iter().filter(|o| o.success).count();
         assert_eq!(

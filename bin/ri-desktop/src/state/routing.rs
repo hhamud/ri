@@ -66,7 +66,6 @@ mod directory;
 mod stream;
 use blocks::{detect_artifact_blocks, detect_pdf_blocks};
 
-/// Map a server frame to chat actions, preserving streaming-session routing.
 pub fn handle_server_message(
     msg: &ServerMessage,
     acc: &mut StreamingAccumulators,

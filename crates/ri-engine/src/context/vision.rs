@@ -1,7 +1,3 @@
-//! Vision describer — converts images to text using a configurable
-//! OpenAI-compatible vision model. Used when the active chat model cannot
-//! natively see images, so text-only models still receive image context.
-
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ri_sdk::config::VisionDescriberConfig;
@@ -53,10 +49,6 @@ fn vision_request(model: &str, instruction: &str, url: String, max_tokens: u32) 
     }
 }
 
-/// Describe a single image, returning a text description.
-///
-/// `image_path` must be a readable file; `mime` MUST be an image MIME type
-/// (e.g. "image/png"). `instruction` is the prompt sent to the vision model.
 pub async fn describe_image(
     client: &reqwest::Client,
     cfg: &VisionDescriberConfig,
@@ -112,8 +104,6 @@ pub async fn describe_image(
         .ok_or_else(|| anyhow::anyhow!("Vision describer returned no choices"))
 }
 
-/// Default instruction used when describing user-attached images for
-/// non-vision chat models. The text lives in `prompts/vision-describe.md`.
 pub fn default_instruction() -> &'static str {
     include_str!("../../../../prompts/vision-describe.md").trim_end()
 }

@@ -1,15 +1,3 @@
-//! A compaction is a fact about context, not a turn.
-//!
-//! It draws as one slim line between the work it folded and the work that
-//! follows: full width, a single row tall, no bubble, nothing to click. The
-//! geometry is the assertion — "slim" is the whole point of the row, and a
-//! regression that turned it back into a speech bubble would still pass a
-//! state-level test.
-//!
-//! These need GPUI's `test-support` for debug selectors and a real layout
-//! pass, so the module is compiled behind `visual-capture` like the other
-//! whole-app interaction tests.
-
 use gpui::{AppContext, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 use ri_sdk::protocol::ServerMessage;
 
@@ -42,8 +30,6 @@ fn dispatch(app: &Entity<RiApp>, cx: &mut VisualTestContext, action: ChatAction)
     cx.run_until_parked();
 }
 
-/// `debug_bounds` takes a `'static` selector, and a divider is named after the
-/// message it was pushed as.
 fn bounds(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
     let selector: &'static str = Box::leak(id.to_string().into_boxed_str());
     cx.run_until_parked();
@@ -60,8 +46,6 @@ fn authenticated(session_id: &str) -> TransportEvent {
     ))
 }
 
-/// The fold lands as one line, spans the transcript's width, and sits above
-/// the composer — the engine's own numbers, and no turn furniture around them.
 #[gpui::test]
 fn a_fold_draws_as_one_slim_divider_not_a_bubble(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
@@ -115,9 +99,6 @@ fn a_fold_draws_as_one_slim_divider_not_a_bubble(cx: &mut TestAppContext) {
     );
 }
 
-/// Inside a live turn with a collapsed work log and a long step-completion
-/// reason, the divider stays visible and clips to one slim line rather than
-/// wrapping the pill taller.
 #[gpui::test]
 fn a_mid_turn_fold_with_a_long_reason_stays_one_slim_line(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);

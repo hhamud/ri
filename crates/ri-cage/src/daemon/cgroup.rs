@@ -1,6 +1,3 @@
-//! cgroup v2 session management: subtree creation, controller enablement,
-//! cgroup-id discovery (name_to_handle_at), resource limits, kill/remove.
-
 use anyhow::{bail, Context as _, Result};
 use std::fs;
 use std::os::fd::AsRawFd;
@@ -10,7 +7,6 @@ use crate::policy::schema::Limits;
 
 pub const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 
-/// Session cgroup: /sys/fs/cgroup/ri.slice/ri.user.<uid>/ri.session.<id>.
 pub fn session_cgroup_path(uid: u32, session_id: &str) -> PathBuf {
     Path::new(CGROUP_ROOT)
         .join("ri.slice")
@@ -18,7 +14,6 @@ pub fn session_cgroup_path(uid: u32, session_id: &str) -> PathBuf {
         .join(format!("ri.session.{session_id}"))
 }
 
-/// Create the session cgroup hierarchy, enabling controllers along the way.
 pub fn create_session_cgroup(uid: u32, session_id: &str) -> Result<PathBuf> {
     let slice = Path::new(CGROUP_ROOT).join("ri.slice");
     let user = slice.join(format!("ri.user.{uid}"));
@@ -36,9 +31,6 @@ pub fn create_session_cgroup(uid: u32, session_id: &str) -> Result<PathBuf> {
     Ok(session)
 }
 
-/// Write "+cpu +memory +pids" to the parent's cgroup.subtree_control.
-/// Failures are tolerated when the parent is not owned by us (systemd),
-/// but controllers must be checked by the caller via [`verify_controllers`].
 fn enable_subtree_controllers(parent: &Path) -> Result<()> {
     let path = parent.join("cgroup.subtree_control");
     let current = fs::read_to_string(&path).unwrap_or_default();
@@ -86,10 +78,6 @@ pub fn apply_limits(session: &Path, limits: &Limits) -> Result<()> {
     Ok(())
 }
 
-/// The cgroup id reported by bpf_get_current_cgroup_id() is the kernfs node
-/// id of the cgroup directory; userspace obtains it via name_to_handle_at
-/// (the same trick bpftool/libbpf use): the file handle starts with the
-/// 8-byte kernfs id.
 pub fn cgroup_id(session: &Path) -> Result<u64> {
     let dir = fs::File::open(session).context("open cgroup dir")?;
     let fd = dir.as_raw_fd();
@@ -97,7 +85,6 @@ pub fn cgroup_id(session: &Path) -> Result<u64> {
     let mut handle_bytes: u32 = 0;
     let empty = b"\0";
 
-    // First call: learn the required handle size (expect EOVERFLOW).
     let rc = unsafe {
         libc::name_to_handle_at(
             fd,
@@ -120,7 +107,6 @@ pub fn cgroup_id(session: &Path) -> Result<u64> {
         bail!("cgroup file handle too small ({handle_bytes} bytes)");
     }
 
-    // Second call: fetch the handle.
     let total = 8 + handle_bytes as usize;
     let mut buf = vec![0u8; total];
     let fh = buf.as_mut_ptr() as *mut libc::file_handle;
@@ -153,18 +139,15 @@ pub fn list_pids(session: &Path) -> Result<Vec<u32>> {
         .collect())
 }
 
-/// Kill everything in the session cgroup (cgroup.kill, kernel >= 5.14).
 pub fn kill_cgroup(session: &Path) -> Result<()> {
     let kill = session.join("cgroup.kill");
     if kill.exists() {
         fs::write(&kill, "1").context("kill session cgroup")?;
     } else {
-        // Fallback: SIGKILL each process.
         for pid in list_pids(session)? {
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         }
     }
-    // Wait for processes to drain.
     for _ in 0..50 {
         if list_pids(session).map(|p| p.is_empty()).unwrap_or(true) {
             return Ok(());
@@ -174,7 +157,6 @@ pub fn kill_cgroup(session: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Remove the session cgroup after it is empty.
 pub fn remove_cgroup(session: &Path) -> Result<()> {
     kill_cgroup(session)?;
     let _ = fs::remove_dir(session);
@@ -192,7 +174,6 @@ mod tests {
             p,
             Path::new("/sys/fs/cgroup/ri.slice/ri.user.1001/ri.session.abc")
         );
-        // Cross-user isolation is structural.
         let a = session_cgroup_path(1, "s");
         let b = session_cgroup_path(2, "s");
         assert_ne!(a, b);

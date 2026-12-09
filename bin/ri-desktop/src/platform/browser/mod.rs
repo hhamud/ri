@@ -1,5 +1,3 @@
-//! Native page embedding, explicit external launch, and the future automation contract.
-
 pub mod access;
 pub mod command;
 pub mod embedded;
@@ -40,9 +38,6 @@ pub struct BrowserCommandResult {
     pub outer_html: Option<String>,
 }
 
-/// Host for an embedded page. The production implementation is not yet wired;
-/// callers must treat `Unsupported` as unfinished migration work, not as a
-/// successful native HTML renderer.
 pub trait BrowserHost {
     fn navigate(&mut self, url: &str, title: &str) -> BrowserCommandResult;
     fn click(&mut self, selector: &str) -> BrowserCommandResult;
@@ -109,7 +104,6 @@ pub fn open_external(url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Bring this process forward after the browser redirects back.
 pub fn focus_app() {
     #[cfg(target_os = "macos")]
     {

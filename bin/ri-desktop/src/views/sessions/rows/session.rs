@@ -5,31 +5,18 @@ use crate::theme::Frost;
 use gpui::deferred;
 use std::rc::Rc;
 
-/// Row actions for one session. All take the session id.
-///
-/// Pin is the row's own control; archive and delete live behind the row's `⋯`
-/// menu, so the one action that cannot be undone is never a few pixels from a
-/// harmless one. `on_request_delete` asks rather than deletes: the confirmation
-/// is what ends the session.
 pub(in crate::views::sessions) struct SessionRowHandlers {
     pub(in crate::views::sessions) on_select: StrHandler,
     pub(in crate::views::sessions) on_pin: StrHandler,
     pub(in crate::views::sessions) on_archive: StrHandler,
     pub(in crate::views::sessions) on_unarchive: StrHandler,
-    /// Open or close this row's menu.
     pub(in crate::views::sessions) on_menu: StrHandler,
-    /// Ask before deleting this session.
     pub(in crate::views::sessions) on_request_delete: StrHandler,
-    /// A press away from this row's menu: put it away.
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
-/// The row menu is narrower than a picker: it carries labels, not context.
 const SESSION_MENU_WIDTH: f32 = 188.;
 
-// One row needs the theme, the frost, the row data, the selection and menu state,
-// the clock and the handler set; grouping them would only move the list to the
-// call site.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::views::sessions) fn session_row(
     theme: Theme,
@@ -58,9 +45,6 @@ pub(in crate::views::sessions) fn session_row(
     let count = session.message_count;
     let running = session.run_state.is_running();
     let archived = session.is_archived;
-    // The Archived section lists across workspaces, so its rows name the
-    // workspace they came from; the list's rows are grouped by workspace
-    // already and keep the plain count.
     let workspace = if archived {
         workspace_name.as_deref()
     } else {
@@ -187,9 +171,6 @@ pub(in crate::views::sessions) fn session_row(
             } else {
                 theme.surface_chrome(frost)
             };
-            // The strip and the menu it opens share one anchor: a press on
-            // the strip is the toggle, a press on the menu is the reader using
-            // it, and a press anywhere else puts the menu away.
             click_away(menu_open, on_press_away)
                 .relative()
                 .flex_shrink_0()
@@ -210,8 +191,6 @@ pub(in crate::views::sessions) fn session_row(
                         .gap(px(2.))
                         .when(pinned || menu_open, |el| el.bg(strip_rest_bg))
                         .group_hover("session-row", move |s| s.bg(strip_hover_bg))
-                        // A pinned session says so at rest; the rest of the row
-                        // still waits for a hover or a focus.
                         .child(row_action(
                             pin_id,
                             theme,
@@ -241,8 +220,6 @@ pub(in crate::views::sessions) fn session_row(
                         )),
                 )
                 .when(menu_open, |el| {
-                    // The rows below paint after this one; `deferred` puts the
-                    // menu over them instead of under.
                     el.child(deferred(session_menu(
                         theme,
                         frost,
@@ -258,16 +235,12 @@ pub(in crate::views::sessions) fn session_row(
         })
 }
 
-/// The handlers the row menu needs, kept apart from the row's own so the menu
-/// cannot reach for a control it does not draw.
 struct SessionMenuHandlers {
     on_archive: StrHandler,
     on_unarchive: StrHandler,
     on_request_delete: StrHandler,
 }
 
-/// Pin stays on the row. Archive and delete are here, separated by a rule, so
-/// the destructive item is never the one next to a harmless one.
 fn session_menu(
     theme: Theme,
     frost: Frost,
@@ -395,23 +368,12 @@ pub(in crate::views::sessions) fn account_row(
         )
 }
 
-/// Handlers for one nested session group: the row actions every session row
-/// takes, plus the disclosure that expands or collapses the children.
 pub(in crate::views::sessions) struct SessionGroupHandlers {
     pub(in crate::views::sessions) row: SessionRowHandlers,
     pub(in crate::views::sessions) on_toggle: StrHandler,
-    /// The session whose row menu is open, if any. One menu at a time: opening
-    /// another closes the first.
     pub(in crate::views::sessions) open_menu: Option<String>,
 }
 
-/// A parent session with its delegated sessions nested beneath it.
-///
-/// The disclosure and the row are separate actions: the chevron only expands
-/// the group, while clicking the row selects the parent's conversation.
-/// Collapsing never changes the selection — a selected child stays selected and
-/// is still reachable from the header breadcrumb.
-// See `session_row`: a group header needs its own slice of the same state.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::views::sessions) fn session_group(
     theme: Theme,
@@ -466,9 +428,6 @@ pub(in crate::views::sessions) fn session_group(
         .flex()
         .flex_col()
         .child(
-            // The disclosure sits in the row's own left padding rather than in a
-            // column of its own: a parent with children must keep the same left
-            // edge as every other session row, or the drawer reads as ragged.
             div()
                 .relative()
                 .when(has_children, |el| {
@@ -510,9 +469,6 @@ pub(in crate::views::sessions) fn session_group(
                 .child(parent),
         )
         .when(has_children && collapsed, |el| {
-            // The collapsed summary is a button, not just a caption: with the
-            // rows hidden this line is the only place the group is legible, so
-            // it is also the place that reopens it.
             let cb = on_toggle.clone();
             let id = parent_id.clone();
             el.child(
@@ -563,10 +519,6 @@ pub(in crate::views::sessions) fn session_group(
         })
 }
 
-/// One delegated session, nested under its parent.
-///
-/// It is a full session: selecting it opens its own conversation and its own
-/// composer, in the same workspace as the parent.
 pub(in crate::views::sessions) fn child_session_row(
     theme: Theme,
     session: SessionSummaryData,
@@ -622,8 +574,6 @@ pub(in crate::views::sessions) fn child_session_row(
                         .text_size(px(11.5))
                         .child(title),
                 )
-                // The same grammar as the parent row, so a nested session is
-                // read the same way as the one that delegated it.
                 .child(session_meta(
                     theme,
                     &meta_id,

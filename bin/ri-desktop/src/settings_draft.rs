@@ -1,18 +1,6 @@
-//! What the settings page has unsaved, and what it cannot save as typed.
-//!
-//! The fields themselves live in `TextInput` entities and in the cage policy the
-//! server last sent. This module is the comparison between the two, and it is
-//! pure: the dot on a nav item, the message beside a field and the footer all
-//! ask the same value the same question, so they cannot disagree.
-//!
-//! Read this as a draft, not a second state. Nothing here is stored; the page
-//! builds it from the inputs on every frame, which is why a draft survives a
-//! section switch — the inputs were never cleared.
-
 use crate::platform::config::validate_backend;
 use crate::state::SettingsSection;
 
-/// One editable field on the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsField {
     BackendUrl,
@@ -31,7 +19,6 @@ pub enum SettingsField {
 }
 
 impl SettingsField {
-    /// Every field, in the order the page draws them.
     pub const ALL: [SettingsField; 13] = [
         SettingsField::BackendUrl,
         SettingsField::AuthToken,
@@ -48,7 +35,6 @@ impl SettingsField {
         SettingsField::UnrestrictedIdleMins,
     ];
 
-    /// A stable id for a debug selector: `backend-url`, `pid-limit`.
     pub fn key(self) -> &'static str {
         match self {
             SettingsField::BackendUrl => "backend-url",
@@ -67,7 +53,6 @@ impl SettingsField {
         }
     }
 
-    /// The label the field's own message is read beside.
     pub fn label(self) -> &'static str {
         match self {
             SettingsField::BackendUrl => "Backend URL",
@@ -86,7 +71,6 @@ impl SettingsField {
         }
     }
 
-    /// Which section's Save writes this field.
     pub fn section(self) -> SettingsSection {
         match self {
             SettingsField::BackendUrl | SettingsField::AuthToken | SettingsField::SerperKey => {
@@ -97,17 +81,11 @@ impl SettingsField {
     }
 }
 
-/// One field's draft beside the value last saved.
 #[derive(Debug, Clone)]
 pub struct DraftField {
     pub field: SettingsField,
-    /// As the reader has it now.
     pub draft: String,
-    /// As the connection pointer or the server last had it. A secret is saved by
-    /// clearing its field, so its saved value is the empty string.
     pub saved: String,
-    /// The reader has left the field, or asked to save: a message about it is
-    /// due rather than premature.
     pub left_field: bool,
 }
 
@@ -121,7 +99,6 @@ impl DraftField {
         }
     }
 
-    /// The field may now be told what is wrong with it.
     pub fn left(self) -> Self {
         Self {
             left_field: true,
@@ -129,19 +106,15 @@ impl DraftField {
         }
     }
 
-    /// Whitespace is not an edit: ` 7360 ` and `7360` are the same value, and a
-    /// list's trailing comma produces no entry either.
     fn dirty(&self) -> bool {
         self.draft.trim() != self.saved.trim()
     }
 
-    /// What this field cannot be saved as, if anything.
     fn problem(&self) -> Option<String> {
         problem_of(self.field, &self.draft)
     }
 }
 
-/// The page's draft, field by field.
 #[derive(Debug, Clone, Default)]
 pub struct SettingsDraft {
     fields: Vec<DraftField>,
@@ -158,7 +131,6 @@ impl SettingsDraft {
         &self.fields
     }
 
-    /// Mark every field the predicate calls left, so its message is due.
     pub fn marking_left(mut self, left: impl Fn(SettingsField) -> bool) -> Self {
         for entry in &mut self.fields {
             if left(entry.field) {
@@ -174,7 +146,6 @@ impl SettingsDraft {
             .any(|entry| entry.field == field && entry.dirty())
     }
 
-    /// Every field in one section that differs from what is saved.
     pub fn dirty_in(&self, section: SettingsSection) -> Vec<SettingsField> {
         self.fields
             .iter()
@@ -183,7 +154,6 @@ impl SettingsDraft {
             .collect()
     }
 
-    /// Unsaved fields across the whole page, for the footer's "also unsaved".
     pub fn dirty_elsewhere(&self, section: SettingsSection) -> Vec<SettingsSection> {
         let mut sections: Vec<SettingsSection> = Vec::new();
         for entry in self.fields.iter().filter(|entry| entry.dirty()) {
@@ -195,7 +165,6 @@ impl SettingsDraft {
         sections
     }
 
-    /// The problem with a field as typed, save or not.
     pub fn problem(&self, field: SettingsField) -> Option<String> {
         self.fields
             .iter()
@@ -203,7 +172,6 @@ impl SettingsDraft {
             .and_then(DraftField::problem)
     }
 
-    /// The problem to draw beside the field: due once the reader has left it.
     pub fn shown_problem(&self, field: SettingsField) -> Option<String> {
         self.fields
             .iter()
@@ -212,8 +180,6 @@ impl SettingsDraft {
             .and_then(DraftField::problem)
     }
 
-    /// The first field in a section that cannot be saved, with the reason the
-    /// footer states while Save is disabled.
     pub fn blocker(&self, section: SettingsSection) -> Option<(SettingsField, String)> {
         self.fields
             .iter()
@@ -221,14 +187,11 @@ impl SettingsDraft {
             .find_map(|entry| entry.problem().map(|problem| (entry.field, problem)))
     }
 
-    /// Whether the section's Save writes anything: a valid draft that differs.
     pub fn can_save(&self, section: SettingsSection) -> bool {
         self.blocker(section).is_none() && !self.dirty_in(section).is_empty()
     }
 }
 
-/// What a field cannot be saved as. The messages are the ones the save paths
-/// have always produced, so a reader sees the same sentence wherever it is said.
 fn problem_of(field: SettingsField, text: &str) -> Option<String> {
     match field {
         SettingsField::BackendUrl => validate_backend(text)
@@ -237,25 +200,18 @@ fn problem_of(field: SettingsField, text: &str) -> Option<String> {
         SettingsField::PidLimit => parse_cage_pids(text).err(),
         SettingsField::CommandTimeout => parse_cage_timeout(text).err(),
         SettingsField::UnrestrictedIdleMins => parse_unrestricted_idle_mins(text).err(),
-        // A token, a key and a list have no shape to check: anything typed is
-        // something the save path can carry.
         _ => None,
     }
 }
 
-/// How the saved value of a list reads in its field: comma-separated, the way
-/// `fill_cage_inputs` writes it. The comparison is between two spellings of the
-/// same value, so both sides have to come from here.
 pub fn saved_list(values: &[String]) -> String {
     values.join(", ")
 }
 
-/// A saved process limit: `256`, or empty when the server has none.
 pub fn saved_pids(pids: Option<u32>) -> String {
     pids.map(|value| value.to_string()).unwrap_or_default()
 }
 
-/// A saved timeout: empty for no limit, which is also how the field reads `0`.
 pub fn saved_timeout(seconds: u64) -> String {
     if seconds == 0 {
         String::new()
@@ -264,7 +220,6 @@ pub fn saved_timeout(seconds: u64) -> String {
     }
 }
 
-/// A saved idle auto-relock timeout in minutes: empty for no idle auto-relock.
 pub fn saved_idle_mins(mins: Option<u32>) -> String {
     mins.filter(|v| *v > 0)
         .map(|v| v.to_string())
@@ -279,7 +234,6 @@ fn capitalise(text: &str) -> String {
     }
 }
 
-/// The number of processes a session may run. Empty means the server's default.
 pub fn parse_cage_pids(text: &str) -> Result<Option<u32>, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -291,7 +245,6 @@ pub fn parse_cage_pids(text: &str) -> Result<Option<u32>, String> {
     }
 }
 
-/// How long a command may run. Empty and `0` both mean no limit.
 pub fn parse_cage_timeout(text: &str) -> Result<u64, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -301,7 +254,6 @@ pub fn parse_cage_timeout(text: &str) -> Result<u64, String> {
         .map_err(|_| "Command timeout must be a whole number of seconds".into())
 }
 
-/// Idle auto-relock timeout in minutes for Full Computer mode. Empty and `0` mean never.
 pub fn parse_unrestricted_idle_mins(text: &str) -> Result<Option<u32>, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -322,8 +274,6 @@ mod tests {
         SettingsDraft::new(entries)
     }
 
-    /// Dirty is per field: the dot on a section counts its own, and the count
-    /// the footer prints is the one Save will write.
     #[test]
     fn dirty_is_counted_per_field_and_per_section() {
         let page = draft(vec![
@@ -334,7 +284,6 @@ mod tests {
             DraftField::new(SettingsField::NetDns, "1.1.1.1", ""),
         ]);
 
-        // One URL typed against a blank baseline, and two development fields.
         assert_eq!(
             page.dirty_in(SettingsSection::General),
             vec![
@@ -360,7 +309,6 @@ mod tests {
         assert!(page.can_save(SettingsSection::General));
     }
 
-    /// Whitespace is not an edit, and an untouched section has nothing to save.
     #[test]
     fn whitespace_and_untouched_fields_are_not_dirty() {
         let page = draft(vec![
@@ -374,8 +322,6 @@ mod tests {
         assert!(!page.can_save(SettingsSection::Development));
     }
 
-    /// A field that cannot be saved blocks the section's Save and says why, in
-    /// the words the save path already uses.
     #[test]
     fn an_invalid_field_blocks_save_and_states_why() {
         let page = draft(vec![
@@ -395,7 +341,6 @@ mod tests {
         assert_eq!(blocker.0, SettingsField::PidLimit);
         assert_eq!(blocker.1, "PID limit must be a positive whole number");
 
-        // Valid again, and the same draft saves.
         let fixed = draft(vec![
             DraftField::new(SettingsField::BackendUrl, "http://127.0.0.1:7360", ""),
             DraftField::new(SettingsField::PidLimit, "256", ""),
@@ -404,8 +349,6 @@ mod tests {
         assert!(fixed.can_save(SettingsSection::Development));
     }
 
-    /// A message is due once the reader has left the field: typing the first
-    /// character of a URL is not an error yet.
     #[test]
     fn a_message_waits_until_the_field_is_left() {
         let typing = draft(vec![DraftField::new(SettingsField::BackendUrl, "h", "")]);
@@ -416,7 +359,6 @@ mod tests {
             DraftField::new(SettingsField::BackendUrl, "h", "").left(),
         ]);
         assert!(left.shown_problem(SettingsField::BackendUrl).is_some());
-        // Leaving a field says nothing when the field is fine.
         let fine = draft(vec![
             DraftField::new(SettingsField::BackendUrl, "http://127.0.0.1:7360", "").left(),
         ]);

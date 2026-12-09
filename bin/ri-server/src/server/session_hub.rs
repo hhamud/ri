@@ -9,7 +9,6 @@ use crate::server::db::session::SessionRepository;
 use crate::server::{db, subscribe_to_session, ActiveProfileState};
 use ri_sdk::protocol::ServerMessage;
 
-/// Owns the live, per-server session map.
 #[derive(Clone, Default)]
 pub(crate) struct SessionHub {
     sessions: Arc<RwLock<HashMap<String, Arc<SessionManager>>>>,
@@ -55,10 +54,6 @@ impl SessionHub {
         session_arc
     }
 
-    /// Resolve a specific existing session by id (from memory or SQLite) and
-    /// ensure the caller is subscribed to its broadcasts. Returns `None` if the
-    /// session does not exist so explicit-target prompts fail closed instead of
-    /// diverting to another session.
     pub(crate) async fn resolve_existing_session(
         &self,
         session_id: &str,

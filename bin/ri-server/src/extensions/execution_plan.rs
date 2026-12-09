@@ -1,4 +1,3 @@
-//! Progress is persisted by the ordinary tool-result history; no workspace todos change.
 use anyhow::Result;
 use async_trait::async_trait;
 use ri_sdk::{
@@ -15,8 +14,6 @@ impl Extension for ExecutionPlanExtension {
     fn name(&self) -> &str {
         "execution_plan"
     }
-    /// The tool validates a plan and echoes it back; progress lives in the
-    /// tool-result history, so two calls cannot race over shared state.
     fn parallel_safe(&self, _args: &ToolArguments) -> bool {
         true
     }

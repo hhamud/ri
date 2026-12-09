@@ -17,7 +17,6 @@ pub fn protocol(data: &[u8]) {
             let _ = serde_json::from_str::<ServerMessage>(&s);
         }
     }
-    // Shared protocol payloads
     let _ = serde_json::from_slice::<HistoryEntry>(data);
     let _ = serde_json::from_slice::<Vec<HistoryEntry>>(data);
     let _ = serde_json::from_slice::<SessionSummaryData>(data);

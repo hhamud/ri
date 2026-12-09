@@ -1,10 +1,3 @@
-//! Usage tracking — records token consumption and costs.
-//!
-//! Records live in the `usage_records` table. The store keeps an in-memory
-//! mirror for the read path (`get_usage` summarization); writes go to the
-//! database. A pre-database `~/.ri/usage.json` is imported once, when the table
-//! is still empty, and is not read again afterwards.
-
 use sqlx::SqlitePool;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -22,8 +15,6 @@ pub(crate) struct UsageRecord {
     pub session_id: String,
 }
 
-/// The four token counts every provider reports, kept together so a recording
-/// call reads as one measurement rather than seven positional arguments.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct TokenCounts {
     pub prompt: u32,
@@ -32,8 +23,6 @@ pub(crate) struct TokenCounts {
     pub cache_miss: u32,
 }
 
-/// Cap on the in-memory mirror. Older rows stay in the database and are reloaded
-/// on the next start; the mirror only bounds the dispatch read path.
 const MEMORY_LIMIT: usize = 10_000;
 
 const INSERT_SQL: &str = "INSERT INTO usage_records
@@ -96,9 +85,6 @@ async fn load_records(pool: &SqlitePool) -> Result<Vec<UsageRecord>, sqlx::Error
         .collect())
 }
 
-/// One-time import of the pre-database `~/.ri/usage.json`. The file is left in
-/// place: it is the only copy of that history if the import is ever questioned,
-/// and it is never read again once the table has rows.
 async fn import_legacy_json(pool: &SqlitePool, path: &std::path::Path) {
     let Ok(data) = std::fs::read_to_string(path) else {
         return;
@@ -129,7 +115,6 @@ async fn import_legacy_json(pool: &SqlitePool, path: &std::path::Path) {
     );
 }
 
-/// Location of the pre-database usage file, if a home directory is known.
 fn legacy_usage_path() -> Option<std::path::PathBuf> {
     dirs_next::home_dir().map(|home| home.join(".ri").join("usage.json"))
 }
@@ -141,14 +126,10 @@ pub(crate) struct UsageStore {
 }
 
 impl UsageStore {
-    /// Load the mirror from the database, importing the legacy JSON file when
-    /// the table is still empty.
     pub(crate) async fn new(pool: SqlitePool) -> Self {
         Self::open(pool, legacy_usage_path()).await
     }
 
-    /// Same, with the legacy import path supplied explicitly. Tests pass `None`
-    /// so they never read (or depend on) the developer's home directory.
     pub(crate) async fn open(pool: SqlitePool, legacy: Option<std::path::PathBuf>) -> Self {
         let mut records = match load_records(&pool).await {
             Ok(records) => records,
@@ -160,8 +141,6 @@ impl UsageStore {
         if records.is_empty() {
             if let Some(path) = legacy {
                 import_legacy_json(&pool, &path).await;
-                // Reload so a partial import still leaves the mirror consistent
-                // with what the database holds.
                 records = load_records(&pool).await.unwrap_or_default();
             }
         }
@@ -172,12 +151,6 @@ impl UsageStore {
         }
     }
 
-    /// Record one interaction from the engine event that produced it.
-    ///
-    /// The engine is the only place that knows which provider and model spent
-    /// the tokens, and a turn nobody is watching still has to be counted, so
-    /// the recording happens where the event is made rather than in the socket
-    /// forwarder on the way out.
     pub(crate) async fn record_interaction(
         &self,
         session_id: &str,
@@ -226,7 +199,6 @@ impl UsageStore {
         }
     }
 
-    /// Get a clone of the mirrored usage records (for WS dispatch to read).
     pub(crate) fn records(&self) -> Vec<UsageRecord> {
         self.records.lock().unwrap().clone()
     }
@@ -257,7 +229,6 @@ mod tests {
             .await;
         assert_eq!(store.records().len(), 1);
 
-        // A fresh store reads the same rows back from the database.
         let reloaded = UsageStore::open(db.pool().clone(), None).await;
         let records = reloaded.records();
         assert_eq!(records.len(), 1);
@@ -287,7 +258,6 @@ mod tests {
         assert_eq!(first.records().len(), 1);
         assert_eq!(first.records()[0].model, "old-model");
 
-        // A second start does not duplicate the imported rows.
         let second = UsageStore::open(db.pool().clone(), Some(legacy)).await;
         assert_eq!(second.records().len(), 1);
     }

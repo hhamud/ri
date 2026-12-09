@@ -1,9 +1,3 @@
-//! Persisted session registry: survives daemon restarts and `ripd reload`.
-//!
-//! The pinned maps keep the *enforcement* state; this JSON file restores
-//! *manageability* (spawn/kill/deprovision/audit attribution) after a
-//! restart. Pure functions here are unit-fuzzable without a kernel.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -16,38 +10,24 @@ pub struct RegistryEntry {
     pub cgroup_path: String,
     pub cgroup_id: u64,
     pub default_timeout_secs: u64,
-    /// The policy document (TOML) this session was provisioned with, so a
-    /// restarted daemon can re-derive status/push-policy behavior.
     #[serde(default)]
     pub policy_toml: String,
-    /// Compiled path rules, kept so map entries can be removed exactly on
-    /// deprovision or replaced on push-policy after a restart.
     #[serde(default)]
     pub path_rules: Vec<crate::policy::compile::PathRuleUpdate>,
 }
 
-/// Load entries from the registry file. Missing or corrupt files yield an
-/// empty registry (a fresh start), never an error that blocks boot.
 pub fn load(path: &Path) -> Vec<RegistryEntry> {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    // Primary format: a JSON array (what `save` writes). Fallback: a
-    // concatenated stream of objects — defensive, so hand-edited or
-    // partially-corrupt registries still yield whatever entries parse (a
-    // broken registry only costs manageability of some sessions, never
-    // enforcement).
     if let Ok(entries) = serde_json::from_str::<Vec<RegistryEntry>>(&raw) {
         return entries;
     }
-    // Recover independently so one corrupt line cannot poison the rest of
-    // a hand-edited registry.
     raw.lines()
         .filter_map(|line| serde_json::from_str::<RegistryEntry>(line).ok())
         .collect()
 }
 
-/// Write the registry atomically (temp file + rename).
 pub fn save(path: &Path, entries: &[RegistryEntry]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).context("create registry dir")?;
@@ -59,9 +39,6 @@ pub fn save(path: &Path, entries: &[RegistryEntry]) -> Result<()> {
     Ok(())
 }
 
-/// Rehydrate entries into sessions, keeping only those whose kernel state
-/// is intact. `cgroup_alive` checks the cgroup directory; `map_alive`
-/// checks the SESSIONS map entry.
 pub fn rehydrate<F, G>(
     entries: Vec<RegistryEntry>,
     mut cgroup_alive: F,
@@ -77,7 +54,6 @@ where
         .collect()
 }
 
-/// The cgroup directory still exists and is a real cgroup?
 pub fn cgroup_alive(entry: &RegistryEntry) -> bool {
     PathBuf::from(&entry.cgroup_path)
         .join("cgroup.procs")
@@ -141,8 +117,6 @@ mod tests {
     #[test]
     fn save_to_impossible_path_errors() {
         let dir = tempfile::tempdir().unwrap();
-        // The registry path itself is a directory: write must fail, and the
-        // error must propagate (the daemon logs and continues).
         let err = save(dir.path(), &[entry("x", 1)]);
         assert!(err.is_err());
     }
@@ -159,9 +133,6 @@ mod tests {
     }
 }
 
-/// Seeded pseudo-fuzzers for the registry layer (RI_FUZZ_ITERS, default
-/// 5_000): hostile bytes on disk and hostile entry fields must never panic
-/// and must never yield an entry that does not round-trip exactly.
 #[cfg(test)]
 pub mod fuzz {
     use super::*;
@@ -239,7 +210,6 @@ pub mod fuzz {
                 save(&path, &entries).expect("save must succeed");
                 let loaded = load(&path);
                 assert_eq!(loaded, entries, "roundtrip mismatch at iter {i}");
-                // Rehydrate with random predicates must be total.
                 let keep_cg = rng.below(2) == 0;
                 let keep_map = rng.below(2) == 0;
                 let kept = rehydrate(loaded, |_| keep_cg, |_| keep_map);
@@ -262,7 +232,6 @@ pub mod fuzz {
             std::fs::write(&path, &bytes).unwrap();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let loaded = load(&path);
-                // Whatever parsed must round-trip through save/load.
                 if !loaded.is_empty() {
                     save(&path, &loaded).expect("save parsed entries");
                     assert_eq!(load(&path), loaded, "re-load mismatch at iter {i}");

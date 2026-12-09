@@ -1,5 +1,3 @@
-//! Outbound provider requests and usage accounting.
-
 use crate::EngineEvent;
 use anyhow::Result;
 use ri_sdk::protocol::TokenUsage;
@@ -55,21 +53,17 @@ pub async fn send_chat_request(
             anyhow::bail!("Provider request failed ({status})");
         }
         let error_text = response.text().await?;
-        // Typed so the prompt loop can recover from a request that outgrew the
-        // model window instead of ending the turn on the provider's wording.
         return Err(super::endpoint::provider_error(status, &error_text).into());
     }
     Ok((chatgpt, response))
 }
 
-/// DeepSeek's thinking toggle, sent only to that provider.
 #[derive(Debug, Clone, serde::Serialize)]
 struct ThinkingToggle {
     #[serde(rename = "type")]
     toggle: String,
 }
 
-/// The chat-completions body: RI's typed request plus DeepSeek's extra field.
 #[derive(serde::Serialize)]
 struct ProviderBody<'a> {
     #[serde(flatten)]
@@ -78,10 +72,6 @@ struct ProviderBody<'a> {
     thinking: Option<ThinkingToggle>,
 }
 
-/// DeepSeek enables high thinking when the toggle is omitted. RI represents
-/// thinking off with no reasoning_effort, so send the explicit provider toggle.
-/// Typed rather than a JSON map: the body is still the request struct, and the
-/// one extra field is a struct field rather than a hand-built map entry.
 fn provider_body<'a>(
     api_base: &str,
     request: &'a crate::api_types::ChatCompletionRequest,
@@ -181,7 +171,6 @@ mod thinking_tests {
         assert!(!openai.contains("thinking"), "{openai}");
         assert!(openai.contains(r#""reasoning_effort":"low""#), "{openai}");
 
-        // Only the exact host gets the toggle, not a lookalike suffix.
         let lookalike = body_json("https://api.deepseek.com.example/v1", &request);
         assert!(!lookalike.contains("thinking"), "{lookalike}");
     }

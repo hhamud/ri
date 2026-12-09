@@ -133,8 +133,6 @@ impl EntityInputHandler for TextInput {
             return Some(self.offset_to_utf16(utf8_index));
         }
         let last_layout = self.last_layout.as_ref()?;
-        // `localize` is already the view-local point. Adding the scroll maps it
-        // into the same content space the line was shaped in.
         let utf8_index = last_layout.index_for_x(content_x_for_view(local.x, self.last_scroll))?;
         Some(self.offset_to_utf16(utf8_index))
     }

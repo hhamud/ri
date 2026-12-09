@@ -1,6 +1,3 @@
-//! OpenAI-compatible chat completion streaming types.
-//! Replaces raw serde_json::Value access with typed structs.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -19,9 +16,6 @@ pub struct ChoiceChunk {
     pub index: Option<u64>,
 }
 
-/// A provider omits whichever of these it is not sending. Without `default`,
-/// a reasoning-only delta fails to parse and the thought is thrown away with
-/// the whole chunk. `reasoning` is the same text under the other common name.
 #[derive(Debug, Deserialize, Default)]
 #[serde(default)]
 pub struct DeltaContent {

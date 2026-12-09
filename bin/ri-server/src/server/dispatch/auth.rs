@@ -1,5 +1,3 @@
-//! Auth dispatch handlers — session authentication and attachment.
-
 use super::super::db::session::SessionRepository;
 use super::super::helpers::*;
 use super::super::session_engine::{self, SessionEngineHandle};
@@ -61,7 +59,6 @@ pub(crate) async fn handle_attach_session(
         }
         session
     } else {
-        // Look up session in DB (primary store)
         if !ctx.db.session_exists(&target_session_id).await {
             let _ = ctx.tx.send(ServerMessage::error(
                 ErrorCode::SessionNotFound,
@@ -70,10 +67,8 @@ pub(crate) async fn handle_attach_session(
             return;
         }
 
-        // Subscribe to session updates
         subscribe_to_session(subscribers.as_ref(), &target_session_id, ctx.tx.clone()).await;
 
-        // Create a new SessionManager for the engine loop
         let session = SessionManager::create(
             ctx.db.pool().clone().into(),
             ctx.cwd,
@@ -87,8 +82,6 @@ pub(crate) async fn handle_attach_session(
         session
     };
 
-    // Load the persisted model before resolving its provider and credentials.
-    // A fresh SessionManager has no model until its history is loaded.
     if !found_in_memory {
         if let Err(error) = session_arc.load_from_db().await {
             let _ = ctx.tx.send(ServerMessage::error(
@@ -122,8 +115,6 @@ pub(crate) async fn handle_attach_session(
         .await;
     }
 
-    // Hydrate persisted per-session access policy (and auto-revert expired timed grants)
-    // before spawning or resuming the engine so both the engine and client agree.
     {
         let stored = ctx
             .db
@@ -155,7 +146,6 @@ pub(crate) async fn handle_attach_session(
         });
     }
 
-    // Ensure per-session engine exists for attached session
     {
         let target_id = session_arc.get_session_id().to_string();
         let engine_exists = {

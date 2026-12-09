@@ -1,15 +1,10 @@
-//! Error handling and retry logic for RI SDK
-
 use std::time::Duration;
 use tokio::time::sleep;
 
-/// Result type alias for RI SDK operations
 pub type RiResult<T> = anyhow::Result<T>;
 
-/// Error type alias for RI SDK operations  
 pub type RiError = anyhow::Error;
 
-/// Helper to create a new error (for backwards compatibility)
 pub fn new_error<M>(message: M) -> RiError
 where
     M: std::fmt::Display + std::fmt::Debug + Send + Sync + 'static,
@@ -17,22 +12,15 @@ where
     anyhow::Error::msg(message)
 }
 
-/// Maximum number of retry attempts for API calls
 pub const MAX_RETRIES: u32 = 3;
 
-/// Base delay between retries (uses exponential backoff)
 pub const BASE_RETRY_DELAY_MS: u64 = 1000;
 
-/// Configuration for retry behavior
 #[derive(Debug, Clone, Copy)]
 pub struct RetryConfig {
-    /// Maximum number of retry attempts
     pub max_attempts: u32,
-    /// Initial delay between retries
     pub initial_delay: Duration,
-    /// Maximum delay between retries
     pub max_delay: Duration,
-    /// Whether to use exponential backoff
     pub exponential_backoff: bool,
 }
 
@@ -48,7 +36,6 @@ impl Default for RetryConfig {
 }
 
 impl RetryConfig {
-    /// Create a new retry configuration with custom settings
     pub fn new(max_attempts: u32) -> Self {
         Self {
             max_attempts,
@@ -56,19 +43,16 @@ impl RetryConfig {
         }
     }
 
-    /// Disable exponential backoff
     pub fn with_linear_backoff(mut self) -> Self {
         self.exponential_backoff = false;
         self
     }
 
-    /// Set custom initial delay
     pub fn with_initial_delay(mut self, delay: Duration) -> Self {
         self.initial_delay = delay;
         self
     }
 
-    /// Calculate delay for a specific attempt
     pub fn delay_for_attempt(&self, attempt: u32) -> Duration {
         if self.exponential_backoff {
             let exponential = self.initial_delay * 2u32.pow(attempt);
@@ -79,7 +63,6 @@ impl RetryConfig {
     }
 }
 
-/// Execute an async operation with retry logic
 pub async fn with_retry<F, Fut, T, E>(config: &RetryConfig, operation: F) -> Result<T, E>
 where
     F: Fn() -> Fut,
@@ -100,7 +83,6 @@ where
                 let error_msg = e.to_string();
                 last_error = Some(e);
 
-                // Don't retry on certain errors (like authentication failures)
                 if should_not_retry(&error_msg) {
                     break;
                 }
@@ -123,7 +105,6 @@ where
     Err(last_error.expect("last_error is always set when max_attempts > 0"))
 }
 
-/// Determine if an error should not be retried
 fn should_not_retry(error: &str) -> bool {
     let non_retryable = [
         "unauthorized",
@@ -140,7 +121,6 @@ fn should_not_retry(error: &str) -> bool {
         .any(|&pattern| error_lower.contains(pattern))
 }
 
-/// Helper function to format API key errors with helpful messages
 pub fn format_api_key_error(source: Option<&str>) -> String {
     let mut msg = String::from("This setup is configured for local-only LM Studio.\n\n");
     msg.push_str(
@@ -156,14 +136,10 @@ pub fn format_api_key_error(source: Option<&str>) -> String {
     msg
 }
 
-/// WebSocket reconnection configuration
 #[derive(Debug, Clone, Copy)]
 pub struct ReconnectConfig {
-    /// Maximum number of reconnection attempts (0 = disabled)
     pub max_attempts: u32,
-    /// Delay between reconnection attempts
     pub delay: Duration,
-    /// Whether to reconnect on any error or only specific ones
     pub reconnect_on_error: bool,
 }
 
@@ -178,7 +154,6 @@ impl Default for ReconnectConfig {
 }
 
 impl ReconnectConfig {
-    /// Create a new reconnection configuration
     pub fn new(max_attempts: u32) -> Self {
         Self {
             max_attempts,
@@ -186,7 +161,6 @@ impl ReconnectConfig {
         }
     }
 
-    /// Disable automatic reconnection
     pub fn disabled() -> Self {
         Self {
             max_attempts: 0,
@@ -195,28 +169,20 @@ impl ReconnectConfig {
     }
 }
 
-/// Connection state for tracking WebSocket connection status
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionState {
-    /// Initial state, not yet connected
     Disconnected,
-    /// Currently attempting to connect
     Connecting,
-    /// Successfully connected
     Connected,
-    /// Connection lost, attempting to reconnect
     Reconnecting { attempt: u32 },
-    /// Connection permanently failed
     Failed,
 }
 
 impl ConnectionState {
-    /// Check if currently connected
     pub fn is_connected(&self) -> bool {
         matches!(self, ConnectionState::Connected)
     }
 
-    /// Check if currently connecting or reconnecting
     pub fn is_connecting(&self) -> bool {
         matches!(
             self,
@@ -224,7 +190,6 @@ impl ConnectionState {
         )
     }
 
-    /// Get display string for the state
     pub fn display(&self) -> &'static str {
         match self {
             ConnectionState::Disconnected => "Disconnected",
@@ -236,14 +201,10 @@ impl ConnectionState {
     }
 }
 
-/// Timeout configuration for network operations
 #[derive(Debug, Clone, Copy)]
 pub struct TimeoutConfig {
-    /// Connection timeout
     pub connect: Duration,
-    /// Request timeout
     pub request: Duration,
-    /// WebSocket ping/pong timeout
     pub websocket_keepalive: Duration,
 }
 
@@ -258,7 +219,6 @@ impl Default for TimeoutConfig {
 }
 
 impl TimeoutConfig {
-    /// Create a new timeout configuration with custom settings
     pub fn new(connect_secs: u64, request_secs: u64) -> Self {
         Self {
             connect: Duration::from_secs(connect_secs),

@@ -1,23 +1,14 @@
-//! Session entry types and the SQLite row mapping that persists them.
-//!
-//! Split out of `ri-session` so that the persisted-shape types can be
-//! depended on without pulling in the `SessionManager` implementation.
-
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use ri_sdk::session::*;
 
-/// Model-facing conversation rebuilt from the latest compaction.
 #[derive(Debug, Clone, Default)]
 pub struct ModelContext {
-    /// Summary replacing every folded step, if the session has compacted.
     pub summary: Option<CompactionSummary>,
-    /// Messages written after the compaction entry (the live tail).
     pub messages: Vec<ChatMessageWrapper>,
 }
 
-/// A compaction summary carried out of the session log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompactionSummary {
     pub text: String,
@@ -25,7 +16,6 @@ pub struct CompactionSummary {
     pub tokens_before: u32,
 }
 
-/// Failure to persist a session mutation.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
     #[error("session database operation failed: {0}")]
@@ -34,19 +24,12 @@ pub enum SessionError {
     TooManyEntries,
 }
 
-// ============================================================================
-// DB helper types and conversions
-// ============================================================================
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DbEntryRow {
     pub entry_id: String,
     pub parent_id: String,
     #[sqlx(rename = "entry_type")]
     pub entry_type: String,
-    /// Persisted rows are read as strings and parsed at the boundary: legacy
-    /// rows for entries without a conversational role store an empty value,
-    /// and a single one of those must not fail the whole history load.
     pub role: String,
     pub content: String,
     #[sqlx(rename = "tool_calls")]
@@ -288,11 +271,6 @@ pub fn db_row_from_entry(entry: &SessionEntry, _idx: i64) -> DbInsertRow {
     }
 }
 
-/// Recover the conversational role of a message row.
-///
-/// A legacy row (an empty string, or a value this build does not know) is
-/// repaired to the default role with a warning rather than failing the load:
-/// one untyped row must not hide an entire session's history.
 fn persisted_role(row: &DbEntryRow) -> ri_sdk::message::MessageRole {
     use ri_sdk::message::MessageRole;
     MessageRole::parse(&row.role).unwrap_or_else(|| {
@@ -398,7 +376,6 @@ pub fn entry_from_db_row(row: &DbEntryRow) -> Option<SessionEntry> {
     }
 }
 
-/// Exported session structure for backup/migration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportedSession {
     pub version: u32,
@@ -409,7 +386,6 @@ pub struct ExportedSession {
     pub thinking_level: String,
 }
 
-/// Session statistics
 #[derive(Debug, Clone, Default)]
 pub struct SessionStatistics {
     pub total_messages: usize,

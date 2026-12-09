@@ -1,13 +1,3 @@
-//! Model discovery — fetch a provider's OpenAI-compatible `/v1/models`
-//! catalog, normalize it into [`CachedModelInfo`], and persist it to the
-//! `provider_models` cache table.
-//!
-//! Cache policy: serve from the DB while non-empty and the youngest row is
-//! no older than `CACHE_TTL_SECS` (one week). Refresh when empty/stale, on
-//! forced refresh, and automatically right after a new provider is added.
-//! A refresh failure never wipes an existing valid cache — the stale catalog
-//! keeps being served until a refresh succeeds.
-
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,8 +7,6 @@ use ri_sdk::config::ProviderConfig;
 const CHATGPT_MODELS_ORIGIN: &str = "https://chatgpt.com/backend-api/codex";
 const CHATGPT_CLIENT_VERSION: &str = "0.162.0";
 
-/// Resolve the Codex catalog origin: the caller's configured value wins, then
-/// the public host.
 fn chatgpt_models_origin(configured: Option<&str>) -> String {
     let non_empty = |value: &str| {
         let trimmed = value.trim();
@@ -33,8 +21,6 @@ struct ChatGptSession {
     account_id: String,
 }
 
-/// A ChatGPT session token is a three-segment JWT whose auth claim carries
-/// a non-empty `chatgpt_account_id`. Anything else stays on the provider URL.
 fn chatgpt_session(token: &str) -> Option<ChatGptSession> {
     #[derive(serde::Deserialize)]
     struct JwtClaims {
@@ -46,7 +32,6 @@ fn chatgpt_session(token: &str) -> Option<ChatGptSession> {
         chatgpt_account_id: String,
     }
     let mut validation = jsonwebtoken::Validation::default();
-    // Inspect claims for routing; the remote provider authenticates the bearer.
     validation.insecure_disable_signature_validation();
     validation.validate_exp = false;
     validation.validate_aud = false;
@@ -116,7 +101,6 @@ fn descriptors_from_codex(body: &str) -> Result<Vec<ModelDescriptor>, ()> {
             context_window,
             max_output_tokens: None,
             metadata,
-            // The Codex catalog does not declare input modalities.
             input_modalities: None,
         });
     }
@@ -127,7 +111,6 @@ use crate::server::db::provider::ProvidersRepository;
 
 use super::super::db::Database;
 
-/// One week, in seconds.
 pub(crate) const CACHE_TTL_SECS: i64 = 604_800;
 
 fn now_secs() -> i64 {
@@ -137,11 +120,6 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Fetch the provider's `/v1/models` catalog, normalize, and persist to the
-/// cache. Returns the freshly-cached list on success.
-///
-/// On fetch failure the existing cache is left untouched (stale-but-served);
-/// the caller decides how to surface the error.
 pub(crate) async fn refresh_models(
     db: &Database,
     http_client: &reqwest::Client,
@@ -162,9 +140,6 @@ pub(crate) async fn refresh_models(
     Ok(cached)
 }
 
-/// Low-level HTTP fetch of `/v1/models`. Public-to-crate so dispatch tests
-/// can mock at a higher level; the real path uses the provider's api_key as
-/// a Bearer token when present.
 pub(crate) async fn fetch_models(
     http_client: &reqwest::Client,
     provider: &ProviderConfig,
@@ -199,8 +174,6 @@ pub(crate) async fn fetch_models(
     let resp = req.send().await?;
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
-    // Do not echo provider response bodies: some gateways include request
-    // headers or credential-shaped data in error payloads.
     if !status.is_success() {
         let _ = body;
         let message = format!("list models failed for {} ({})", provider.name, status);
@@ -215,13 +188,6 @@ pub(crate) async fn fetch_models(
     Ok(parsed.data)
 }
 
-/// Resolve the cached model catalog for a provider, refreshing from the
-/// provider's API when the cache is empty or stale (age > `CACHE_TTL_SECS`).
-///
-/// - `force_refresh` bypasses the TTL check (used by the `RefreshModels`
-///   client message and the post-`add_provider` auto-refresh).
-/// - On a refresh failure the existing cache (if any) is returned untouched
-///   along with the error, so callers can keep serving stale data.
 pub(crate) async fn get_cached_models_with_refresh(
     db: &Arc<Database>,
     http_client: &reqwest::Client,
@@ -237,7 +203,6 @@ pub(crate) async fn get_cached_models_with_refresh(
                 if fresh {
                     return (cached, None);
                 }
-                // stale-but-non-empty: fall through to refresh.
             }
         }
     }
@@ -245,7 +210,6 @@ pub(crate) async fn get_cached_models_with_refresh(
     match refresh_models(db, http_client, provider, chatgpt_origin).await {
         Ok(models) => (models, None),
         Err(err) => {
-            // Refresh failed: keep serving the stale cache if it exists.
             let stale = db
                 .get_cached_models(&provider.name)
                 .await
@@ -277,7 +241,6 @@ mod tests {
             return;
         }
         let (db, _dir) = test_db().await;
-        // Seed a provider + an existing cached catalog.
         let p = provider("dead", "http://127.0.0.1:1/v1");
         db.upsert_provider(&p).await.unwrap();
         let existing = vec![CachedModelInfo {
@@ -289,12 +252,11 @@ mod tests {
             max_output_tokens: None,
             capabilities: None,
             pricing: None,
-            fetched_at: 1, // very old → stale
+            fetched_at: 1,
         }];
         db.upsert_cached_models("dead", &existing).await.unwrap();
 
         let client = reqwest::Client::new();
-        // Force refresh against an unreachable URL — should fail, keep cache.
         let (served, err) =
             get_cached_models_with_refresh(&Arc::new(db), &client, &p, true, None).await;
         assert!(err.is_some(), "expected a refresh error");
@@ -313,7 +275,6 @@ mod tests {
         db.upsert_provider(&p).await.unwrap();
 
         let client = reqwest::Client::new();
-        // No cache, refresh fails → served is empty, error is Some.
         let (served, err) =
             get_cached_models_with_refresh(&Arc::new(db), &client, &p, false, None).await;
         assert!(err.is_some());
@@ -693,8 +654,6 @@ mod tests {
 
     #[test]
     fn unset_catalog_origin_is_the_chatgpt_codex_host() {
-        // No configured origin and no usable one from the environment both fall
-        // back to the public Codex host.
         let no_origin: Option<&str> = None;
         assert_eq!(
             chatgpt_models_origin(no_origin),
@@ -717,7 +676,6 @@ mod tests {
         }
         use crate::server::helpers::providers::cached_model_supports_vision_for_provider;
 
-        // A DeepSeek-shaped listing: flash declares image input, pro text only.
         let (port, _api) = serve(
             200,
             r#"{"object":"list","data":[
@@ -742,7 +700,6 @@ mod tests {
         let pro = served.iter().find(|m| m.id == "deepseek-v4-pro").unwrap();
         assert_eq!(pro.capabilities.map(|c| c.vision), Some(false));
 
-        // Hydration reads the persisted catalog.
         assert_eq!(
             cached_model_supports_vision_for_provider(&db, "deepseek", "deepseek-flash").await,
             Some(true)
@@ -752,7 +709,6 @@ mod tests {
             Some(false)
         );
 
-        // A bare listing carries no capability report and stays unknown.
         let (bare_port, _bare) = serve(
             200,
             r#"{"object":"list","data":[{"id":"bare-model","object":"model"}]}"#,

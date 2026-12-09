@@ -111,8 +111,6 @@ enum CreateTarget {
     Workspace(String),
 }
 
-/// Independent of `start_new_session_in`: missing and `general` are plain
-/// `NewSession`; every other id is that workspace.
 fn expected_create(active: Option<&str>) -> CreateTarget {
     match active {
         Some(id) if id != "general" => CreateTarget::Workspace(id.to_string()),
@@ -543,7 +541,6 @@ fn p8_new_session_while_another_is_running_does_not_divert_prompt(cx: &mut TestA
         },
     );
     seed_old_session(&desktop, cx);
-    // Simulate "old" actively running a turn.
     push(
         &desktop,
         cx,
@@ -551,15 +548,12 @@ fn p8_new_session_while_another_is_running_does_not_divert_prompt(cx: &mut TestA
     );
     desktop.transport.take_recorded();
 
-    // User clicks New Session while "old" is still running.
     click(cx, "new-session");
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
     );
 
-    // Before the new session reply arrives, user types and submits a message.
-    // It must NOT be diverted to "old".
     let composer = cx.read_entity(&desktop.app, |app, _| app.composer.clone());
     cx.update(|window, cx| window.focus(&composer.focus_handle(cx), cx));
     cx.simulate_input("message for new session");
@@ -575,9 +569,6 @@ fn p8_new_session_while_another_is_running_does_not_divert_prompt(cx: &mut TestA
         "old session transcript must not receive the new session's prompt"
     );
 
-    // Now the ongoing "old" session finishes and broadcasts its history
-    // (Authenticated with history_replay_expected: true + HistoryBatch).
-    // That background broadcast must NOT steal pending_new_session or flush the prompt into "old".
     push(&desktop, cx, authenticated("old"));
     push(
         &desktop,
@@ -596,7 +587,6 @@ fn p8_new_session_while_another_is_running_does_not_divert_prompt(cx: &mut TestA
         vec![(MessageRole::User, "keep me".into())]
     );
 
-    // Finally, the server's reply for the newly created session arrives.
     push(&desktop, cx, authenticated("created-new"));
     let active = cx.read_entity(&desktop.app, |app, _| app.state.active_session_id.clone());
     assert_eq!(
@@ -648,7 +638,6 @@ fn p8_background_history_broadcast_does_not_yank_empty_workspace(cx: &mut TestAp
     );
     seed_old_session(&desktop, cx);
 
-    // Switch to another workspace with no active session (active_session_id -> None).
     dispatch(
         &desktop.app,
         cx,
@@ -659,7 +648,6 @@ fn p8_background_history_broadcast_does_not_yank_empty_workspace(cx: &mut TestAp
     let active = cx.read_entity(&desktop.app, |app, _| app.state.active_session_id.clone());
     assert_eq!(active, None);
 
-    // The previously active session "old" finishes in the background and broadcasts history.
     push(&desktop, cx, authenticated("old"));
     let active = cx.read_entity(&desktop.app, |app, _| app.state.active_session_id.clone());
     assert_eq!(

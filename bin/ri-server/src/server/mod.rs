@@ -1,5 +1,3 @@
-//! WebSocket server implementation using ri-sdk
-
 use axum::{
     extract::{Path as AxumPath, Query, State},
     http::{header, HeaderMap, StatusCode},
@@ -15,10 +13,8 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, RwLock};
 use tower_http::cors::{Any, CorsLayer};
 
-// Re-export extensions
 use crate::server::db::message::MessageRepository;
 
-// Re-export modules for extensions
 pub mod db;
 
 pub(crate) mod alerts;
@@ -37,7 +33,6 @@ pub(crate) mod session_hub;
 pub(crate) mod types;
 pub(crate) mod workspace_session;
 
-/// Open the database and load the server configuration.
 pub async fn load_config(db_path: &Path) -> anyhow::Result<ServerConfig> {
     let db = db::Database::open(db_path).await?;
     db::config::ConfigRepository::load_config(&db)
@@ -45,7 +40,6 @@ pub async fn load_config(db_path: &Path) -> anyhow::Result<ServerConfig> {
         .map_err(|e| anyhow::anyhow!("{}", e))
 }
 
-/// The server
 #[derive(Clone)]
 pub struct Server {
     pub(crate) rpc: Arc<rpc::Runtime>,
@@ -64,11 +58,9 @@ pub struct Server {
     pub(crate) cage_coordinator: Arc<crate::cage::CageCoordinator>,
 }
 
-// Re-export types used by mod.rs
 use types::ActiveProfileState;
 
 impl Server {
-    /// The shared state a per-session engine runs on.
     pub(crate) fn engine_services(&self) -> session_engine::EngineServices {
         session_engine::EngineServices {
             tool_registry: self.tool_registry.clone(),
@@ -82,12 +74,10 @@ impl Server {
         }
     }
 
-    /// Create a new server
     pub async fn new(config: ServerConfig) -> anyhow::Result<Self> {
         Self::new_with_database(config, crate::runtime_config::default_database_path()?).await
     }
 
-    /// Create a server backed by an explicit SQLite database.
     pub async fn new_with_database(
         config: ServerConfig,
         db_path: impl AsRef<Path>,
@@ -101,27 +91,15 @@ impl Server {
         db_path: impl AsRef<Path>,
         runtime: crate::runtime_config::RuntimeConfig,
     ) -> anyhow::Result<Self> {
-        // One store: the runtime is resolved from the database row (and the
-        // built-in defaults) before anything else reads the configuration, so
-        // every consumer below sees a single, merged config.
         let mut runtime = runtime;
         runtime.apply_server_settings(&config)?;
 
-        // Create shared HTTP client. Provider connections use the transport
-        // policy: a socket the provider retired while idle is never reused, so a
-        // turn cannot die on a broken pipe.
         let builder = ri_sdk::transport::provider_client(Duration::from_secs(600))
             .connect_timeout(Duration::from_secs(30));
-        // Sandboxed tests cannot query macOS SystemConfiguration, and reqwest
-        // aborts the process on a NULL dynamic store rather than returning an
-        // error. Production keeps normal system proxy discovery.
         #[cfg(test)]
         let builder = builder.no_proxy();
         let http_client = builder.build().expect("Failed to build reqwest client");
 
-        // Open database BEFORE registry so extensions like kanban can check
-        // Open the database before constructing extensions so dependencies are
-        // available through explicit constructors/configuration.
         let db_path = db_path.as_ref();
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -129,8 +107,6 @@ impl Server {
         let db = db::Database::open(db_path).await?;
         let db = Arc::new(db);
 
-        // Seed the "General" workspace (P2 desktop plan §5.1) so legacy
-        // NewSession always has a home.
         let ws_store = crate::workspaces::WorkspaceStore::with_read_pool(
             db.pool().clone(),
             db.read_pool().clone(),
@@ -169,10 +145,6 @@ impl Server {
             cage_coordinator.register_worktree(&worktree).await;
         }
 
-        // Recover terminal metadata after an interrupted server process, and
-        // restore only the same worktree grants the parent already held. A run
-        // that was live then has no supervisor left to report it, so it leaves
-        // a notice queued for its parent rather than silence.
         alerts::announce_interrupted_runs(&db).await;
         for (child, parent) in sqlx::query_as::<_, (String, String)>(
             "SELECT session_id, parent_session_id FROM subagent_runs",
@@ -187,8 +159,6 @@ impl Server {
 
         let usage_store = crate::usage_tracking::UsageStore::new(db.pool().clone()).await;
 
-        // Session maps exist before the tool registry so the subagents tool can
-        // be handed the sink it needs to report a finished run back to its parent.
         let sessions: SessionHub = SessionHub::new();
         let subscriber_map: Arc<
             RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>,
@@ -202,7 +172,6 @@ impl Server {
             subscriber_map.clone(),
         ));
 
-        // Build the tool registry after loading persisted configuration.
         let mut tool_registry =
             crate::extensions::default_registry_with_cage(cage_coordinator.clone())
                 .map_err(|e| anyhow::anyhow!("Failed to create tool registry: {}", e))?;
@@ -212,8 +181,6 @@ impl Server {
             )))
             .map_err(|e| anyhow::anyhow!("Failed to register browser tool: {e}"))?;
 
-        // `web_search` calls Serper from this process, so the key stays out of
-        // the caged session's environment and reachable only through the tool.
         tool_registry
             .register(Box::new(crate::extensions::serper::SerperExtension::new(
                 db.clone(),
@@ -221,23 +188,16 @@ impl Server {
             )))
             .map_err(|e| anyhow::anyhow!("Failed to register web_search tool: {e}"))?;
 
-        // `web_fetch` holds no credential; it registers here because its
-        // JavaScript fallback drives the desktop browser panel, which only the
-        // server's event channel can reach.
         tool_registry
             .register(Box::new(
                 crate::extensions::web_fetch::WebFetchExtension::new(db.clone()),
             ))
             .map_err(|e| anyhow::anyhow!("Failed to register web_fetch tool: {e}"))?;
 
-        // Children inherit only caged bash and execution progress, not delegation
-        // or interactive browser control. Their conversations remain independent.
         let child_registry = Arc::new(
             crate::extensions::default_registry_with_cage(cage_coordinator.clone())
                 .map_err(|e| anyhow::anyhow!("Failed to create subagent registry: {e}"))?,
         );
-        // A child runs as a first-class session on this registry, with the
-        // server's maps so it is visible while it works.
         let host = crate::server::session_host::SessionHost::new(
             session_engine::EngineServices {
                 tool_registry: child_registry.clone(),
@@ -273,8 +233,6 @@ impl Server {
         let model_config = config.model.clone();
         let api_key = config.model.api_key.clone();
 
-        // Containment: ri-cage only. Audit feed runs regardless — it only
-        // forwards events once ripd is writing them.
         let cage_config = cage_coordinator.config().await;
         if cage_coordinator.is_available() {
             log::info!("Containment: {}", cage_coordinator.backend_name());
@@ -304,7 +262,6 @@ impl Server {
         })
     }
 
-    /// Run the standalone server with graceful shutdown on SIGTERM/SIGINT.
     pub async fn run(self) -> anyhow::Result<()> {
         let listener = tokio::net::TcpListener::bind(&self.config.bind_addr).await?;
         self.serve_with_shutdown(listener, async {
@@ -319,17 +276,12 @@ impl Server {
         .await
     }
 
-    /// Serve on a caller-owned listener. Embedded hosts control shutdown and
-    /// retain ownership of their process signal handlers.
     pub async fn serve_with_shutdown(
         self,
         listener: tokio::net::TcpListener,
         shutdown: impl std::future::Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
         log::info!("ri Server listening on {}", listener.local_addr()?);
-        // Warm the registered projects as soon as the server knows about them.
-        // A refresh costs two network round trips, so starting it at boot is what
-        // keeps the first new session after a launch off the network entirely.
         {
             let db = self.db.clone();
             let token = crate::workspaces::github::read_token(&self.runtime.github);
@@ -337,9 +289,6 @@ impl Server {
                 crate::workspaces::session_worktrees::prefetch_registered(db.as_ref(), token).await;
             }));
         }
-        // NOTE: boot no longer creates ~/.ri/uploads — uploaded files live at
-        // the registered workspace root. ~/.ri/uploads remains a read-only
-        // fallback in file_serve_handler until the live-cleanup task.
         let app = Router::new()
             .route("/v2/rpc", get(rpc::handler))
             .route("/v2/rpc/schema", get(rpc::schema_handler))
@@ -368,8 +317,6 @@ impl Server {
     }
 }
 
-/// Serve one explicitly workspace-scoped file. Host paths and global temp
-/// discovery are intentionally unsupported.
 async fn file_serve_handler(
     State(server): State<Server>,
     AxumPath(path): AxumPath<String>,
@@ -407,7 +354,6 @@ async fn file_serve_handler(
     (StatusCode::NOT_FOUND, "File not found").into_response()
 }
 
-/// WebSocket handler
 pub(crate) async fn subscribe_to_session(
     map: &RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>,
     session_id: &str,
@@ -415,8 +361,6 @@ pub(crate) async fn subscribe_to_session(
 ) {
     let mut guard = map.write().await;
     let entry = guard.entry(session_id.to_string()).or_default();
-    // Remove any existing sender pointing to the same channel before pushing
-    // a new one. Prevents duplicate sender entries on reconnection.
     entry.retain(|s| !s.same_channel(&tx));
     entry.push(tx);
 }
@@ -463,7 +407,6 @@ pub(crate) async fn broadcast_to_session(
     };
     let mut sub = map.write().await;
     if let Some(senders) = sub.get_mut(session_id) {
-        // Prune dead senders (closed channels) during broadcast.
         senders.retain(|sender| sender.send(batch.clone()).is_ok());
         if senders.is_empty() {
             sub.remove(session_id);
@@ -488,51 +431,35 @@ pub(crate) fn provider_label_for_api_url(api_url: &str) -> String {
     }
 }
 
-// ---- Upload, delete, balance, and file index moved to WS dispatch handlers ----
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::sync::mpsc;
 
-    /// Verify that dead senders are correctly pruned from subscriber Vecs
-    /// using the same retain-with-send pattern used by broadcast functions.
-    /// This simulates a WebSocket connection that has been dropped (receiver
-    /// goes away), confirming the Vec is properly cleaned up rather than
-    /// holding the dead sender indefinitely.
     #[tokio::test]
     async fn test_prune_dead_subscriber_sender() {
-        // Create a live channel pair
         let (tx, mut rx) = mpsc::unbounded_channel::<ServerMessage>();
 
         let mut senders: Vec<mpsc::UnboundedSender<ServerMessage>> = vec![tx.clone()];
 
-        // Create a dummy message to send
         let msg = ServerMessage::processing_status("s", true, 0);
 
-        // Live sender should survive retain
         senders.retain(|s| s.send(msg.clone()).is_ok());
         assert_eq!(senders.len(), 1, "live sender should be retained");
 
-        // Consume the message so rx doesn't block the drop
         let _ = rx.recv().await;
 
-        // Drop the receiver, simulating a disconnected WebSocket
         drop(rx);
 
-        // Now the sender should fail to send and be pruned
         senders.retain(|s| s.send(msg.clone()).is_ok());
         assert_eq!(senders.len(), 0, "dead sender should be pruned");
     }
 
-    /// Verify that subscribe_to_session deduplicates same-channel senders
-    /// using same_channel comparison before pushing.
     #[tokio::test]
     async fn test_subscribe_dedup_same_channel() {
         let map = RwLock::new(HashMap::new());
         let (tx, _rx) = mpsc::unbounded_channel::<ServerMessage>();
 
-        // Subscribe the same sender twice to the same session
         subscribe_to_session(&map, "session-1", tx.clone()).await;
         subscribe_to_session(&map, "session-1", tx.clone()).await;
 

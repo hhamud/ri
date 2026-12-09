@@ -8,7 +8,6 @@ struct SessionIdRow {
     id: String,
 }
 
-/// Returned by list_sessions() — session metadata for the frontend drawer.
 #[derive(Debug, Clone, serde::Serialize, FromRow)]
 pub struct SessionSummary {
     #[sqlx(rename = "id")]
@@ -21,10 +20,8 @@ pub struct SessionSummary {
     pub created: String,
     #[sqlx(default)]
     pub workspace_id: String,
-    /// True when the session's `archived_at` is set.
     #[sqlx(default)]
     pub archived: bool,
-    /// Serialized `SessionAccessPolicy` JSON (empty means default Workspace mode).
     #[sqlx(default)]
     pub access_policy_json: String,
 }
@@ -33,8 +30,6 @@ pub struct SessionSummary {
 pub trait SessionRepository {
     async fn upsert_session(&self, id: &str, title: &str) -> Result<(), sqlx::Error>;
 
-    /// Set the title only when the session still exists and has no title.
-    /// Returns whether a row was updated.
     async fn set_session_title_if_empty(
         &self,
         session_id: &str,
@@ -45,57 +40,40 @@ pub trait SessionRepository {
 
     async fn get_session_ids(&self) -> Result<Vec<String>, sqlx::Error>;
 
-    /// Get session info for display.
     async fn list_sessions(&self) -> Result<Vec<SessionSummary>, sqlx::Error>;
 
-    /// Toggle the is_pinned flag for a session. Returns the new state.
     async fn toggle_pin(&self, session_id: &str) -> Result<bool, sqlx::Error>;
-    /// Ensure a session record exists (bound to the "general" workspace).
     async fn ensure_session(&self, session_id: &str);
 
-    /// Ensure a session record exists bound to a specific workspace.
     async fn ensure_session_in_workspace(
         &self,
         session_id: &str,
         workspace_id: &str,
     ) -> Result<(), sqlx::Error>;
 
-    /// Check if a session exists in the DB.
     async fn session_exists(&self, session_id: &str) -> bool;
-    /// Get a session's workspace ID from the database.
     async fn get_session_workspace(&self, session_id: &str) -> Option<String>;
-    /// Move a session to another workspace (used by tests; sessions are
-    /// normally bound at creation and immovable).
     async fn set_session_workspace(
         &self,
         session_id: &str,
         workspace_id: &str,
     ) -> Result<(), sqlx::Error>;
-    /// Archive/unarchive a session (plan §5.1: archivable, stays visible).
     async fn set_session_archived(
         &self,
         session_id: &str,
         archived: bool,
     ) -> Result<(), sqlx::Error>;
-    /// Archive every named session in one statement (a parent and the lineage
-    /// delegated to it). Ids that name no session are not matched.
     async fn archive_sessions(&self, session_ids: &[String]) -> Result<(), sqlx::Error>;
-    /// True when a session is archived.
     async fn session_archived(&self, session_id: &str) -> Option<bool>;
-    /// Load a session's persisted execution access policy (defaults to Workspace).
     async fn get_session_access_policy(
         &self,
         session_id: &str,
     ) -> ri_sdk::protocol::SessionAccessPolicy;
-    /// Persist a session's execution access policy.
     async fn set_session_access_policy(
         &self,
         session_id: &str,
         policy: &ri_sdk::protocol::SessionAccessPolicy,
     ) -> Result<(), sqlx::Error>;
-    /// Sessions delegated beneath this one, parents before children: the
-    /// sessions in `subagent_runs` whose lineage walks back to `session_id`.
-    /// Empty for a session nothing was delegated to.
     async fn delegated_descendants(&self, session_id: &str) -> Result<Vec<String>, sqlx::Error>;
 }
 
@@ -157,7 +135,6 @@ impl SessionRepository for Database {
         Ok(rows.into_iter().map(|r| r.id).collect())
     }
 
-    /// Get session info for display.
     async fn list_sessions(&self) -> Result<Vec<SessionSummary>, sqlx::Error> {
         sqlx::query_as::<_, SessionSummary>(
             "SELECT id, profile_id, title, is_pinned, updated_at, created_at, workspace_id, \
@@ -168,15 +145,12 @@ impl SessionRepository for Database {
         .await
     }
 
-    /// Toggle the is_pinned flag for a session. Returns the new state.
     async fn toggle_pin(&self, session_id: &str) -> Result<bool, sqlx::Error> {
-        // Ensure the row exists
         sqlx::query("INSERT OR IGNORE INTO sessions (id, profile_id, title) VALUES (?, '', '')")
             .bind(session_id)
             .execute(&self.pool)
             .await?;
 
-        // Toggle: flip 0→1, 1→0
         sqlx::query(
             "UPDATE sessions SET is_pinned = CASE WHEN is_pinned = 0 THEN 1 ELSE 0 END, updated_at = datetime('now') WHERE id = ?",
         )
@@ -191,7 +165,6 @@ impl SessionRepository for Database {
         Ok(pinned != 0)
     }
 
-    /// Ensure a session record exists.
     async fn ensure_session(&self, session_id: &str) {
         if let Err(e) = self
             .ensure_session_in_workspace(session_id, "general")
@@ -218,7 +191,6 @@ impl SessionRepository for Database {
         Ok(())
     }
 
-    /// Check if a session exists in the DB.
     async fn session_exists(&self, session_id: &str) -> bool {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sessions WHERE id = ?")
             .bind(session_id)
@@ -228,7 +200,6 @@ impl SessionRepository for Database {
             .unwrap_or(false)
     }
 
-    /// Get a session's workspace ID from the database.
     async fn get_session_workspace(&self, session_id: &str) -> Option<String> {
         sqlx::query_scalar::<_, String>("SELECT workspace_id FROM sessions WHERE id = ?")
             .bind(session_id)
@@ -270,9 +241,6 @@ impl SessionRepository for Database {
         Ok(())
     }
 
-    /// Archive a whole lineage in one statement. One round trip is what keeps a
-    /// parent's archive instant no matter how many sessions were delegated to
-    /// it; ids that name no session are simply not matched.
     async fn archive_sessions(&self, session_ids: &[String]) -> Result<(), sqlx::Error> {
         if session_ids.is_empty() {
             return Ok(());
@@ -336,8 +304,6 @@ impl SessionRepository for Database {
     }
 
     async fn delegated_descendants(&self, session_id: &str) -> Result<Vec<String>, sqlx::Error> {
-        // `UNION` (not `UNION ALL`) so a malformed lineage that walks back into
-        // itself terminates instead of returning cycles forever.
         let rows: Vec<SessionIdRow> = sqlx::query_as::<_, SessionIdRow>(
             "WITH RECURSIVE tree(session_id, depth) AS (
                  SELECT session_id, 0 FROM subagent_runs WHERE parent_session_id = ?
@@ -355,9 +321,6 @@ impl SessionRepository for Database {
 }
 
 impl Database {
-    /// The workspace's current context.md for a session ("" when the session
-    /// is not bound to a workspace or the workspace has no context yet).
-    /// Used by the session engine to preload context into new sessions.
     pub async fn load_session_workspace_context(&self, session_id: &str) -> String {
         sqlx::query_scalar::<_, String>(
             "SELECT w.context_md FROM sessions s
@@ -372,10 +335,6 @@ impl Database {
         .unwrap_or_default()
     }
 
-    /// Read `agents.md` from the session's registered workspace root.
-    /// Empty when the session has no workspace, the workspace has no
-    /// `root_dir`, or the file is missing. Never falls back to a profile
-    /// system_prompt.
     pub async fn load_session_workspace_agents_md(&self, session_id: &str) -> String {
         use crate::server::db::session::SessionRepository;
         let Some(ws_id) = self.get_session_workspace(session_id).await else {
@@ -472,9 +431,6 @@ mod tests {
         assert_eq!(s.title, "Hello world");
     }
 
-    /// R7, R10: archiving flips exactly the target session's flag and the
-    /// `SessionsList` source (list_sessions) reflects it; unarchiving clears
-    /// it. No other session's flag, title, or existence changes.
     #[tokio::test]
     async fn archive_flips_one_session_flag_and_leaves_others_intact() {
         let (db, _dir) = test_db().await;
@@ -530,9 +486,6 @@ mod tests {
         );
     }
 
-    /// Lineage is what the archive cascade walks: descendants walk back to the
-    /// session that delegated them, parents come first so an outermost child is
-    /// archived before its own children, and unrelated sessions stay out.
     #[tokio::test]
     async fn delegated_descendants_walk_lineage_parents_first() {
         let (db, _dir) = test_db().await;

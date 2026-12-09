@@ -1,4 +1,3 @@
-//! Managed Git checkout lifecycle for project sessions.
 use crate::server::db::Database;
 use anyhow::{Context, Result};
 use base64::Engine as _;
@@ -8,35 +7,14 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
-/// Refreshing the default branch must not stall session creation when the
-/// remote is slow or unreachable.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A default-branch refresh this recent is reused instead of asking the remote
-/// again. Creating a session must not cost a network round trip every time, and
-/// a burst of new sessions (or a prefetch immediately before one) would
-/// otherwise fetch the same branch once per session. The window is therefore
-/// also the bound on how far behind the remote a forked session can be.
 const REFRESH_TL: Duration = Duration::from_secs(60);
 
-/// How long a session creation lets a refresh it overlaps finish after the
-/// checkout. A refresh needs two round trips to the remote — measured at ~400 ms
-/// to GitHub from here, where one request's first byte alone costs ~190 ms - so
-/// waiting for it is the difference between an instant session and a visibly
-/// slow one. This window only decides whether a refresh that is already in
-/// flight may still be folded into the session: a refresh that misses it leaves
-/// the session on the commit already on disk and lands in the cache for the
-/// next one, so no outcome depends on the clock.
 const REFRESH_GRACE: Duration = Duration::from_millis(50);
 
-/// Warming is best effort: a session that arrives while a prefetch runs shares
-/// its fetch, so a prefetch gives up well before the budget a session creation
-/// is allowed. The refresh itself keeps running after a waiter gives up.
 const PREFETCH_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The commit a refresh resolved, or the reason it could not. Shared with every
-/// waiter through a [`watch`] channel, which lets a caller look at the result
-/// without consuming it and without cancelling the fetch when it stops waiting.
 type Outcome = Result<String, String>;
 
 struct Refresh {
@@ -44,17 +22,12 @@ struct Refresh {
     at: Instant,
 }
 
-/// Refresh state of one remote-tracking branch: the last commit a refresh
-/// resolved, and the refresh currently running, if any. Sharing the running
-/// refresh is what keeps concurrent session creations down to a single fetch.
 #[derive(Default)]
 struct SlotState {
     last: Option<Refresh>,
     in_flight: Option<watch::Receiver<Option<Outcome>>>,
 }
 
-/// One slot per repository and remote-tracking ref. The outer map hands out the
-/// slot; the slot's own lock guards its state.
 type RefreshSlot = std::sync::Arc<tokio::sync::Mutex<SlotState>>;
 
 fn refresh_slots() -> &'static tokio::sync::Mutex<std::collections::HashMap<String, RefreshSlot>> {
@@ -68,13 +41,10 @@ async fn refresh_slot(key: String) -> RefreshSlot {
     refresh_slots().lock().await.entry(key).or_default().clone()
 }
 
-/// Render a slot key for a repository and its remote-tracking ref.
 fn refresh_key(common: &Path, tracking: &str) -> String {
     format!("{}|{tracking}", common.display())
 }
 
-/// Drop the cached refresh for one ref, so a test can reach the branch where the
-/// window has passed without waiting it out. Nothing outside tests uses this.
 #[cfg(test)]
 pub(crate) async fn forget_refresh(common: &Path, tracking: &str) {
     refresh_slots()
@@ -83,8 +53,6 @@ pub(crate) async fn forget_refresh(common: &Path, tracking: &str) {
         .remove(&refresh_key(common, tracking));
 }
 
-/// Test-only view of what the cache holds, so a handler test can wait for a
-/// prefetch without reaching into the map.
 #[cfg(test)]
 pub(crate) async fn cached_refresh(common: &Path, tracking: &str) -> Option<String> {
     let slot = {
@@ -102,7 +70,6 @@ fn command(dir: &Path) -> tokio::process::Command {
         .arg(dir)
         .kill_on_drop(true)
         .stdin(Stdio::null());
-    // A server launched from a Git hook must not inherit its index/repository.
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
             command.env_remove(key);
@@ -143,9 +110,6 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String> {
     run(command(dir), args, Duration::from_secs(120)).await
 }
 
-/// Git that may talk to a remote. Credentials never reach the remote URL or
-/// the repository config: a GitHub token is scoped to github.com, and
-/// inherited credential helpers are disabled so a fetch cannot prompt.
 async fn git_remote(dir: &Path, args: &[&str], token: Option<&str>) -> Result<String> {
     let mut command = command(dir);
     command.args([
@@ -193,9 +157,6 @@ async fn default_remote(root: &Path) -> Option<String> {
     remotes.first().map(|remote| remote.to_string())
 }
 
-/// The remote's default branch, preferring the local symbolic ref so the
-/// common case needs no extra round trip. Falls back to main/master when the
-/// remote cannot be asked (offline, no credentials).
 async fn default_branch(root: &Path, remote: &str, token: Option<&str>) -> Option<String> {
     let prefix = format!("{remote}/");
     if let Ok(head) = git(
@@ -259,14 +220,11 @@ async fn default_branch(root: &Path, remote: &str, token: Option<&str>) -> Optio
     None
 }
 
-/// What a caller may do about the commit for a remote-tracking branch: it is
-/// already known, or a refresh is running whose result the caller can share.
 enum Awaiting {
     Ready(String),
     InFlight(watch::Receiver<Option<Outcome>>),
 }
 
-/// Fetch `branch` from `remote` and point its remote-tracking ref at it.
 async fn fetch_default(
     root: &Path,
     remote: &str,
@@ -302,12 +260,6 @@ async fn fetch_default(
     .with_context(|| format!("no commit for {remote}/{branch}"))
 }
 
-/// Answer from the cache, join a refresh that is already running, or start one.
-///
-/// Keeping the fetch in a spawned task rather than in the caller's own future is
-/// what lets a session creation stop waiting for a slow remote without killing
-/// the fetch: the refresh still lands in the cache, so the session after next
-/// forks it, and a session that gave up never leaves a half-run fetch behind.
 async fn begin_refresh(
     root: &Path,
     common: &Path,
@@ -342,8 +294,6 @@ async fn begin_refresh(
             .await
             .map_err(|error| format!("{error:#}"));
         if let Err(error) = &outcome {
-            // A session that gave up on this refresh is long gone; the error is
-            // still worth recording, since the next session will ask again.
             log::debug!("refresh {tracking}: {error}");
         }
         let slot = refresh_slot(key).await;
@@ -361,7 +311,6 @@ async fn begin_refresh(
     Awaiting::InFlight(receiver)
 }
 
-/// Watch a refresh until it publishes a result, for at most `patience`.
 async fn settle(
     mut refresh: watch::Receiver<Option<Outcome>>,
     patience: Duration,
@@ -381,10 +330,6 @@ async fn settle(
     .ok()
 }
 
-/// Make `refs/remotes/<remote>/<branch>` current and return its commit, waiting
-/// as long as a fetch takes. A refresh younger than [`REFRESH_TL`] is reused: the
-/// caller gets the commit that refresh resolved, with no network traffic and no
-/// second `git` process.
 async fn refreshed_default(
     root: &Path,
     common: &Path,
@@ -402,7 +347,6 @@ async fn refreshed_default(
     }
 }
 
-/// Resolve `root`'s remote and default branch and refresh that branch.
 async fn refresh_default_branch(root: &Path, common: &Path, token: Option<&str>) -> Result<()> {
     let Some(remote) = default_remote(root).await else {
         return Ok(());
@@ -414,9 +358,6 @@ async fn refresh_default_branch(root: &Path, common: &Path, token: Option<&str>)
     Ok(())
 }
 
-/// The remote's default branch and the commit the repository already has for it,
-/// read from local refs alone: naming the branch and its commit must not cost a
-/// round trip when both answers are already on disk.
 async fn local_default_branch(root: &Path, remote: &str) -> Option<(String, String)> {
     let prefix = format!("{remote}/");
     let refs = git(
@@ -460,30 +401,15 @@ async fn local_default_branch(root: &Path, remote: &str) -> Option<(String, Stri
     Some((branch, commit.to_string()))
 }
 
-/// The commit a new session forks, decided without waiting on the network.
-///
-/// New sessions fork the latest default-branch commit, not whatever the
-/// registered checkout happens to have checked out (which may be a stale local
-/// main or an unrelated branch). A repository with no remote has no other
-/// main-like commit, so it forks its local HEAD.
 enum Base {
-    /// Already refreshed: fork this and ask nothing.
     Fresh(String),
-    /// Fork this now; a refresh is running that may supersede it.
     Optimistic {
         commit: String,
         refresh: watch::Receiver<Option<Outcome>>,
     },
-    /// Nothing local to fork: the refresh has to land first.
     Pending(watch::Receiver<Option<Outcome>>),
 }
 
-/// Decide the base and get a refresh moving, without awaiting the network.
-///
-/// The refresh is what makes a fork current, and it is also the only part of
-/// session creation that talks to the remote. It is therefore started here and
-/// awaited by the caller only as long as [`REFRESH_GRACE`] allows, so the time
-/// it needs overlaps the worktree checkout instead of adding to it.
 async fn plan_base(root: &Path, common: &Path, head: &str, token: Option<&str>) -> Result<Base> {
     let Some(remote) = default_remote(root).await else {
         return Ok(Base::Fresh(head.to_string()));
@@ -510,8 +436,6 @@ async fn plan_base(root: &Path, common: &Path, head: &str, token: Option<&str>) 
     )
 }
 
-/// Resolve a registered project to its canonical root and common Git directory,
-/// or `None` when it is not a non-bare Git checkout.
 async fn project_dirs(root: &Path) -> Result<Option<(PathBuf, PathBuf)>> {
     if !root.ancestors().any(|dir| dir.join(".git").exists())
         || (root.join("HEAD").is_file() && root.join("objects").is_dir())
@@ -527,9 +451,6 @@ async fn project_dirs(root: &Path) -> Result<Option<(PathBuf, PathBuf)>> {
     Ok(Some((root, Path::new(&common).canonicalize()?)))
 }
 
-/// Refresh a project's default branch so the next session in it forks without
-/// waiting on the network. Best effort: the session that follows reports its own
-/// errors, and a client that never opens a session wastes one fetch.
 pub(crate) fn prefetch(root: &Path, token: Option<String>) -> tokio::task::JoinHandle<()> {
     let root = root.to_path_buf();
     tokio::spawn(async move {
@@ -545,9 +466,6 @@ pub(crate) fn prefetch(root: &Path, token: Option<String>) -> tokio::task::JoinH
     })
 }
 
-/// Refresh every registered project in the background. Called when a client asks
-/// what is running: the app is in use, so warming now keeps the next new session
-/// free of network latency.
 pub(crate) async fn prefetch_registered(db: &Database, token: Option<String>) {
     use crate::workspaces::WorkspaceStore;
     let store = WorkspaceStore::new(db.pool().clone(), WorkspaceStore::default_base_dir());
@@ -575,8 +493,6 @@ async fn warm(root: &Path, token: Option<&str>) -> Result<()> {
     refresh_default_branch(&root, &common, token).await
 }
 
-/// Git errors quote the remote URL, which may carry a token; keep it out of
-/// messages that reach the client.
 fn redact(error: anyhow::Error, token: Option<&str>) -> String {
     match token {
         Some(token) => format!("{error:#}").replace(token, "[redacted]"),
@@ -584,24 +500,12 @@ fn redact(error: anyhow::Error, token: Option<&str>) -> String {
     }
 }
 
-/// Undo a half-made session: the checkout and the branch created with it, so a
-/// creation that fails leaves neither behind.
 async fn discard_worktree(root: &Path, checkout: &Path, branch: &str) {
     let path = checkout.to_str().unwrap_or_default();
     let _ = git(root, &["worktree", "remove", "--force", path]).await;
     let _ = git(root, &["branch", "--delete", "--force", branch]).await;
 }
 
-/// Provision before creating/publishing any session rows. Only registered
-/// Git projects opt in; old sessions and the unregistered General cwd do not.
-///
-/// The session forks the newest default-branch commit the repository already
-/// has, and the refresh that keeps that current runs underneath the checkout: a
-/// refresh needs two network round trips (~400 ms to GitHub here), so a session
-/// that waited for one could never be instant. A refresh that lands inside the
-/// checkout is folded in; one that lands later is cached for the next session.
-/// Only a repository with no default branch on disk waits for the network,
-/// because only then is there nothing to fork.
 pub(crate) async fn provision(
     root: &Path,
     session_id: &str,
@@ -615,8 +519,6 @@ pub(crate) async fn provision(
         return Ok(None);
     }
     let root = root.canonicalize().context("resolve project directory")?;
-    // One `git` invocation answers all three questions: each extra process costs
-    // more than the answer it carries.
     let resolved = git(
         &root,
         &[
@@ -636,8 +538,6 @@ pub(crate) async fn provision(
         .context("Git project has no common directory")?;
     let head = resolved.next().context("Git project has no commit")?;
     let common = Path::new(common_dir).canonicalize()?;
-    // Deciding the base also starts the refresh, so the fetch runs while the
-    // worktree below is checked out rather than before it.
     let planned = plan_base(&root, &common, head, token).await?;
     let subdir = root
         .strip_prefix(Path::new(repo_dir))
@@ -648,7 +548,6 @@ pub(crate) async fn provision(
     let branch = format!("ri/session-{session_id}");
     let (base, refresh) = match planned {
         Base::Fresh(commit) => (commit, None),
-        // Nothing on disk to fork: this session is the one that has to wait.
         Base::Pending(refresh) => match settle(refresh, FETCH_TIMEOUT).await {
             Some(Ok(commit)) => (commit, None),
             Some(Err(error)) => return Err(anyhow::anyhow!(error)),
@@ -670,11 +569,6 @@ pub(crate) async fn provision(
         ],
     )
     .await?;
-    // A refresh that lands inside the checkout is still honoured: the worktree is
-    // untouched, so catching up costs a reset instead of a second session. One
-    // that fails or is still running leaves the session on the commit that was
-    // already on disk — `begin_refresh` logs the failure and the next session asks
-    // again - because a remote that cannot be reached must not cost the session.
     let (fresh, git_dir) = tokio::join!(
         async {
             match refresh {
@@ -742,8 +636,6 @@ pub(crate) struct SessionWorktree {
 impl SessionWorktree {
     pub(crate) fn working_dir(&self) -> PathBuf {
         let checkout = Path::new(&self.checkout_dir);
-        // `join("")` would leave a trailing separator, and callers compare
-        // this path with the one the archive notice prints.
         if self.subdir.is_empty() {
             checkout.to_path_buf()
         } else {
@@ -762,7 +654,6 @@ impl SessionWorktree {
             },
         };
         let mut rules = vec![
-            // Subdirectory projects still need Git's checkout root.
             FsRule {
                 path: self.checkout_dir.clone(),
                 mode: FsMode::all(),
@@ -783,8 +674,6 @@ impl SessionWorktree {
         ] {
             rules.push(rule(common.join(path), false));
         }
-        // Never grant the common Git ancestor: it contains sibling checkouts
-        // and their private worktree administration/index files.
         rules
     }
 
@@ -796,7 +685,6 @@ impl SessionWorktree {
         Ok(())
     }
 
-    /// Verify ownership before Git is allowed to remove or reuse a directory.
     async fn validate(&self) -> Result<()> {
         let checkout = Path::new(&self.checkout_dir);
         anyhow::ensure!(
@@ -822,7 +710,6 @@ impl SessionWorktree {
         Ok(())
     }
 
-    /// Returns a retention reason, or None when the checkout was removed.
     pub(crate) async fn archive(&self) -> Result<Option<String>> {
         let checkout = Path::new(&self.checkout_dir);
         if !checkout.try_exists()? {
@@ -852,7 +739,6 @@ impl SessionWorktree {
                 "checkout has switched branches or detached HEAD".into(),
             ));
         }
-        // Git's own second dirty check closes the gap after status; no force.
         git(
             Path::new(&self.repo_dir),
             &["worktree", "remove", &self.checkout_dir],
@@ -886,8 +772,6 @@ impl SessionWorktree {
         Ok(())
     }
 
-    /// Before a session is published no agent can have written here. Roll
-    /// back only this attempt's clean checkout; never force a removal.
     pub(crate) async fn rollback(&self) {
         if let Err(error) = self.archive().await {
             log::error!("rollback session worktree {}: {error:#}", self.checkout_dir);
@@ -931,9 +815,6 @@ mod tests {
     #[tokio::test]
     async fn provision_forks_the_refreshed_default_branch() {
         let tmp = tempfile::tempdir().unwrap();
-        // Enough files that the checkout is slower than a fetch from the local
-        // remote: the refresh then lands while the worktree is being checked
-        // out, which is the case this test is about.
         let project = remote_project(tmp.path(), 1200).await;
 
         let worktree = provision(&project.registered, "session-1", None)
@@ -957,18 +838,10 @@ mod tests {
         );
     }
 
-    /// A repository that has a remote must be refreshed before a session can
-    /// fork it. Quietly forking the last fetched commit would create sessions
-    /// from an old commit while reporting success, which is the bug this
-    /// The refresh is the only source of a base when nothing is on disk, so a
-    /// failure there still refuses the session: waiting for the network is
-    /// unavoidable in exactly this case.
     #[tokio::test]
     async fn provision_refuses_a_session_when_it_has_nothing_to_fork() {
         let tmp = tempfile::tempdir().unwrap();
         let project = remote_project(tmp.path(), 0).await;
-        // The default branch is still named locally, but its commit is gone, so
-        // only a refresh can supply a base - and the remote is unreachable.
         test_git(&project.registered, &["update-ref", "-d", TRACKING]).await;
         break_remote(&project.registered).await;
 
@@ -995,8 +868,6 @@ mod tests {
         );
     }
 
-    /// A remote that cannot be reached must not cost the session: the fork comes
-    /// from the default branch already on disk, and the failure is only logged.
     #[tokio::test]
     async fn an_unreachable_remote_still_forks_the_default_branch_on_disk() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1034,8 +905,6 @@ mod tests {
         );
     }
 
-    /// A registered clone of a bare origin plus a second clone that authored a
-    /// newer `main`: the state of a checkout whose remote has moved on.
     struct RemoteProject {
         registered: PathBuf,
         latest: String,
@@ -1105,8 +974,6 @@ mod tests {
         }
     }
 
-    /// Detach the remote so any further fetch fails: a session that still works
-    /// can only have reused a refresh it already had.
     async fn break_remote(registered: &Path) {
         test_git(
             registered,
@@ -1125,9 +992,6 @@ mod tests {
         test_git(Path::new(&worktree.checkout_dir), &["rev-parse", "HEAD"]).await
     }
 
-    /// Creating several sessions in a row must not fetch the same branch once
-    /// per session: the refresh is reused, so a session created while the remote
-    /// is unreachable still forks the commit that refresh resolved.
     #[tokio::test]
     async fn provision_reuses_a_refresh_inside_the_window() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1159,10 +1023,6 @@ mod tests {
         );
     }
 
-    /// Reuse is bounded in time: once the refresh is older than the window, the
-    /// remote is asked again, and an unreachable remote refuses the session
-    /// Reuse is bounded in time: once the window has passed the remote is asked
-    /// again, and sessions fork the branch as the remote now has it.
     #[tokio::test]
     async fn an_expired_refresh_asks_the_remote_again() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1176,7 +1036,6 @@ mod tests {
             "the first refresh resolves the remote's main"
         );
 
-        // The remote moves on after the refresh was taken.
         let author = tmp.path().join("author");
         commit(&author, "src/file.txt", "newest main\n", "newest main").await;
         test_git(&author, &["push", "origin", "main"]).await;
@@ -1203,8 +1062,6 @@ mod tests {
         );
     }
 
-    /// The point of warming a project: the session that follows forks the commit
-    /// the prefetch resolved, with no network traffic of its own.
     #[tokio::test]
     async fn prefetch_warms_the_default_branch_for_the_next_session() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1228,8 +1085,6 @@ mod tests {
         );
     }
 
-    /// A prefetch over a project that is not a manageable Git checkout is a
-    /// no-op, the same way session creation ignores it.
     #[tokio::test]
     async fn prefetch_ignores_plain_directories() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1242,9 +1097,6 @@ mod tests {
         assert!(cached_refresh(&plain, TRACKING).await.is_none());
     }
 
-    /// Make every fetch from `registered`'s remote take `sleep` seconds before
-    /// answering, optionally failing once it does. A session can only be fast in
-    /// the face of this by not waiting for the refresh.
     async fn slow_remote(base: &Path, registered: &Path, sleep: u32, serve: bool) {
         use std::os::unix::fs::PermissionsExt;
         let helper = base.join("slow-upload-pack");
@@ -1266,9 +1118,6 @@ mod tests {
         .await;
     }
 
-    /// A refresh slower than the grace must not hold up the session: it keeps
-    /// running in the background, and the session forks the newest default-branch
-    /// commit the repository already had instead of waiting for a round trip.
     #[tokio::test]
     async fn a_slow_refresh_does_not_delay_the_session() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1292,9 +1141,6 @@ mod tests {
         );
     }
 
-    /// Giving up on a refresh must not cancel it. The fetch that outlived the
-    /// session lands in the cache, so the next session forks the refreshed commit
-    /// without a round trip of its own.
     #[tokio::test]
     async fn a_refresh_outlives_the_session_that_gave_up_on_it() {
         let tmp = tempfile::tempdir().unwrap();

@@ -1,6 +1,3 @@
-//! Model and profile dispatch handlers — model selection, thinking level,
-//! token/temperature settings, agent/profile switching, and model listing.
-
 use super::super::db::provider::ProvidersRepository;
 use super::super::helpers::*;
 use super::super::types::{ActiveModelState, ActiveProfileState};
@@ -12,21 +9,11 @@ use ri_sdk::{
 use ri_session::SessionManager;
 use std::sync::Arc;
 
-// ---------------------------------------------------------------------------
-// Model listing
-// ---------------------------------------------------------------------------
-
 pub(crate) async fn handle_get_models(
     ctx: &DispatchCtx<'_>,
     active_model: &mut ActiveModelState,
     api_key: &Option<String>,
 ) {
-    // Resolve the provider we should talk to. Prefer the name already
-    // on the active model; if it's the generic "local-openai-compatible"
-    // placeholder (or any other unmatched label), fall back to matching
-    // the active URL against configured providers. This keeps the picker
-    // correctly labeled when the active model came from [model] config
-    // rather than a session/provider selection.
     let maybe_provider = if let Some(p) = ctx.db.resolve_provider(&active_model.provider).await {
         Some(p)
     } else {
@@ -40,14 +27,10 @@ pub(crate) async fn handle_get_models(
 
     match maybe_provider {
         Some(p) => {
-            // Keep the active model label in sync with the resolved provider.
             if active_model.provider != p.name {
                 active_model.provider = p.name.clone();
             }
 
-            // Serve the cached catalog for *every* LLM provider so the
-            // model picker shows all configured endpoints, not just the
-            // active one. Replace any stale entries per provider.
             let mut all_models: Vec<ri_sdk::protocol::ModelSummaryData> = ctx
                 .db
                 .get_all_llm_cached_models()
@@ -57,8 +40,6 @@ pub(crate) async fn handle_get_models(
                 .map(cached_to_summary)
                 .collect();
 
-            // If the active provider has no cached models yet, refresh it
-            // once so the current endpoint isn't empty on first open.
             let active_cached_count = all_models.iter().filter(|m| m.provider == p.name).count();
             let (models, refresh_err) = if active_cached_count == 0 {
                 let (refreshed, err) =
@@ -82,10 +63,6 @@ pub(crate) async fn handle_get_models(
             }
         }
         None => {
-            // No persisted provider matched the active label or URL.
-            // Before falling back to a live fetch, load cached catalogs
-            // for ALL configured LLM providers so the model picker still
-            // shows every endpoint — not just the unresolvable active one.
             let all_models: Vec<ri_sdk::protocol::ModelSummaryData> = ctx
                 .db
                 .get_all_llm_cached_models()
@@ -96,15 +73,11 @@ pub(crate) async fn handle_get_models(
                 .collect();
 
             if !all_models.is_empty() {
-                // We have cached catalogs — serve those. The live fetch
-                // against the unresolvable URL would just fail anyway.
                 let _ = ctx.tx.send(ServerMessage::models_list(
                     all_models,
                     active_model.model_id.clone(),
                 ));
             } else {
-                // No cached catalogs either — fall back to a live fetch
-                // against the active URL (legacy/local path).
                 match fetch_available_models(
                     &active_model.api_url,
                     api_key.as_deref(),
@@ -133,10 +106,6 @@ pub(crate) async fn handle_get_models(
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Model selection
-// ---------------------------------------------------------------------------
 
 pub(crate) async fn handle_set_model(
     ctx: &DispatchCtx<'_>,
@@ -174,10 +143,6 @@ pub(crate) async fn handle_set_model(
     ));
 }
 
-// ---------------------------------------------------------------------------
-// Thinking level
-// ---------------------------------------------------------------------------
-
 pub(crate) async fn handle_set_thinking_level(
     ctx: &DispatchCtx<'_>,
     current_session: &mut Option<Arc<SessionManager>>,
@@ -204,10 +169,6 @@ pub(crate) async fn handle_set_thinking_level(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Max tokens
-// ---------------------------------------------------------------------------
-
 pub(crate) async fn handle_set_max_tokens(
     ctx: &DispatchCtx<'_>,
     current_session: &mut Option<Arc<SessionManager>>,
@@ -224,10 +185,6 @@ pub(crate) async fn handle_set_max_tokens(
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Temperature
-// ---------------------------------------------------------------------------
 
 pub(crate) async fn handle_set_temperature(
     ctx: &DispatchCtx<'_>,

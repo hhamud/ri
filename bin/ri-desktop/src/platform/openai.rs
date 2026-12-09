@@ -1,10 +1,3 @@
-//! Browser sign-in for OpenAI.
-//!
-//! Keep the ChatGPT access and refresh tokens returned by browser login.
-//! Never exchange the login for a Platform API key: prompts use the user’s
-//! ChatGPT subscription through the Codex responses endpoint.
-//! This module does not call the network from tests.
-
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -235,7 +228,6 @@ async fn exchange_for_session(
     session_credential(&payload, chrono::Utc::now().timestamp())
 }
 
-/// The token endpoint's reply. Unknown fields are ignored.
 #[derive(Debug, Default, serde::Deserialize)]
 struct TokenResponse {
     #[serde(default)]
@@ -246,7 +238,6 @@ struct TokenResponse {
     expires_in: Option<i64>,
 }
 
-/// Claims we read out of the access token: identity and the expiry fallback.
 #[derive(Debug, Default, serde::Deserialize)]
 struct TokenClaims {
     #[serde(default)]
@@ -274,8 +265,6 @@ fn session_credential(
 ) -> Result<ri_sdk::protocol::client::OAuthCredentialPayload> {
     let access_token = required(payload.access_token.clone(), "access_token")?;
     let refresh_token = required(payload.refresh_token.clone(), "refresh_token")?;
-    // Tokens arrive directly from the HTTPS token endpoint. Decode their claims
-    // only to verify this is a ChatGPT session and obtain the expiry fallback.
     let claims = access_token
         .split('.')
         .nth(1)

@@ -1,14 +1,6 @@
-// coments:allow: the header says what these assertions are about — staged-index semantics.
-//! End-to-end tests for `gate --staged`, the mode the pre-commit hook runs.
-//!
-//! Each test builds a throwaway git repository under `CARGO_TARGET_TMPDIR` and
-//! runs the real binary in it, so the assertions are about staged-index
-//! semantics rather than about our own parsing helpers.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// A scratch repository with one commit and a clean index.
 struct Repo {
     dir: PathBuf,
 }
@@ -63,7 +55,6 @@ impl Repo {
         self.git(&["add", "--", path]);
     }
 
-    /// Run `ri-coments gate --staged` (plus `extra`) in the repo.
     fn gate(&self, extra: &[&str]) -> (i32, String) {
         let mut args = vec!["gate", "--staged"];
         args.extend_from_slice(extra);
@@ -135,8 +126,6 @@ fn removing_comments_passes() {
 #[test]
 fn unstaged_comments_are_ignored_because_the_index_is_clean() {
     let repo = Repo::new("unstaged");
-    // Written to the worktree but never staged: the next commit would not
-    // contain it, so the hook must not block.
     repo.write("src/scratch.rs", "// not staged yet\npub fn scratch() {}\n");
 
     let (code, out) = repo.gate(&[]);

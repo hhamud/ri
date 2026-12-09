@@ -18,7 +18,6 @@ use std::{
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
 
-/// Probe actual kernel sandbox activation, not just the presence of the binary.
 pub fn available() -> bool {
     let profile = "(version 1)(deny default)(allow file-read* (literal \"/\") (subpath \"/bin\") (subpath \"/usr\") (subpath \"/System\"))(allow file-map-executable process-exec (subpath \"/bin\") (subpath \"/usr\") (subpath \"/System\"))";
     let Ok(mut child) = std::process::Command::new(SANDBOX_EXEC)
@@ -66,7 +65,6 @@ pub struct ProcessGroup {
 }
 impl Drop for ProcessGroup {
     fn drop(&mut self) {
-        // Every launched job has its own group. Never signal the caller's group.
         if self.pid > 0 {
             unsafe {
                 libc::kill(-self.pid, libc::SIGKILL);
@@ -83,8 +81,6 @@ impl Drop for ProcessGroup {
     }
 }
 
-/// Long-lived caged worker process owned by a session; dropping it kills its
-/// entire process group cleanly.
 pub struct ManagedWorkerProcess {
     pub child: tokio::process::Child,
     pub stdin: Option<tokio::process::ChildStdin>,
@@ -119,11 +115,7 @@ fn policy_fingerprint(policy: &SessionPolicyDoc, allow_localhost: bool) -> Resul
     Ok(fp)
 }
 
-/// The profile is compiled before launch and is inherited by child processes.
-/// There is no unrestricted fallback if compilation or sandbox activation fails.
 impl Runner {
-    /// Drop cached compiled profile + alias validation state for `session` so
-    /// the next invocation recompiles and re-validates.
     pub fn invalidate_session(&self, session: &str) {
         if let Ok(mut cache) = self.profile_cache.lock() {
             cache.remove(session);
@@ -132,8 +124,6 @@ impl Runner {
 
     pub fn kill_session(&self, session: &str) {
         self.invalidate_session(session);
-        // Recover the registry for cleanup even if another task panicked.
-        // New execution still rejects a poisoned registry.
         let mut jobs = self
             .jobs
             .lock()
@@ -149,9 +139,6 @@ impl Runner {
         }
     }
 
-    /// Return a compiled Seatbelt profile for `(session, policy, allow_localhost)`,
-    /// reusing the cached profile and skipping the expensive recursive hard-link
-    /// walk whenever the session's policy has not changed.
     async fn resolve_profile(
         &self,
         session: &str,
@@ -196,8 +183,6 @@ impl Runner {
             .kill_on_drop(true);
         cmd.as_std_mut().process_group(0);
         let (mut child, group) = {
-            // Registration and launch share the lock so kill_session cannot miss
-            // a job launched concurrently with deprovisioning.
             let mut jobs = self
                 .jobs
                 .lock()
@@ -334,12 +319,6 @@ impl Runner {
             .await
     }
 
-    /// Spawn a persistent `ri-cage-worker` inside a hardened hermetic macOS
-    /// Seatbelt sandbox (no network, no `process-fork`, `process-exec` only on
-    /// `worker_bin`) with stdin/stdout pipes for multiplexed file/search RPC.
-    ///
-    /// Tagged with `worker_key` (not `session_id`) so `kill_session` only kills
-    /// that session's `bash` jobs and never kills a shared workspace worker.
     pub async fn spawn_caged_worker(
         &self,
         worker_key: &str,
@@ -372,8 +351,6 @@ impl Runner {
         self.spawn_worker_managed(worker_key, cmd, "launch macOS caged worker")
     }
 
-    /// Spawn a persistent `ri-cage-worker` under Credential Guard (allow-by-default
-    /// Seatbelt denying sensitive paths).
     pub async fn spawn_guarded_host_worker(
         &self,
         worker_key: &str,
@@ -395,7 +372,6 @@ impl Runner {
         self.spawn_worker_managed(worker_key, cmd, "launch macOS guarded host worker")
     }
 
-    /// Spawn a persistent unrestricted `ri-cage-worker` on the host.
     pub async fn spawn_unrestricted_worker(
         &self,
         worker_key: &str,
@@ -410,8 +386,6 @@ impl Runner {
         self.spawn_worker_managed(worker_key, cmd, "launch macOS unrestricted host worker")
     }
 
-    /// Run a host command under an allow-by-default Seatbelt profile that denies
-    /// only sensitive credential/protected paths (Credential Guard).
     pub async fn run_guarded_host(
         &self,
         session: &str,
@@ -435,9 +409,6 @@ impl Runner {
         .await
     }
 
-    /// Run an explicitly opted-in unrestricted host command (no Seatbelt profile),
-    /// inheriting the user's host environment while retaining process-group kill,
-    /// timeout enforcement, and output capping.
     pub async fn run_unrestricted(
         &self,
         session: &str,
@@ -750,8 +721,6 @@ mod tests {
             "#include <stdio.h>\nint main(void) { puts(\"native-build-ok\"); return 0; }\n",
         )
         .unwrap();
-        // Paths are host-discovered, but quote them as shell data even when an
-        // Xcode installation's directory name contains spaces or apostrophes.
         let quote = |path: &Path| format!("'{}'", path.to_str().unwrap().replace('\'', "'\"'\"'"));
         let command = format!(
             "set -eu; {} -isysroot {} test.c -o test; ./test",
@@ -969,10 +938,6 @@ mod tests {
     #[tokio::test]
     async fn unsupported_policy_never_launches_the_command() {
         let fixture = Fixture::new();
-        // Address filtering and session loopback are the requests this backend
-        // cannot represent; both must refuse the launch rather than run the
-        // command with weaker enforcement. (`public` is now web egress and
-        // `all` is unrestricted, so neither belongs in this list.)
         for unsupported in [
             |policy: &mut SessionPolicyDoc| policy.net.mode = NetMode::Allowlist,
             |policy: &mut SessionPolicyDoc| policy.flags.connect_loopback = true,

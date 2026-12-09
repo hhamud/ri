@@ -1,23 +1,3 @@
-//! WebSocket message dispatch — extracted from server.rs.
-//! Contains `handle_client_message` and per-concern handler modules.
-//!
-//! Architectural note: This is a match-based dispatcher over 30+ ClientMessage
-//! variants. Rust does not support splitting match arms across files, so the
-//! dispatcher lives here and delegates to handler modules organised by concern:
-//!
-//! | Module      | Concern                                |
-//! |-------------|----------------------------------------|
-//! | `auth`      | Authenticate, AttachSession            |
-//! | `session`   | NewSession, Fork, GetTree, RunTool, …  |
-//! | `models`    | Model/profile selection, params        |
-//! | `providers` | Provider CRUD, model catalog refresh   |
-//! | `messages`  | Edit, remove, fetch entry content      |
-//! | `lifecycle` | Delete session, toggle pin             |
-//! | `panel`     | Web panel state, actions, cookies      |
-//! | `tools`     | List available tools                   |
-//! | (profiles removed — agents.md + server_config) |
-//! | `artifacts` | Save artifact versions                 |
-
 use ri_session::SessionManager;
 pub mod auth;
 pub mod lifecycle;
@@ -47,9 +27,6 @@ use crate::server::types::ClientMessageContext;
 use ri_sdk::protocol::{ClientMessage, ErrorCode, ServerMessage};
 use std::sync::Arc;
 
-/// Map the live cage config's network mode back to the wire posture. A backend
-/// without a network filter narrows the live mode to `deny`, so the client sees
-/// what sessions actually get rather than the stored request.
 fn effective_net_posture(config: &crate::cage::CageConfig) -> ri_sdk::config::NetPosture {
     match config.net_mode.as_str() {
         "deny" => ri_sdk::config::NetPosture::Hermetic,
@@ -65,13 +42,6 @@ pub(crate) async fn handle_client_message(
     active_profile: &mut ActiveProfileState,
     current_session: &mut Option<Arc<SessionManager>>,
 ) {
-    // The per-connection loop is serial because `active_model`,
-    // `active_profile`, and `current_session` are connection-scoped state.
-    // Messages that do not read or mutate that state are independent commands
-    // (archive cleanup, provider/config updates, workspace queries, usage, …).
-    // Dispatch those on their own task so a slow one cannot hold up a session
-    // switch or attach that follows it. Session-selection commands still run
-    // in arrival order on the connection loop.
     if is_connection_independent(&msg) {
         let owned = OwnedDispatchCtx::new(&ctx);
         let mut detached_model = ActiveModelState::clone(active_model);
@@ -94,13 +64,6 @@ pub(crate) async fn handle_client_message(
     handle_client_message_iner(msg, ctx, active_model, active_profile, current_session).await;
 }
 
-/// Whether a message is safe to run outside the connection's serial path.
-///
-/// Everything in this list only touches shared server state (DB, providers,
-/// workspaces, usage, config) or sends a self-contained reply. Anything that
-/// reads or writes the connection's selected session/model/profile stays on
-/// the serial path so commands like NewSession then AttachSession remain
-/// ordered.
 fn is_connection_independent(msg: &ClientMessage) -> bool {
     matches!(
         msg,
@@ -136,9 +99,6 @@ fn is_connection_independent(msg: &ClientMessage) -> bool {
     )
 }
 
-/// The `server_config` reply. Built in one place so a setting reported by one
-/// code path cannot be forgotten by another. Key presence is a bool: the secret
-/// never leaves the server.
 fn server_config_message(config: &ri_sdk::config::ServerConfig) -> ServerMessage {
     ServerMessage::ServerConfig {
         default_model: config.model.model.clone(),
@@ -191,7 +151,6 @@ async fn handle_client_message_iner(
     };
 
     match msg {
-        // ── Auth ────────────────────────────────────────────────────────
         ClientMessage::Authenticate { .. } => {
             auth::handle_authenticate(&dispatch_ctx).await;
         }
@@ -208,12 +167,10 @@ async fn handle_client_message_iner(
             .await;
         }
 
-        // ── Ping ────────────────────────────────────────────────────────
         ClientMessage::Ping => {
             let _ = tx.send(ServerMessage::pong());
         }
 
-        // ── Session ─────────────────────────────────────────────────────
         ClientMessage::NewSession => {
             session::handle_newsession(
                 &dispatch_ctx,
@@ -276,7 +233,6 @@ async fn handle_client_message_iner(
             .await;
         }
 
-        // ── Model & Profile Config ──────────────────────────────────────
         ClientMessage::GetModels => {
             models::handle_get_models(&dispatch_ctx, active_model, &api_key).await;
         }
@@ -301,11 +257,6 @@ async fn handle_client_message_iner(
             .await;
         }
         ClientMessage::SetNetPosture { posture } => {
-            // Persist + update the live cage override. The wire enum rejects
-            // unknown postures before they reach this handler. A posture the
-            // compiled backend cannot represent is reduced by the coordinator
-            // (an address allowlist becomes hermetic); the stored row keeps what
-            // the user asked for, so another backend can enforce it in full.
             let mut config = match db.load_config().await {
                 Ok(c) => c,
                 Err(e) => {
@@ -334,14 +285,10 @@ async fn handle_client_message_iner(
             let _ = dispatch_ctx.tx.send(ServerMessage::NetPosture { posture });
         }
         ClientMessage::GetNetPosture => {
-            // Report what sessions actually get: the live cage config, which a
-            // backend without address filtering narrows for an allowlist.
             let posture = effective_net_posture(&dispatch_ctx.cage_coordinator.config().await);
             let _ = dispatch_ctx.tx.send(ServerMessage::NetPosture { posture });
         }
         ClientMessage::SetCageSettings { settings } => {
-            // Validate first: a malformed rule would otherwise persist and
-            // surface only when the next session fails to provision.
             let settings = match normalize_policy_settings(&settings) {
                 Ok(settings) => settings,
                 Err(error) => {
@@ -414,8 +361,6 @@ async fn handle_client_message_iner(
                 .cage_coordinator
                 .set_cage_policy(&settings)
                 .await;
-            // Echo the effective defaults, not just the request payload, so
-            // blank fields come back as the values new sessions will use.
             let settings = dispatch_ctx
                 .cage_coordinator
                 .config()
@@ -454,7 +399,6 @@ async fn handle_client_message_iner(
             )
             .await;
         }
-        // ── Providers ───────────────────────────────────────────────────
         ClientMessage::GetProviders => {
             providers::handle_get_providers(&dispatch_ctx).await;
         }
@@ -521,7 +465,6 @@ async fn handle_client_message_iner(
             providers::handle_remove_provider(&dispatch_ctx, name).await;
         }
 
-        // ── Messages ────────────────────────────────────────────────────
         ClientMessage::EditMessage {
             entry_id,
             entry_index,
@@ -557,7 +500,6 @@ async fn handle_client_message_iner(
             messages::handle_get_entry_content(&dispatch_ctx, current_session, entry_index).await;
         }
 
-        // ── Session Lifecycle ───────────────────────────────────────────
         ClientMessage::TogglePin { session_id } => {
             lifecycle::handle_toggle_pin(&dispatch_ctx, session_id).await;
         }
@@ -578,7 +520,6 @@ async fn handle_client_message_iner(
                 .await;
         }
 
-        // ── Panel ───────────────────────────────────────────────────────
         ClientMessage::SavePanelState { panel_state } => {
             panel::handle_save_panel_state(&dispatch_ctx, current_session, panel_state).await;
         }
@@ -606,12 +547,10 @@ async fn handle_client_message_iner(
             )
             .await;
         }
-        // ── Tools ───────────────────────────────────────────────────────
         ClientMessage::GetTools => {
             tools::handle_get_tools(&dispatch_ctx).await;
         }
 
-        // ── Workspaces / Todos / Search ──────────────────────────────────
         ClientMessage::NewSessionInWorkspace { workspace_id } => {
             workspaces::handle_newsession_in_workspace(
                 &dispatch_ctx,
@@ -638,7 +577,6 @@ async fn handle_client_message_iner(
             workspaces::handle_resolve_mentions(&dispatch_ctx, text).await;
         }
 
-        // ── Usage & Balance ────────────────────────────────────────────────
         ClientMessage::GetUsage => {
             usage::handle_get_usage(&dispatch_ctx).await;
         }
@@ -700,8 +638,6 @@ async fn handle_client_message_iner(
                     return;
                 }
             };
-            // Blank and whitespace-only both mean "no key": a stored " " would
-            // otherwise report as configured while every call failed on auth.
             config.serper_api_key = api_key
                 .map(|key| key.trim().to_owned())
                 .filter(|key| !key.is_empty());
@@ -734,7 +670,6 @@ async fn handle_client_message_iner(
             }
         },
 
-        // ── Out-of-cage Change Tracking & Surgical Undo ─────────────────
         ClientMessage::GetUndoHistory { session_id } => {
             let turns = match dispatch_ctx.cage_coordinator.undo_tracker() {
                 Some(tracker) => tracker.list_history(&session_id).await.unwrap_or_default(),
@@ -825,7 +760,6 @@ where
                 result,
                 turns: turns.clone(),
             });
-            // Broadcast refreshed history to any other connected clients on this session.
             let sub = dispatch_ctx.subscribers.read().await;
             if let Some(senders) = sub.get(session_id) {
                 let update = ServerMessage::UndoHistory {

@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Role of a chat message at protocol and provider boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "sqlx", derive(sqlx::Type))]
 #[serde(rename_all = "lowercase")]
@@ -15,7 +14,6 @@ pub enum MessageRole {
     Developer,
 }
 
-/// Kind of item stored in a session transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "sqlx", derive(sqlx::Type))]
 #[serde(rename_all = "snake_case")]
@@ -48,7 +46,6 @@ pub enum EntryKind {
     Other,
 }
 
-/// Whether a session currently has an active turn on the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum RunState {
@@ -64,12 +61,6 @@ impl RunState {
 }
 
 impl MessageRole {
-    /// Parse a persisted role value.
-    ///
-    /// Rows written before roles were typed may carry an empty string for
-    /// entries that have no conversational role (`model_change`,
-    /// `thinking_level_change`, …). Such values are not roles, so callers get
-    /// `None` and decide how to recover instead of failing a whole row.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "user" => Some(Self::User),

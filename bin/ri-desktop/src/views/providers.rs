@@ -1,5 +1,3 @@
-//! Provider setup, credential editing, catalogs, and login for the native GUI.
-//! Transport and OS/network login effects are injected; handlers own the state.
 use crate::{
     components::TextInput,
     platform::supergrok::SuperGrokOutcome,
@@ -55,7 +53,6 @@ pub struct LoginRequest {
     pub paste_rx: mpsc::Receiver<String>,
 }
 pub type LoginEffect = Rc<dyn Fn(LoginRequest) -> async_channel::Receiver<SuperGrokOutcome>>;
-/// Only external browser, local session-file reads and HTTP exchange are faked in tests.
 pub fn native_login_effect() -> LoginEffect {
     Rc::new(|request| {
         let (tx, rx) = async_channel::bounded(1);
@@ -117,8 +114,6 @@ pub struct ProviderPanel {
     refresh: HashMap<String, &'static str>,
     cancel: Option<Arc<AtomicBool>>,
     paste_tx: Option<mpsc::Sender<String>>,
-    /// Ask for a model catalog after this credential save. The live server
-    /// replaces the provider row and drops the cached catalog when it does.
     refresh_after_save: bool,
     login_choice: Option<Choice>,
     send: Rc<dyn Fn(ClientMessage)>,

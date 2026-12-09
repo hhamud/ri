@@ -1,6 +1,3 @@
-//! Userspace-side map value layouts. MUST match the structs in
-//! `ri-cage-ebpf/src/main.rs` byte for byte (see size assertions there).
-
 use crate::policy::compile::{CompiledPolicy, MapUpdate, PathRuleUpdate, MAX_RULES};
 
 pub const PATH_BUF: usize = 256;
@@ -18,8 +15,6 @@ pub struct SessionPolicy {
     pub fd_registry: u8,
 }
 
-/// Pinned-inode rule key: (session cgroup id, device, inode) — matches
-/// ri-cage-ebpf. Path rules are resolved to inodes by the daemon.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct InodeKey {
@@ -33,20 +28,16 @@ pub struct InodeKey {
 pub struct NetKey {
     pub cgroup_id: u64,
     pub index: u32,
-    /// Explicit pad — layout must match the eBPF side byte for byte
-    /// (the bpf target may pack, the daemon pads; explicit field pins
-    /// both to 16 bytes).
     pub _pad: u32,
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct NetRule {
-    /// IPv6 bytes or v4-mapped, network byte order.
     pub addr: [u8; 16],
     pub prefix_len: u8,
     pub proto: u8,
-    pub port: u16, // host byte order (matches the hook's from_be_bytes decode)
+    pub port: u16,
 }
 
 #[repr(C)]
@@ -67,7 +58,6 @@ const _: () = {
     assert!(core::mem::size_of::<AuditEvent>() == 280);
 };
 
-// aya map values must be plain-old-data.
 unsafe impl aya::Pod for SessionPolicy {}
 unsafe impl aya::Pod for InodeKey {}
 unsafe impl aya::Pod for NetKey {}
@@ -88,10 +78,6 @@ impl From<&CompiledPolicy> for SessionPolicy {
     }
 }
 
-/// Resolve a path rule to (InodeKey, mode) via stat. Rules whose path does
-/// not exist are skipped (inactive until the path exists and the policy is
-/// re-pushed). st_dev is converted from the userspace encoding to the
-/// kernel's dev_t encoding (major << 20 | minor).
 fn inode_rule(u: &PathRuleUpdate) -> Option<(InodeKey, u8)> {
     use std::os::unix::fs::MetadataExt as _;
     let meta = std::fs::metadata(&u.prefix).ok()?;
@@ -106,7 +92,6 @@ fn inode_rule(u: &PathRuleUpdate) -> Option<(InodeKey, u8)> {
     ))
 }
 
-/// Apply one compiled update to the loaded maps.
 pub fn apply(
     sessions: &mut aya::maps::HashMap<aya::maps::MapData, u64, SessionPolicy>,
     paths: &mut aya::maps::HashMap<aya::maps::MapData, InodeKey, u8>,
@@ -153,9 +138,6 @@ pub fn apply(
     Ok(())
 }
 
-/// Remove all per-session entries (used by PushPolicy before re-inserting
-/// and by Deprovision). LPM entries must be removed with the exact key they
-/// were inserted with, so the daemon replays the compiled rule list.
 pub fn clear_rules(
     paths: &mut aya::maps::HashMap<aya::maps::MapData, InodeKey, u8>,
     nets: &mut aya::maps::HashMap<aya::maps::MapData, NetKey, NetRule>,
@@ -188,8 +170,6 @@ mod tests {
         let file = dir.join("f.txt");
         std::fs::write(&file, b"x").unwrap();
 
-        // dev conversion must be self-consistent with the kernel encoding
-        // (major << 20 | minor), and matches what the walk sees.
         let u = PathRuleUpdate {
             cgroup_id: 99,
             index: 0,
@@ -214,8 +194,6 @@ mod tests {
 
     #[test]
     fn audit_event_layout() {
-        // Must match the eBPF side (hook@0 pid@4 cgid@8 denied@16
-        // path_len@20 path@24, 280 bytes total).
         assert_eq!(core::mem::size_of::<AuditEvent>(), 280);
         let ev = AuditEvent {
             hook: 1,

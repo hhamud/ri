@@ -1,5 +1,3 @@
-//! Small, platform-independent decisions shared by the address bar and native host.
-
 pub fn valid_address(address: &str) -> bool {
     if address == "about:blank" {
         return true;

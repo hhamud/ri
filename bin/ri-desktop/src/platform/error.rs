@@ -1,8 +1,5 @@
-//! Typed errors for desktop platform integrations.
-
 use std::path::PathBuf;
 
-/// What failed, independent of which operation was running.
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformErrorKind {
     #[error("cancelled")]
@@ -55,9 +52,6 @@ pub enum PlatformErrorKind {
     CallbackRejected(String),
 }
 
-/// A platform failure with the operation that produced it and an optional
-/// typed source. The operation and kind are stable, greppable fields; the
-/// source is the underlying I/O, HTTP or JSON error.
 #[derive(Debug, thiserror::Error)]
 #[error("{operation}: {kind}")]
 pub struct PlatformError {

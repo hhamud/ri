@@ -65,34 +65,22 @@ pub struct RiApp {
     browser: crate::platform::browser::embedded::EmbeddedBrowser,
     browser_address: Entity<TextInput>,
     browser_location: Option<(String, String)>,
-    /// The transcript span under the pointer. Rows are virtualized, so this
-    /// cannot live on the row that paints it.
     prose: Entity<ProseSelection>,
     search: Entity<TextInput>,
-    /// The model menu's filter. It lives here rather than in the menu so the
-    /// menu can open straight into typing.
     model_filter: Entity<TextInput>,
-    /// Where the model menu's port is scrolled, for the keyboard's row.
     model_menu_scroll: ScrollHandle,
     file_search: Entity<TextInput>,
     delete_confirm: Entity<TextInput>,
-    /// The Limits page's ceiling editor. One field, reused for whichever window
-    /// is open, so there is never a stale draft sitting in an invisible input.
     limit_input: Entity<TextInput>,
     backend_input: Entity<TextInput>,
     token_input: Entity<TextInput>,
-    /// Serper key editor in Settings → General → Web search. Cleared on save so
-    /// the secret does not sit in a widget after it has been stored.
     serper_key_input: Entity<TextInput>,
     agents_input: Entity<TextInput>,
     skill_name_input: Entity<TextInput>,
     skill_description_input: Entity<TextInput>,
     skill_body_input: Entity<TextInput>,
-    /// The open skill editor. Absent means the modal is closed.
     skill_editor: Option<skills::SkillEditor>,
     github_input: Entity<TextInput>,
-    /// Step one of the SSH workspace flow: the command that reaches the
-    /// machine whose folder is being picked.
     ssh_command_input: Entity<TextInput>,
     cage_net_allowlist_input: Entity<TextInput>,
     cage_net_dns_input: Entity<TextInput>,
@@ -105,118 +93,48 @@ pub struct RiApp {
     access_rule_path_input: Entity<TextInput>,
     provider_panel: Entity<ProviderPanel>,
     bootstrap: BootstrapConfig,
-    /// Where device-local preferences are written. Tests point this at a
-    /// temporary file so a visual run never edits the person's real settings.
     prefs_path: std::path::PathBuf,
-    /// Replaces `~/.agents/skills` when set. Tests use a temporary folder so a
-    /// run never reads the person's real skills (or writes one into them).
     skills_home: Option<std::path::PathBuf>,
     creds: CredentialStore,
     migration: MigrationStatus,
     backend: String,
     focus: FocusHandle,
-    /// In-flight `NewSession` / `NewSessionInWorkspace` / `NewHostSession`
-    /// request, capturing the session IDs that already existed when the request
-    /// was sent so background `Authenticated` history broadcasts from running
-    /// sessions cannot steal adoption or divert queued prompts.
     pending_new_session: Option<PendingNewSession>,
-    /// The repository button is waiting for GitHub approval before opening the field.
     github_repo_after_login: bool,
     github_login_started: bool,
-    /// A clone was sent and the next workspace snapshot should open its files.
     pending_github_clone: bool,
-    /// An SSH workspace registration was sent and the next snapshot should
-    /// confirm it.
     pending_ssh_workspace: bool,
     pending_prompts: std::collections::VecDeque<String>,
     search_open: bool,
     branch_root: Option<String>,
-    /// Virtualized transcript. Holds per-item heights, the scroll position, and
-    /// the tail-following state, so the whole history is never laid out at once.
     transcript: ListState,
-    /// Session the transcript is currently sized for. A change resets the list,
-    /// because indices refer to a different session's messages.
     transcript_session: Option<String>,
-    /// Streaming buffer length the final item was last measured at, so a token
-    /// delta remeasures only that one item.
     transcript_stream_len: usize,
-    /// Reasoning buffer length last measured. Thinking grows without changing
-    /// the answer buffer, and that growth is on the work-log head, not only
-    /// the tail row.
     transcript_reason_len: usize,
-    /// Whether the last sync saw a live turn. Opening and closing that turn
-    /// changes every member's height, so the list has to be told.
     transcript_live: bool,
-    /// Width the transcript's current extent estimate belongs to. GPUI's list
-    /// throws away every cached item height when the width changes, so the app
-    /// has to restore an estimate for the new width.
     transcript_pane_width: f32,
-    /// Average item height to re-seed the list with after a width change, in
-    /// pixels. Measured from the extent before the reflow and refined as rows
-    /// are rendered again.
     transcript_extent_px: f32,
-    /// Width reported by the transcript's most recent prepaint. Shared with the
-    /// view because a side panel changes the width without changing the window.
-    /// It may be newer than `transcript_pane_width`; the next render applies the
-    /// stored estimate to it.
     transcript_observed_width: Rc<Cell<f32>>,
-    /// Whether the first `SessionsList` since launch has been seen. Eager session
-    /// creation happens once, on that first list, so that deleting every session
-    /// later leaves the drawer empty the way Electron does.
     session_bootstrapped: bool,
-    /// Which run each message belongs to, recomputed when the transcript's
-    /// revision changes and cached in a multi-session LRU for instant switching.
     run_index: Rc<crate::views::chat::RunIndex>,
-    /// `SessionState::messages_revision` that `run_index`, `turn_index`,
-    /// `turn_work`, and `execution_plan` match.
     transcript_messages_revision: u64,
-    /// Turn spine for the current transcript. Recomputed with `run_index`.
     turn_index: Rc<Vec<crate::views::chat::TurnPlace>>,
-    /// Precomputed work-head summaries for the current transcript.
     turn_work: Rc<crate::views::chat::TurnWorkIndex>,
-    /// Cached latest validated `ExecutionPlan` for the active session.
     execution_plan: Option<Rc<ri_sdk::execution::ExecutionPlan>>,
-    /// Small multi-session LRU of derived transcript indices so switching back
-    /// to recently viewed chats is an O(1) `Rc` clone.
     session_index_lru: std::collections::VecDeque<CachedSessionIndex>,
-    /// Message ids whose reasoning or tool output the reader has opened.
-    ///
-    /// Disclosure is view state rather than message state: it belongs to this
-    /// sitting, not to the transcript, and it is keyed by message id so it
-    /// survives the virtualized list recycling rows. Absent means collapsed,
-    /// which is the design's default for both — a 40k-char chain of thought
-    /// should cost one line until asked for.
     expanded: std::collections::HashSet<String>,
-    /// Scroll position of the `/skills` list. The picker keeps the highlighted
-    /// row in view, so the handle lives here: the reducer moves the highlight
-    /// and this is what turns that into a scroll.
     skill_palette_scroll: ScrollHandle,
-    /// Transcript items at the last frame the viewport sat at the tail.
-    /// Everything beyond it arrived while the reader was scrolled up, which is
-    /// what the jump-to-latest pill counts. Not the session's unread total: a
-    /// session switch or a return to the tail clears it.
     transcript_tail_items: usize,
-    /// What the pill says this frame. Kept so Escape can tell whether there is
-    /// something to dismiss without re-measuring the list.
     jump_pill: LatestPill,
-    /// The reader dismissed the pill with Escape. Cleared when they return to
-    /// the tail, which is the only place the offer makes sense again.
     latest_pill_dismissed: bool,
-    /// Multi-session LRU of parsed diffs keyed by `(session_id, message_id, raw_diff_len)`
-    /// so hover/scroll/session-switch frames do not re-run `diffy`.
     diff_cache: std::collections::VecDeque<(
         String,
         String,
         usize,
         Rc<crate::views::diff::ParsedChangeset>,
     )>,
-    /// In-flight Tokio blocking parse key for a large diff so we never spawn duplicates.
     pending_diff_key: Option<(String, String, usize)>,
-    /// Last `(session_id, messages_revision)` for which Tokio Markdown/diff
-    /// background pre-warming was scheduled.
     prewarmed_session: Option<(String, u64)>,
-    /// Static UI handler bundles built once lazily so `render()` avoids
-    /// allocating ~50–60 `Rc<dyn Fn>` closures every frame.
     cached_handlers: Option<CachedHandlers>,
 }
 
@@ -243,10 +161,8 @@ struct CachedHandlers {
     execution_resume: crate::callbacks::ClickHandler,
 }
 
-/// Keeps each test window's preference file separate: sharing one path would
-/// let one test's Off leak into another's startup.
 #[cfg(feature = "visual-capture")]
-#[allow(dead_code)] // Only reached from the test windows below.
+#[allow(dead_code)]
 static PREFERENCE_FILE_SEQUENCE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
@@ -269,7 +185,6 @@ impl RiApp {
         )
     }
 
-    /// Same app as [`Self::new`] without reading the Keychain or a saved token.
     #[cfg(all(test, feature = "visual-capture"))]
     pub(crate) fn new_offline(
         cx: &mut Context<Self>,
@@ -394,8 +309,6 @@ impl RiApp {
         composer.update(cx, |input, _| {
             let nav_app = app.clone();
             input.track_prose(prose.clone());
-            // Home and End are bound on the field, and that binding wins while
-            // the composer is focused. Hand them to the transcript.
             input.scroll_transcript_on_home_end(Rc::new(move |to_end, cx| {
                 app.update(cx, |this, cx| {
                     this.scroll_transcript(
@@ -408,8 +321,6 @@ impl RiApp {
                     );
                 });
             }));
-            // ↑/↓ belong to the /skills picker while it is open; the field
-            // moves the caret otherwise.
             input.offer_vertical_nav(Rc::new(move |delta, draft, cx| {
                 nav_app.update(cx, |this, cx| this.vertical_nav_taken(delta, draft, cx))
             }));
@@ -420,8 +331,6 @@ impl RiApp {
                 search_nav_app.update(cx, |this, cx| this.search_highlight_taken(delta, cx))
             }));
         });
-        // The model menu's filter owns the arrows while it is open: they move
-        // the menu's highlight, not the caret in a one-line field.
         let model_nav_app = cx.entity();
         model_filter.update(cx, |input, _| {
             input.offer_vertical_nav(Rc::new(move |delta, _draft, cx| {
@@ -431,7 +340,6 @@ impl RiApp {
         let browser_address = cx.new(|cx| {
             TextInput::new(cx, "https://example.com", theme, "browser-address").compact()
         });
-        // A missing or unreadable file is a first launch: the defaults apply.
         let prefs = crate::platform::DesktopPrefs::load_from(&prefs_path).unwrap_or_default();
         let this = Self {
             browser: Default::default(),
@@ -486,11 +394,6 @@ impl RiApp {
             pending_prompts: std::collections::VecDeque::new(),
             search_open: false,
             branch_root: None,
-            // Empty, and deliberately without a height hint: `with_uniform_item_height`
-            // only rewrites items that already exist, so on a zero-length list it
-            // applies to nothing. The hint is applied by `reset_with_uniform_height`
-            // when the transcript is actually populated. Bottom alignment matches a
-            // chat transcript.
             transcript: ListState::new(0, ListAlignment::Bottom, px(800.)),
             transcript_session: None,
             transcript_stream_len: 0,
@@ -521,8 +424,6 @@ impl RiApp {
             cx.notify();
         })
         .detach();
-        // The field is the source of truth for the filter, and the reducer's
-        // `SetModelQuery` would reset the highlight on every keystroke anyway.
         cx.observe(&this.model_filter, |app, input, cx| {
             let query = input.read(cx).text();
             if query != app.state.model_query {
@@ -544,8 +445,6 @@ impl RiApp {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(40))
                     .await;
-                // Native WebKit callbacks can only queue results; they are
-                // drained here, on the GPUI thread, and written to the socket.
                 let delivered = this.update(cx, |app, cx| app.poll_browser(cx));
                 if delivered.is_err() {
                     break;
@@ -598,7 +497,6 @@ impl Focusable for RiApp {
     }
 }
 
-// Declared in `crate::actions`; re-exported so the UI keeps `app::<Action>` paths.
 pub use crate::actions::{
     CopyTranscript, OpenSearch, PasteToComposer, ScrollPageDown, ScrollPageUp, ScrollToBottom,
     ScrollToTop, ToggleChecklist,
@@ -606,8 +504,6 @@ pub use crate::actions::{
 
 pub fn bind_app_keys(cx: &mut App) {
     cx.bind_keys([
-        // TextInput's own copy and paste win while a field is focused. These
-        // cover a transcript span when focus is on the shell.
         KeyBinding::new("cmd-c", CopyTranscript, Some("RiApp")),
         KeyBinding::new("ctrl-c", CopyTranscript, Some("RiApp")),
         KeyBinding::new("cmd-v", PasteToComposer, Some("RiApp")),
@@ -627,16 +523,10 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("tab", QueueFollowUp, Some("RiApp")),
         KeyBinding::new("shift-enter", InsertNewline, Some("RiApp")),
         KeyBinding::new("ctrl-b", ToggleBrowser, Some("RiApp")),
-        // The skill picker stays open while a prompt is written, so a file
-        // edited on disk needs a rescan that does not cost the draft.
         KeyBinding::new("ctrl-r", RefreshSkills, Some("RiApp")),
-        // The checklist's own control says this key in its tooltip.
         KeyBinding::new("alt-c", ToggleChecklist, Some("RiApp")),
-        // The dialog's footer names this key, so it has to be bound.
         KeyBinding::new("cmd-f", OpenSearch, Some("RiApp")),
         KeyBinding::new("cmd-e", ExportSession, None),
-        // Saves the section on screen. Global so it works from inside a field,
-        // where the reader is when a draft is unsaved.
         KeyBinding::new("cmd-s", SaveSettings, None),
         KeyBinding::new("cmd-shift-a", ToggleArtifact, None),
         KeyBinding::new("cmd-shift-p", TogglePdf, None),
@@ -648,14 +538,6 @@ pub fn bind_app_keys(cx: &mut App) {
     bind_input_keys(cx);
 }
 
-/// Height hint for transcript items that have not been measured yet.
-///
-/// A chat transcript has no uniform height, so this is an estimate that only sizes
-/// the scrollbar and the scroll extent until real heights replace it. It is applied
-/// to the whole batch by `reset_with_uniform_height`, which is the only place it can
-/// take effect: `ListState::splice` hardcodes `size_hint: None` (`list.rs`,
-/// `splice_focusable`), so items appended one at a time carry no hint. Those are
-/// appended at the tail, which is visible, so they are measured as soon as drawn.
 mod chrome;
 use chrome::{
     ChatScroll, MAX_UPLOAD_BYTES, SessionListOutcome, TRANSCRIPT_HEIGHT_HINT, TranscriptSync,

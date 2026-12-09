@@ -19,7 +19,6 @@ use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 mod list;
 mod meta;
 mod preview;
-/// The sort menu carries labels, not context: it is narrower than a picker.
 const SORT_MENU_WIDTH: f32 = 132.;
 use list::file_list;
 use meta::{file_delete_all_modal, file_delete_modal};
@@ -31,19 +30,12 @@ pub struct FilesHandlers {
     pub on_view: StrHandler,
     pub on_download: StrHandler,
     pub on_close_preview: ClickHandler,
-    /// Delete the file the confirmation names. Only the confirmation calls
-    /// this: no row action reaches it directly.
     pub on_delete: StrHandler,
-    /// Ask before deleting one file.
     pub on_ask_delete: StrHandler,
     pub on_cancel_delete: ClickHandler,
-    /// Copy one file's workspace path.
     pub on_copy_path: StrHandler,
-    /// Open or close one row's `⋯` menu.
     pub on_file_menu: StrHandler,
-    /// Reorder the list.
     pub on_sort: FileSortHandler,
-    /// Open or close the pane header's sort menu.
     pub on_sort_menu: ClickHandler,
     pub on_refresh: ClickHandler,
     pub on_upload: ClickHandler,
@@ -51,10 +43,7 @@ pub struct FilesHandlers {
     pub on_confirm_delete_all: ClickHandler,
     pub on_cancel_delete_all: ClickHandler,
     pub on_back: ClickHandler,
-    /// Empty the files filter, from the no-match empty state.
     pub on_clear_query: ClickHandler,
-    /// A press away from a row's `⋯` menu or the sort menu: put it away, the
-    /// way Escape does.
     pub on_press_away: OutsidePress,
 }
 
@@ -88,8 +77,6 @@ pub fn files_page(
         .min_h_0()
         .min_w_0()
         .overflow_hidden()
-        // Mock `.files`: 8px 12px 12px. Width stays with the parent slot (320px,
-        // or narrower when the overlay is `min(320px, 100%)`).
         .pt(px(8.))
         .px(px(12.))
         .pb(px(12.))
@@ -120,9 +107,6 @@ pub fn files_page(
                         .child("Files"),
                 )
                 .child(
-                    // No pane-width argument here. The mock hides this above 800px,
-                    // where the column is reserved. Showing it at every width avoids
-                    // a caller change and still covers the narrow overlay.
                     div()
                         .id("files-close")
                         .flex_shrink_0()
@@ -212,15 +196,11 @@ pub fn files_page(
                         .child("Refresh"),
                 )
                 .when(files.len() > 1, |el| {
-                    // The order is a view of the same list, so the control is
-                    // drawn here and never asks the server for anything.
                     let sort = state.file_sort;
                     let open = state.file_sort_menu_open;
                     let on_sort = handlers.on_sort.clone();
                     let on_press_away = handlers.on_press_away.clone();
                     el.child(
-                        // The sort control and the list it opens: a press on
-                        // either is the menu, a press anywhere else is not.
                         click_away(open, on_press_away)
                             .relative()
                             .flex_shrink_0()

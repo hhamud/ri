@@ -1,9 +1,3 @@
-//! Per-session persistent `ri-cage-worker` pool inside `ripd` (Linux eBPF).
-//!
-//! Delegates pipe multiplexing, single-flight spawning, bounded capacity, and
-//! idle TTL eviction to [`crate::worker_client::WorkerPool`] while launching
-//! workers inside each session's Linux cgroup.
-
 use std::path::PathBuf;
 use std::time::Duration;
 

@@ -1,13 +1,5 @@
-// coments:allow: the skip list and the symlink stance need their rationale written down.
-//! Directory walk that finds Rust sources, skipping build output and scratch.
-//!
-//! Deliberately std-only and symlink-shy: the workspace has a `target/` with
-//! hardlinked caches and a vendor tree of generated sources, and a walk that
-//! followed symlinks would loop or count dependencies as our code.
-
 use std::path::{Path, PathBuf};
 
-/// Directories that never hold first-party Rust sources.
 const SKIP_DIRS: [&str; 9] = [
     "target",
     ".git",
@@ -20,10 +12,6 @@ const SKIP_DIRS: [&str; 9] = [
     ".venv",
 ];
 
-/// Every `.rs` file under `roots`, sorted for reproducible output.
-///
-/// A `root` that is itself a file is returned as-is, so `just coments
-/// crates/ri-sdk/src/lib.rs` works. Empty `roots` means the current directory.
 pub fn rust_files(roots: &[PathBuf]) -> Vec<PathBuf> {
     let roots: Vec<PathBuf> = if roots.is_empty() {
         vec![PathBuf::from(".")]

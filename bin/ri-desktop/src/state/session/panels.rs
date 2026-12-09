@@ -153,11 +153,6 @@ pub(super) fn reduce_panels(state: SessionState, action: &ChatAction) -> Session
             ..state
         },
         ChatAction::BrowserOpen { url, title, .. } => SessionState {
-            // Only one pane is drawn at a time and the browser loses to an open
-            // artifact or PDF, so opening it must also take the pane. Otherwise
-            // the panel mounts behind the artifact, where it is not drawn: a
-            // page the agent was told it could drive, with no window to drive
-            // it in and nothing to explain why nothing happened.
             browser_panel: Some(ri_sdk::session::BrowserPanelState {
                 url: url.clone(),
                 title: title.clone(),

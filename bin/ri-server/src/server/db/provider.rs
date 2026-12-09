@@ -15,8 +15,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const OAUTH_REFRESH_SKEW_SECS: i64 = 120;
 
-/// Inverse of [`LimitWindow::as_str`]. Unknown windows are ignored, not reported:
-/// a ceiling is advisory, and one unreadable row must not blank the page.
 fn parse_window(raw: &str) -> Option<LimitWindow> {
     LimitWindow::ALL.into_iter().find(|w| w.as_str() == raw)
 }
@@ -54,8 +52,6 @@ impl From<sqlx::Error> for ProviderRepositoryError {
     }
 }
 
-/// Credential patch for a provider update. Each state is mutually exclusive,
-/// so "clear and set at once" is unrepresentable.
 #[derive(Debug, Clone, Default)]
 pub enum CredentialUpdate {
     #[default]
@@ -71,8 +67,6 @@ impl CredentialUpdate {
     }
 }
 
-/// Patch semantics for provider updates. Credentials are changed only through
-/// the explicit `CredentialUpdate` state.
 #[derive(Debug, Clone, Default)]
 pub struct ProviderUpdate {
     pub new_name: Option<String>,
@@ -219,7 +213,6 @@ async fn insert_oauth_credential(
     Ok(())
 }
 
-/// Row mirror of the `provider_models` cache table.
 #[derive(Debug, Clone, FromRow)]
 struct CachedModelRow {
     provider_name: String,
@@ -307,12 +300,6 @@ pub trait ProvidersRepository {
         models: &[CachedModelInfo],
     ) -> Result<(), sqlx::Error>;
 
-    /// Store the context window a provider said it enforces for one model.
-    ///
-    /// Provider listings often omit the window, and a provider that refuses a
-    /// request as too long states it exactly. Keeping it on the catalog row
-    /// means later turns — and other sessions on that model — fold under the
-    /// real limit instead of learning it again from a rejected request.
     async fn record_model_context_window(
         &self,
         provider_name: &str,
@@ -322,10 +309,8 @@ pub trait ProvidersRepository {
 
     async fn cache_age(&self, provider_name: &str) -> Result<Option<i64>, sqlx::Error>;
 
-    /// Every stored ceiling, as `(provider, window) -> tokens`.
     async fn provider_ceilings(&self) -> Result<HashMap<(String, LimitWindow), u64>, sqlx::Error>;
 
-    /// Store (or with `tokens: None`, drop) one window's ceiling.
     async fn set_provider_ceiling(
         &self,
         provider_name: &str,
@@ -397,8 +382,6 @@ impl ProvidersRepository for Database {
                             Some(if reauth_required != 0 {
                                 OAuthStatus::ReauthRequired
                             } else if !refresh_token.trim().is_empty() {
-                                // The refresh token is the login. Access-token expiry
-                                // is renewed by resolve_provider_credential.
                                 OAuthStatus::Valid
                             } else if expires_at <= now {
                                 OAuthStatus::Expired
@@ -548,8 +531,6 @@ impl ProvidersRepository for Database {
             return Err(ProviderRepositoryError::OpenAiSignInRequired);
         }
 
-        // Rename establishes a new parent row, moves all dependents, then
-        // removes the old row. SQLite's FK cascade therefore never runs.
         if target_name != current.name {
             sqlx::query(
                 "INSERT INTO providers (name, api_url, api_key, category, config)
@@ -652,14 +633,6 @@ impl ProvidersRepository for Database {
         Ok(())
     }
 
-    /// Merge LLM provider rows sharing the same normalized api_url into a
-    /// single provider row, deriving the merged name from the URL's hostname.
-    /// Idempotent: a no-op if no two LLM providers share a URL.
-    ///
-    /// This collapses the legacy one-row-per-model pattern (e.g. `deepseek-flash`
-    /// + `deepseek-pro` both pointing at `https://api.deepseek.com/v1`) into
-    /// one `deepseek` provider whose model catalog will be discovered + cached
-    /// on the first `get_models`/`refresh`. Misc providers are ignored.
     async fn merge_llm_providers_by_url(&self) -> Result<(), sqlx::Error> {
         let rows: Vec<ProviderRow> = sqlx::query_as::<_, ProviderRow>(
             "SELECT name, api_url, api_key, category, config
@@ -668,7 +641,6 @@ impl ProvidersRepository for Database {
         .fetch_all(&self.pool)
         .await?;
 
-        // Group LLM rows by normalized api_url in deterministic name order.
         let mut groups: Vec<(String, Vec<String>)> = Vec::new();
         for row in &rows {
             let key = normalize_provider_url(&row.api_url);
@@ -833,8 +805,6 @@ impl ProvidersRepository for Database {
         Ok(())
     }
 
-    /// Return a provider name that doesn't collide with an existing row,
-    /// suffixing `_<n>` if the derived name is taken by a row outside `exempt`.
     async fn resolve_unique_provider_name(
         &self,
         desired: &str,
@@ -862,7 +832,6 @@ impl ProvidersRepository for Database {
         }
     }
 
-    /// Load the cached model catalog for a provider. Empty if never refreshed.
     async fn get_cached_models(
         &self,
         provider_name: &str,
@@ -927,14 +896,6 @@ impl ProvidersRepository for Database {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    /// Replace a provider's cached model catalog atomically: delete existing
-    /// rows then insert the fresh batch. A refresh always supersedes the full
-    /// catalog (including removals), so a wholesale replace is correct.
-    ///
-    /// Windows already on the rows survive a refresh that does not publish
-    /// them: a learned window (the provider stated it when it refused a
-    /// request) and a window the previous listing carried are both facts about
-    /// the model, not about the listing that happened to omit them.
     async fn upsert_cached_models(
         &self,
         provider_name: &str,
@@ -960,7 +921,6 @@ impl ProvidersRepository for Database {
                 .pricing
                 .as_ref()
                 .and_then(|p| serde_json::to_string(p).ok());
-            // A window the listing omits falls back to what was already known.
             let context_window = m.context_window.map(|v| v as i64).or_else(|| {
                 known_windows
                     .iter()
@@ -1003,9 +963,6 @@ impl ProvidersRepository for Database {
         model_id: &str,
         window: usize,
     ) -> Result<(), sqlx::Error> {
-        // `fetched_at = 0` on a row this creates: the model's window is known,
-        // but the catalog itself was never fetched, and the age that decides a
-        // refresh must not start looking fresh because of it.
         sqlx::query(
             "INSERT INTO provider_models (provider_name, id, context_window, fetched_at)
              VALUES (?, ?, ?, 0)
@@ -1019,15 +976,11 @@ impl ProvidersRepository for Database {
         Ok(())
     }
 
-    /// Age in seconds of the youngest cached row for a provider.
-    /// `None` if the provider has no cached models yet.
     async fn provider_ceilings(&self) -> Result<HashMap<(String, LimitWindow), u64>, sqlx::Error> {
         let rows: Vec<(String, String, i64)> =
             sqlx::query_as("SELECT provider_name, window, tokens FROM provider_ceilings")
                 .fetch_all(&self.read_pool)
                 .await?;
-        // SQLite has no enum type: a row written by a newer build with a window
-        // this one does not know is skipped rather than failing the whole page.
         Ok(rows
             .into_iter()
             .filter_map(|(provider, window, tokens)| {
@@ -1082,9 +1035,6 @@ impl ProvidersRepository for Database {
     }
 }
 
-/// Normalize a provider api_url for dedup grouping: lowercase, strip scheme,
-/// strip trailing slash. `https://api.deepseek.com/v1` and
-/// `https://api.deepseek.com/v1/` become the same key.
 fn normalize_provider_url(api_url: &str) -> String {
     let trimmed = api_url.trim();
     let without_scheme = trimmed
@@ -1094,26 +1044,18 @@ fn normalize_provider_url(api_url: &str) -> String {
     without_scheme.trim_end_matches('/').to_lowercase()
 }
 
-/// Derive a canonical provider name from an api_url's hostname.
-/// `https://api.deepseek.com/v1` -> `deepseek`
-/// `https://api.xiaomimimo.com/v1` -> `mimo` (first non-"api" label)
-/// `http://192.0.2.10:1234/v1` -> `192.0.2.10` (IP — no shortening)
-/// `https://api.neuralwatt.com/v1` -> `neuralwatt`
 fn provider_name_from_url(api_url: &str) -> String {
     let without_scheme = api_url
         .trim()
         .strip_prefix("https://")
         .or_else(|| api_url.trim().strip_prefix("http://"))
         .unwrap_or(api_url.trim());
-    // hostname = up to the first '/' or ':'
     let host_port = without_scheme.split('/').next().unwrap_or(without_scheme);
     let host = host_port.split(':').next().unwrap_or(host_port);
-    // IP literal — return as-is.
     if host.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return host.to_string();
     }
     let labels: Vec<&str> = host.split('.').collect();
-    // Drop a leading "api" label and take the first meaningful label.
     labels
         .iter()
         .find(|label| !label.is_empty() && **label != "api")
@@ -1134,8 +1076,6 @@ mod tests {
         (db, dir)
     }
 
-    /// A ceiling is stored per provider and window, overwritten in place, and
-    /// removed by clearing it — the page's Save and Clear both hit this path.
     #[tokio::test]
     async fn ceilings_round_trip_per_window() {
         let (db, _dir) = test_db().await;
@@ -1154,7 +1094,6 @@ mod tests {
         assert_eq!(stored[&("test".to_string(), LimitWindow::FiveHour)], 1_000);
         assert_eq!(stored[&("test".to_string(), LimitWindow::Weekly)], 9_000);
 
-        // Saving again replaces rather than duplicating.
         db.set_provider_ceiling("test", LimitWindow::FiveHour, Some(2_500))
             .await
             .unwrap();
@@ -1162,7 +1101,6 @@ mod tests {
         assert_eq!(stored.len(), 2);
         assert_eq!(stored[&("test".to_string(), LimitWindow::FiveHour)], 2_500);
 
-        // Zero and None both clear: a ceiling of nothing is not a ceiling.
         db.set_provider_ceiling("test", LimitWindow::FiveHour, None)
             .await
             .unwrap();
@@ -1172,8 +1110,6 @@ mod tests {
         assert!(db.provider_ceilings().await.unwrap().is_empty());
     }
 
-    /// Deleting a provider takes its ceilings with it, so a re-created provider
-    /// of the same name does not inherit a stale ceiling.
     #[tokio::test]
     async fn ceilings_do_not_outlive_their_provider() {
         let (db, _dir) = test_db().await;
@@ -1478,9 +1414,6 @@ mod tests {
         assert!(db.get_cached_models("neuralwatt").await.unwrap().is_empty());
     }
 
-    /// The window a provider states when it refuses a request as too long is a
-    /// fact about the model, so it outlives both the turn that learned it and a
-    /// catalog refresh that does not publish it.
     #[tokio::test]
     async fn a_learned_context_window_survives_refreshes_that_omit_it() {
         let (db, _dir) = test_db().await;
@@ -1491,8 +1424,6 @@ mod tests {
         );
         db.upsert_provider(&p).await.unwrap();
 
-        // A listing that publishes no window: this is what left the model
-        // unbounded until the provider rejected a 3.7M-token request.
         let listing = vec![ri_sdk::CachedModelInfo {
             provider_name: "local-vllm".to_string(),
             id: "big-model".to_string(),
@@ -1526,8 +1457,6 @@ mod tests {
             Some(1_048_576)
         );
 
-        // A refresh that still omits the window must not forget what the
-        // provider itself said.
         let refreshed = vec![ri_sdk::CachedModelInfo {
             fetched_at: 1_700_000_100,
             ..listing[0].clone()
@@ -1541,7 +1470,6 @@ mod tests {
             "the learned window survives a listing that omits it"
         );
 
-        // A window the provider does publish wins over the learned one.
         let published = vec![ri_sdk::CachedModelInfo {
             context_window: Some(2_097_152),
             fetched_at: 1_700_000_200,
@@ -1556,8 +1484,6 @@ mod tests {
         );
     }
 
-    /// A model the catalog never listed still gets a row, so the learned window
-    /// is reachable — and that row must not make the whole catalog look fresh.
     #[tokio::test]
     async fn learning_a_window_for_an_unlisted_model_does_not_fake_a_refresh() {
         let (db, _dir) = test_db().await;
@@ -1583,8 +1509,6 @@ mod tests {
             "a learned window is not a catalog fetch: the refresh must still happen ({age})"
         );
 
-        // Learning the same model again replaces the number rather than adding
-        // a row.
         db.record_model_context_window("local-vllm", "unlisted", 65_536)
             .await
             .unwrap();
@@ -1615,15 +1539,12 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-            // LLM provider (api_url has /v1).
             sqlx::query(
                 "INSERT INTO providers (name, api_url, api_key, category) VALUES ('neuralwatt', 'https://api.neuralwatt.com/v1', 'sk-k', 'llm')",
             ).execute(&pool).await.unwrap();
-            // Misc provider (api_url has /jmap/api/, no /v1).
             sqlx::query(
                 "INSERT INTO providers (name, api_url, api_key, category, config) VALUES ('fastmail', 'https://api.fastmail.com/jmap/api/', 'sk-fm', 'misc', 'user@example.com')",
             ).execute(&pool).await.unwrap();
-            // GitHub Misc provider with empty category defaulting to 'llm'.
             sqlx::query(
                 "INSERT INTO providers (name, api_url, api_key, category) VALUES ('github', 'https://api.github.com', '', 'llm')",
             ).execute(&pool).await.unwrap();
@@ -1655,8 +1576,6 @@ mod tests {
     async fn test_duplicate_llm_providers_by_url_are_merged() {
         let dir = TempDir::new().unwrap();
         let db_path = dir.path().join("dup.db");
-        // Create providers with the modern schema (category column) so the
-        // merge logic can query by category.
         {
             let opts = SqliteConnectOptions::new()
                 .filename(&db_path)
@@ -1698,9 +1617,6 @@ mod tests {
         );
         assert_eq!(p.api_url, "https://api.deepseek.com/v1");
         assert_eq!(p.category, ri_sdk::ProviderCategory::Llm);
-
-        // Model preferences are now profile-scoped, not stored per-provider.
-        // After merge the provider is usable with any profile.
 
         drop(db);
         let db2 = Database::open(&db_path).await.unwrap();

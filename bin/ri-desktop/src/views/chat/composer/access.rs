@@ -10,8 +10,6 @@ use crate::state::AppState;
 use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::chat::ComposerHandlers;
 
-/// Clickable execution-access chip in the composer toolbar, with the 3-tier
-/// popover anchored directly above it when `state.access_menu_open` is true.
 pub(super) fn access_chip(
     theme: Theme,
     state: &AppState,
@@ -51,8 +49,6 @@ pub(super) fn access_chip(
         ),
     };
     let on_toggle = handlers.on_access_menu.clone();
-    // The chip and the popover it opens are one anchor: a press on either is
-    // the popover, a press anywhere else puts it away.
     click_away(state.access_menu_open, handlers.on_press_away.clone())
         .relative()
         .flex_shrink_0()
@@ -97,7 +93,6 @@ pub(super) fn access_chip(
         })
 }
 
-/// 3-tier Session Execution Access popover anchored above the composer chip.
 pub(super) fn access_popover(
     theme: Theme,
     state: &AppState,

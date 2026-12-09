@@ -1,6 +1,5 @@
 use super::*;
 
-/// What asked to submit. Enter and the button disagree while a run is going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PromptTrigger {
     Enter,
@@ -8,8 +7,6 @@ pub(super) enum PromptTrigger {
     Button,
 }
 
-/// The composer action for one trigger. Delete All steals Enter. Tab does
-/// nothing unless the composer itself is focused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PromptDecision {
     ConfirmDeleteAll,
@@ -38,8 +35,6 @@ pub(super) fn decide_prompt(
                 PromptDecision::Submit(PromptMode::FollowUp)
             }
         }
-        // The primary button queues a follow-up while a run is going.
-        // Enter still steers.
         PromptTrigger::Button => PromptDecision::Submit(if processing {
             PromptMode::FollowUp
         } else {
@@ -55,19 +50,13 @@ impl RiApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // While the model menu is up, Enter picks its highlighted row rather
-        // than sending the draft behind it.
         if self.open_highlighted_model(cx) {
             return;
         }
-        // While the search dialog is up, Enter opens its highlighted row rather
-        // than sending the draft behind it.
         if self.open_highlighted_search_hit(cx) {
             return;
         }
         let draft = self.composer.read(cx).text();
-        // While the picker is up, Enter chooses the highlighted skill instead
-        // of sending the command text to the model.
         if self.state.skill_palette.query(&draft).is_some() {
             self.accept_skill_selection(&draft, window, cx);
             return;
@@ -96,12 +85,9 @@ impl RiApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // While the search dialog is up, Enter opens its highlighted row rather
-        // than sending the draft behind it.
         if self.open_highlighted_search_hit(cx) {
             return;
         }
-        // Tab queues a follow-up; an open menu has nothing for it to queue.
         if self.state.model_menu_open {
             return;
         }
@@ -163,21 +149,11 @@ impl RiApp {
         self.interrupt(&Interrupt, window, cx);
     }
 
-    /// Ask the server for a new session in the active workspace. The reply's
-    /// `Authenticated` adopts it as the active session, because this sets
-    /// `pending_new_session`.
     pub(super) fn start_new_session(&mut self) {
         let workspace = self.state.active_workspace_id.clone();
         self.start_new_session_in(workspace);
     }
 
-    /// Create a session in an explicit workspace (`None` or `"general"` means the
-    /// general workspace).
-    ///
-    /// Every path that creates a session must come through here. Adoption happens
-    /// in the `Authenticated` arm, which only switches when `pending_new_session`
-    /// is set or no session is active — so sending `new_session` directly would
-    /// create a session server-side and leave the user looking at the old one.
     pub(super) fn start_new_session_in(&mut self, workspace_id: Option<String>) {
         self.begin_pending_new_session();
         if let Some(ws) = workspace_id.filter(|id| id != "general") {
@@ -194,22 +170,15 @@ impl RiApp {
         mode: PromptMode,
         cx: &mut Context<Self>,
     ) {
-        // The staged skill is spent here: the message carries its instructions
-        // once, and the chip is gone whether or not the send goes through.
         let content = self.take_selected_skill(&content, cx);
         if content.trim().is_empty() {
             return;
         }
         self.composer.update(cx, |input, cx| input.clear(cx));
-        // If a new session is in flight, hold the prompt for that incoming
-        // session instead of diverting it into the previously active session.
         if self.state.active_session_id.is_some() && !self.has_pending_new_session() {
             self.send_content(content, mode, cx);
         } else {
             self.pending_prompts.push_back(content);
-            // Eager creation at startup normally means a session already exists.
-            // If the prompt lands before that completes, do not ask for a second
-            // session; the first one is still coming and will carry this prompt.
             if !self.has_pending_new_session() {
                 self.start_new_session();
             }
@@ -222,10 +191,6 @@ impl RiApp {
         }
     }
 
-    /// Promote one qued prompt out of the queue. The prompt leaves the queue
-    /// immediately and is sent as a `Steer`, so the server injects it into the
-    /// in-flight interaction instead of waiting for the current turn to settle.
-    /// An id that is no longer qued is a no-op.
     pub(super) fn ster_qued(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(session_id) = self.state.active_session_id.clone() else {
             return;
@@ -259,10 +224,6 @@ impl RiApp {
         });
     }
 
-    /// Ask for a failed tool call again. The server has no replay message, so
-    /// this is a prompt that names the call and its arguments and lets the model
-    /// issue it as a new step. The failed row keeps its output and its timing,
-    /// and nothing is retried without the reader asking.
     pub(super) fn retry_tool(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(message) = self
             .state

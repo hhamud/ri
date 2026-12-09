@@ -1,20 +1,9 @@
-//! Tool capability grants: ceiling validation + scopes.
-//!
-//! Grants are auto-approved whenever the manifest fits within the session
-//! policy ceiling. Anything beyond the ceiling fails closed. There is no
-//! runtime approval workflow — widening is an explicit session-policy edit.
-
 use crate::policy::schema::{ExecMode, FsMode, NetMode, SessionPolicyDoc, ToolManifest};
 
-/// Grant lifetime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantScope {
-    /// Grant lasts for one execution of the tool.
     Once,
-    /// Grant lasts for the lifetime of the session.
     Session,
-    /// Grant is re-derived from the manifest on every re-instantiation in
-    /// any session (stored tools in the global memory system).
     Reuse,
 }
 
@@ -29,7 +18,6 @@ impl GrantScope {
     }
 }
 
-/// Why a manifest was rejected against the session ceiling.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GrantRejection {
     #[error("fs path {path} is outside the session's fs rules (mode {mode:?})")]
@@ -46,9 +34,6 @@ pub enum GrantRejection {
     BadTtl(String),
 }
 
-/// Validate a tool manifest against a session policy (the ceiling).
-/// Returns the grant scope on success. Auto-approve semantics: success means
-/// "grant installed"; failure means "tool does not run in this session".
 pub fn validate_manifest(
     session: &SessionPolicyDoc,
     manifest: &ToolManifest,
@@ -58,8 +43,6 @@ pub fn validate_manifest(
 
     for fs in &manifest.caps.fs {
         let mode = fs.mode;
-        // The requested path must fall under a session fs rule that grants at
-        // least the requested bits. Explicit-deny (none) rules never match.
         let covered = session.fs.iter().filter(|r| !r.mode.is_none()).any(|r| {
             crate::policy::is_within(
                 &crate::policy::canonical_path(&fs.path),
@@ -131,15 +114,15 @@ fn is_public(addr: &std::net::IpAddr) -> bool {
             let a = u32::from(*a);
             !(a == 0
                 || a == u32::MAX
-                || (a >> 24) == 0x0A // 10/8
-                || (a >> 24) == 0x7F // 127/8
-                || (a >> 16) == 0xA9FE // 169.254/16
-                || (a >> 20) == 0xAC1 // 172.16/12
-                || (a >> 16) == 0xC0A8 // 192.168/16
-                || (a & 0xFFC0_0000) == 0x6440_0000 // 100.64/10
-                || (a >> 24) >= 0xE0 // multicast/reserved
-                || (a >> 24) == 0xC0 && (a >> 16) & 0xFF == 0 // 192.0.0/24 (incl. 192.0.2.0/24 docs)
-                || (a >> 24) == 0xC6 && (a >> 16) & 0xFE == 0xC6) // 198.18/15 + 198.51.100/24
+                || (a >> 24) == 0x0A
+                || (a >> 24) == 0x7F
+                || (a >> 16) == 0xA9FE
+                || (a >> 20) == 0xAC1
+                || (a >> 16) == 0xC0A8
+                || (a & 0xFFC0_0000) == 0x6440_0000
+                || (a >> 24) >= 0xE0
+                || (a >> 24) == 0xC0 && (a >> 16) & 0xFF == 0
+                || (a >> 24) == 0xC6 && (a >> 16) & 0xFE == 0xC6)
         }
         std::net::IpAddr::V6(a) => {
             let a = u128::from(*a);
@@ -221,7 +204,6 @@ mod tests {
 
     #[test]
     fn grant_requesting_more_bits_than_ceiling_fails() {
-        // /workspace grants rwx; a sub-path of /usr is not covered at all
         let m = manifest(vec![FsRule {
             path: "/usr/bin".into(),
             mode: FsMode {

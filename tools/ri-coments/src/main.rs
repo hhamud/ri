@@ -1,5 +1,3 @@
-// coments:allow: this tool documents itself, and this header is the argument for its existence.
-
 mod scan;
 mod walk;
 
@@ -14,8 +12,6 @@ use clap::Parser as _;
 
 use scan::{Kind, Tally};
 
-/// Command line surface. Parsing, `--help` and usage errors are clap's job;
-/// this type exists so each mode's flags are declared once, next to each other.
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "ri-coments",
@@ -39,65 +35,48 @@ struct Cli {
 
 #[derive(Debug, clap::Subcommand)]
 enum Sub {
-    /// Count comments and doc comments by kind
     Report(ReportArgs),
-    /// Fail when a change adds comments or doc comments
     Gate(GateArgs),
-    /// Write comment-free copies (destructive with --in-place)
     Strip(StripArgs),
 }
 
 #[derive(Debug, clap::Args)]
 struct ReportArgs {
-    /// Exit 1 if any comment or doc comment exists
     #[arg(long)]
     fail: bool,
-    /// List every file instead of the worst offenders
     #[arg(long)]
     all: bool,
-    /// Roots to scan (default: the whole workspace)
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]
 struct GateArgs {
-    /// Git revision to diff against, e.g. origin/main (its merge base is used)
     #[arg(long, value_name = "REV", required_unless_present = "staged")]
     base: Option<String>,
-    /// Check the git index — what the next commit would contain — not commits
     #[arg(long)]
     staged: bool,
-    /// Print the offending comments themselves
     #[arg(long)]
     verbose: bool,
-    /// Silence the success line; failures still print
     #[arg(long)]
     quiet: bool,
-    /// Only consider these roots
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]
 struct StripArgs {
-    /// Directory for the comment-free copies; the tree is left alone
     #[arg(long, value_name = "DIR", required_unless_present = "in_place")]
     out: Option<PathBuf>,
-    /// Rewrite the working tree instead (destructive)
     #[arg(long, conflicts_with = "out")]
     in_place: bool,
-    /// Roots to scan (default: the whole workspace)
     #[arg(value_name = "PATH")]
     paths: Vec<PathBuf>,
 }
 
-/// Where a stripped file goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Dest {
-    /// A mirror of the tree under this directory.
     Out(PathBuf),
-    /// Back over the original file.
     InPlace,
 }
 
@@ -129,7 +108,6 @@ fn dispatch(cli: Cli) -> Result<i32> {
             )
         }
         Some(Sub::Strip(args)) => {
-            // clap guarantees one of these two is set; state the invariant once.
             let dest = match (args.out, args.in_place) {
                 (Some(dir), false) => Dest::Out(dir),
                 (None, true) => Dest::InPlace,
@@ -137,7 +115,6 @@ fn dispatch(cli: Cli) -> Result<i32> {
             };
             strip(&dest, &args.paths)
         }
-        // Bare `ri-coments`: show usage instead of guessing at a default.
         None => {
             use clap::CommandFactory as _;
             Cli::command().print_help()?;
@@ -147,7 +124,6 @@ fn dispatch(cli: Cli) -> Result<i32> {
     }
 }
 
-/// Count comments across the tree.
 fn report(fail: bool, all: bool, paths: &[PathBuf]) -> Result<i32> {
     let files = walk::rust_files(paths);
     if files.is_empty() {
@@ -236,16 +212,12 @@ fn report(fail: bool, all: bool, paths: &[PathBuf]) -> Result<i32> {
     Ok(if fail && totals.total() > 0 { 1 } else { 0 })
 }
 
-/// What the gate looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scope {
-    /// Commits on this branch, diffed against the merge base of `base` and HEAD.
     Committed,
-    /// The index — what the next commit would contain. Used by the hook.
     Staged,
 }
 
-/// Fail when a change adds comments.
 fn gate(
     base: Option<&str>,
     scope: Scope,
@@ -256,7 +228,6 @@ fn gate(
     let before_rev = match (scope, base) {
         (_, Some(base)) => git(&["merge-base", base, "HEAD"])
             .with_context(|| format!("resolving merge base of {base} and HEAD"))?,
-        // Nothing has been committed on top of HEAD, so HEAD is the bar.
         (Scope::Staged, None) => "HEAD".to_string(),
         (Scope::Committed, None) => bail!("gate needs --base <REV> or --staged"),
     };
@@ -270,7 +241,6 @@ fn gate(
             "--",
             "*.rs",
         ])?,
-        // ACMR: added, copied, modified, renamed — deleted files have no content.
         Scope::Staged => git(&[
             "diff",
             "--cached",
@@ -354,7 +324,6 @@ fn gate(
     Ok(1)
 }
 
-/// Write comment-free copies.
 fn strip(dest: &Dest, paths: &[PathBuf]) -> Result<i32> {
     let files = walk::rust_files(paths);
     if files.is_empty() {
@@ -387,16 +356,12 @@ fn strip(dest: &Dest, paths: &[PathBuf]) -> Result<i32> {
         }
 
         let target = match dest {
-            // Mirror the tree, including files that had nothing to strip, so the
-            // output is complete enough to compile.
             Dest::Out(dir) => {
                 if stripped == src {
                     unchanged += 1;
                 }
                 dir.join(file.strip_prefix(&cwd).unwrap_or(file))
             }
-            // Rewriting in place: a file with nothing to strip is left alone
-            // rather than rewritten with identical bytes.
             Dest::InPlace => {
                 if stripped == src {
                     unchanged += 1;
@@ -429,10 +394,6 @@ fn strip(dest: &Dest, paths: &[PathBuf]) -> Result<i32> {
     Ok(0)
 }
 
-/// Comment lines in `head` that have no counterpart in `base`.
-///
-/// Matches on kind plus trimmed text, so a moved comment is not reported as new
-/// while a reworded one is.
 fn new_comments(base: Option<&str>, head: &str) -> Vec<String> {
     let mut baseline: HashMap<(Kind, String), usize> = HashMap::new();
     for comment in base.map(scan::comments).unwrap_or_default() {
@@ -483,18 +444,14 @@ fn git(args: &[&str]) -> Result<String> {
         .to_string())
 }
 
-/// Contents of `path` at `rev`, or `None` when the file did not exist yet.
 fn git_show(rev: &str, path: &Path) -> Result<Option<String>> {
     git_show_spec(&format!("{rev}:{}", path.display()))
 }
 
-/// Contents of `path` as staged in the index, or `None` when the index has no
-/// such file (deleted, or never added).
 fn git_show_index(path: &Path) -> Result<Option<String>> {
     git_show_spec(&format!(":{}", path.display()))
 }
 
-/// `git show <spec>` for a blob spec such as `HEAD:src/lib.rs` or `:src/lib.rs`.
 fn git_show_spec(spec: &str) -> Result<Option<String>> {
     let output = Command::new("git")
         .args(["show", spec])
@@ -506,7 +463,6 @@ fn git_show_spec(spec: &str) -> Result<Option<String>> {
     Ok(String::from_utf8(output.stdout).ok())
 }
 
-/// Path as typed by the user: no `./` noise in reports.
 fn show(path: &Path) -> String {
     let text = path.display().to_string();
     text.strip_prefix("./").unwrap_or(&text).to_string()
@@ -524,7 +480,6 @@ fn join_paths(paths: &[PathBuf]) -> String {
     }
 }
 
-/// `1234` -> `1_234`, so big counts stay readable.
 fn num(value: usize) -> String {
     let digits = value.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);

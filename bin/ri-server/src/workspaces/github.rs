@@ -1,9 +1,3 @@
-//! GitHub authentication through the REST API; workspaces are real Git checkouts.
-//!
-//! The user approves ri in the browser with the device flow. There is no token to paste.
-//! Clone and push use Git without storing credentials in the checkout.
-//! Endpoints and credential paths are supplied by the server-owned configuration.
-
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -37,11 +31,6 @@ pub struct GithubLoginPrompt {
     pub interval: u64,
 }
 
-/// Per-server GitHub configuration. Tests inject local endpoints without
-/// changing the process environment or sharing a global lock.
-///
-/// Split by ownership: the **paths** (projects root, token file) live in the
-/// `server_config` row. `client_id` defaults from `RI_GITHUB_CLIENT_ID`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GithubConfig {
@@ -391,7 +380,6 @@ async fn fetch_login(
     Ok(value.login)
 }
 
-/// Only read when upgrading a pre-Git workspace. Unknown legacy fields are ignored.
 fn git_remote(config: &GithubConfig, repo: &GithubRepo) -> String {
     let base = &config.git_base;
     format!(
@@ -402,8 +390,6 @@ fn git_remote(config: &GithubConfig, repo: &GithubRepo) -> String {
     )
 }
 
-/// Credentials exist only in the server's Git subprocess environment, never its
-/// arguments, origin URL, repository config, or model-triggered Bash cells.
 async fn git(dest: &Path, args: &[&str], token: Option<&str>) -> Result<String, GithubError> {
     let mut cmd = tokio::process::Command::new("git");
     cmd.current_dir(dest)
@@ -470,9 +456,6 @@ async fn git(dest: &Path, args: &[&str], token: Option<&str>) -> Result<String, 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Server-side Git must not execute commands selected by an editable local
-/// config (filters, credential helpers, includes or remote URL rewrites). Such
-/// custom workflows can still run inside the model's cage, without credentials.
 async fn check_server_git_config(dest: &Path) -> Result<(), GithubError> {
     let config = git(
         dest,
@@ -514,8 +497,6 @@ async fn check_origin(
     dest: &Path,
     repo: &GithubRepo,
 ) -> Result<(), GithubError> {
-    // Only a standalone repository inside this workspace is accepted, not a
-    // worktree whose gitdir could point outside the workspace boundary.
     if !dest.join(".git").is_dir() || dest.join(".git").is_symlink() {
         return Err(GithubError::Invalid(
             "workspace is not a git checkout".into(),
@@ -551,7 +532,6 @@ async fn clone_checkout(
         .parent()
         .ok_or_else(|| GithubError::Invalid("invalid checkout path".into()))?;
     std::fs::create_dir_all(parent).map_err(|e| GithubError::Failed(e.to_string()))?;
-    // Clone into a temporary directory so failures cannot leave a partial checkout.
     let staging = tempfile::tempdir_in(parent).map_err(|e| GithubError::Failed(e.to_string()))?;
     let checkout = staging.path().join("checkout");
     let remote = git_remote(config, repo);
@@ -564,13 +544,6 @@ async fn clone_checkout(
     std::fs::rename(&checkout, dest).map_err(|e| GithubError::Failed(e.to_string()))
 }
 
-/// Verify a directory that is already there, or refuse it.
-///
-/// An existing directory is only trusted when it is a real Git checkout of the
-/// requested project: `git clone` created it, so its origin can be checked. A
-/// directory that is not one (the shape the removed API-snapshot downloader
-/// left behind) is refused rather than converted, because its base commit can
-/// no longer be established and converting it could lose working-tree edits.
 async fn ensure_checkout(
     config: &GithubConfig,
     repo: &GithubRepo,
@@ -664,8 +637,6 @@ pub async fn clone_github_workspace(
             "checkout path escapes the projects directory".into(),
         ));
     }
-    // Canonicalize the owner directory before any clone or migration, so an
-    // existing symlink cannot redirect writes outside the projects root.
     let parent = dest.parent().unwrap();
     std::fs::create_dir_all(parent).map_err(|e| GithubError::Failed(e.to_string()))?;
     if !std::fs::canonicalize(parent)
@@ -747,8 +718,6 @@ pub async fn push_github_workspace(
     checkout?;
     git_config?;
     let branch = branch?;
-    // Check the actual remote before creating a commit. A moved branch must be
-    // reconciled by the user; push is always non-forcing even if it moves later.
     let remote = git_remote(config, &repo);
     let reference = format!("refs/heads/{branch}");
     let remote_head = git(
@@ -787,14 +756,11 @@ pub async fn push_github_workspace(
         git(&dest, &["add", "--all"], None).await?;
         git(&dest, &["commit", "-m", "Update from ri"], None).await?;
     }
-    // Use the validated URL directly: a repository pushurl must not redirect
-    // the server's authenticated operation to another destination.
     let refspec = format!("HEAD:{reference}");
     git(&dest, &["push", "--", &remote, &refspec], Some(&token)).await?;
     Ok(format!("Pushed {}/{}", repo.owner, repo.repo))
 }
 
-/// Mark a freshly registered directory when it already has ri's GitHub state.
 pub async fn note_github_checkout(
     store: &WorkspaceStore,
     workspace: WorkspaceData,
@@ -849,11 +815,6 @@ mod tests {
         parse_github_spec("acme/widgets").expect("spec")
     }
 
-    /// A directory that is not a Git checkout is refused, not converted.
-    ///
-    /// The marker that used to describe an API snapshot is gone, so its base
-    /// commit cannot be established any more; converting it could lose the
-    /// working-tree edits it holds.
     #[tokio::test]
     async fn a_directory_that_is_not_a_checkout_is_refused_untouched() {
         let dir = tempfile::tempdir().unwrap();
@@ -875,7 +836,6 @@ mod tests {
         );
     }
 
-    /// A real checkout of the requested project is accepted.
     #[tokio::test]
     async fn a_matching_checkout_is_accepted() {
         let dir = tempfile::tempdir().unwrap();
@@ -898,7 +858,6 @@ mod tests {
             .expect("a checkout of the requested project");
     }
 
-    /// A checkout of something else is refused: the origin decides.
     #[tokio::test]
     async fn a_checkout_of_another_project_is_refused() {
         let dir = tempfile::tempdir().unwrap();

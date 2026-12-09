@@ -1,5 +1,3 @@
-//! ri Server - Main entry point
-
 use anyhow::Result;
 use clap::Parser;
 use std::path::PathBuf;
@@ -7,7 +5,6 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Path to the SQLite database that stores server configuration and sessions
     #[arg(short, long, value_name = "PATH")]
     config: Option<PathBuf>,
 }

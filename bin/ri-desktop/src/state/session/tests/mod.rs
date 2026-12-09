@@ -54,8 +54,6 @@ fn qued_prompt(id: &str, content: &str, mode: PromptMode) -> QueuedPrompt {
     }
 }
 
-/// `QueuedPrompt` deliberately has no `PartialEq`; compare the fields that
-/// name a prompt: its id, its text, and its mode.
 fn qued_list(state: &SessionState) -> Vec<(String, String, PromptMode)> {
     state
         .queued_prompts
@@ -70,8 +68,6 @@ fn qued_list(state: &SessionState) -> Vec<(String, String, PromptMode)> {
         .collect()
 }
 
-/// R4/R5: promoting a qued prompt takes that prompt out of the queue and puts
-/// it in the transcript as the steer it is now running as.
 #[test]
 fn ster_queued_promotes_exactly_the_named_prompt() {
     let state = SessionState {
@@ -105,8 +101,6 @@ fn ster_queued_promotes_exactly_the_named_prompt() {
     assert!(next.is_processing, "the run keeps going");
 }
 
-/// R4: the persisted entry attaches to the promoted prompt instead of adding a
-/// second copy of it.
 #[test]
 fn ster_queued_message_takes_the_persisted_entry_id() {
     let state = SessionState {
@@ -134,8 +128,6 @@ fn ster_queued_message_takes_the_persisted_entry_id() {
     assert_eq!(next.messages[0].entry_id.as_deref(), Some("entry-9"));
 }
 
-/// R6: an id that is not qued changes nothing, so a stale click cannot send a
-/// prompt that is no longer there.
 #[test]
 fn ster_queued_ignores_an_id_that_is_not_qued() {
     let state = SessionState {
@@ -357,9 +349,6 @@ fn panel_updates_without_a_panel_leave_the_transcript_alone() {
     assert!(!next.artifact_focus);
 }
 
-/// `ctrl-b` while an artifact or PDF is open used to mount a panel that is
-/// never drawn: the browser loses the pane to both, so the reader saw nothing
-/// and the agent drove a page that existed only in state.
 #[test]
 fn opening_the_browser_takes_the_pane_from_an_artifact_or_pdf() {
     let state = reduce_session(
@@ -392,7 +381,6 @@ fn opening_the_browser_takes_the_pane_from_an_artifact_or_pdf() {
     assert!(state.artifact.is_none());
     assert!(state.pdf_panel.is_none());
     assert!(!state.artifact_focus);
-    // The panes stay restorable; taking the pane is not the same as closing them.
     assert!(state.last_artifact.is_some() && state.last_pdf.is_some());
 }
 
@@ -584,8 +572,6 @@ fn interaction_complete_appends_the_queued_follow_up_after_the_answer_once() {
     );
     assert_eq!(again.messages.len(), state.messages.len());
 
-    // An idle status while the answer is still streaming must not lift the
-    // follow-up above that answer. The completion above is what orders them.
     let mut early = reduce_session(
         SessionState::default(),
         &ChatAction::Chunk {
@@ -699,9 +685,6 @@ fn stream_reset_discards_only_uncommitted_output() {
     assert_eq!(next.queued_prompts.len(), queued);
 }
 
-/// Reordering moves one prompt and leaves the rest in order. A delta that would
-/// leave the list is clamped, not applied, so the queue cannot be shuffled past
-/// its own ends.
 #[test]
 fn qued_prompts_reorder_within_the_queue() {
     let state = SessionState {
@@ -750,7 +733,6 @@ fn qued_prompts_reorder_within_the_queue() {
     );
 }
 
-/// Removing drops exactly one prompt and leaves the draft alone.
 #[test]
 fn removing_a_qued_prompt_keeps_the_draft_and_transcript() {
     let state = SessionState {
@@ -779,8 +761,6 @@ fn removing_a_qued_prompt_keeps_the_draft_and_transcript() {
     assert_eq!(next.messages[0].content, "already sent");
 }
 
-/// The fold states three things at most: how many messages it replaced, what
-/// the context cost on either side of it, and why it ran.
 #[test]
 fn compaction_line_states_the_fold_and_the_context_it_released() {
     assert_eq!(
@@ -789,9 +769,6 @@ fn compaction_line_states_the_fold_and_the_context_it_released() {
     );
 }
 
-/// A count a reader scans, not a number they parse: no thousands separator to
-/// misread, one fraction in the thousands, two in the millions, and never a
-/// trailing `.0`.
 #[test]
 fn compaction_tokens_round_to_a_short_figure() {
     assert_eq!(compact_tokens(820), "820");
@@ -802,9 +779,6 @@ fn compaction_tokens_round_to_a_short_figure() {
     assert_eq!(compact_tokens(2_000_000), "2M");
 }
 
-/// Nothing the engine did not report is invented: no token pair before a fold
-/// measured one, no kept clause when nothing stayed verbatim, no trailing
-/// separator for a reason the engine left out.
 #[test]
 fn compaction_line_omits_what_the_fold_did_not_report() {
     assert_eq!(compaction_line(1, 0, 0, 0, ""), "Auto-compacted 1 message");
@@ -814,8 +788,6 @@ fn compaction_line_omits_what_the_fold_did_not_report() {
     );
 }
 
-/// A fold that kept a tail says so, between the count it replaced and the
-/// context it released.
 #[test]
 fn compaction_line_names_the_messages_that_stayed_verbatim() {
     assert_eq!(
@@ -824,9 +796,6 @@ fn compaction_line_names_the_messages_that_stayed_verbatim() {
     );
 }
 
-/// The row is a fact about context, so it is a system row that carries no
-/// `entry_index`: history replay has nothing to merge it onto, and the transcript
-/// below it stays exactly what the server stored.
 #[test]
 fn context_compacted_appends_one_quiet_row() {
     let next = reduce_session(

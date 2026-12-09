@@ -1,9 +1,3 @@
-//! SQLite-backed session tree storage.
-//!
-//! The persisted entry shapes and their row mapping live in
-//! [`ri_session_store`] and are re-exported here, so `ri_session::SessionEntry`
-//! style paths keep working.
-
 use anyhow::Result;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,17 +14,6 @@ pub use store::{
     ExportedSession, ModelContext, SessionError, SessionStatistics,
 };
 
-/// Session Manager — DB-backed tree storage
-///
-/// Manages sessions with tree structure persisted to SQLite:
-/// - Append-only entries with id/parentId relationships
-/// - Leaf pointer tracking current position
-/// - Branching (move leaf to any earlier entry)
-/// - Context rebuilding from branch
-/// - Mode change tracking
-/// - Model change tracking
-/// - Labels/bookmarks
-/// - Compaction summaries
 pub struct SessionManager {
     mutation: Mutex<()>,
     session_id: String,
@@ -47,7 +30,6 @@ pub struct SessionManager {
 }
 
 impl SessionManager {
-    /// Create a new DB-backed session.
     pub fn create(
         db_pool: Arc<sqlx::SqlitePool>,
         cwd: &Path,
@@ -74,14 +56,11 @@ impl SessionManager {
         }
     }
 
-    /// Attach a dedicated read-only pool so `load_from_db` never waits behind
-    /// active write transactions on the single writer connection.
     pub fn with_read_pool(mut self, read_pool: Arc<sqlx::SqlitePool>) -> Self {
         self.read_pool = read_pool;
         self
     }
 
-    /// Load session entries from DB into this in-memory session manager.
     pub async fn load_from_db(&self) -> Result<()> {
         let _mutation = self.mutation.lock().await;
         let rows: Vec<DbEntryRow> = sqlx::query_as::<_, DbEntryRow>(
@@ -106,9 +85,6 @@ impl SessionManager {
             if let Some(entry) = entry_from_db_row(row) {
                 let id = entry.id().to_string();
                 if by_id.contains_key(&id) {
-                    // Defensive: skip a duplicate row for an entry_id we already
-                    // loaded. These orphans are cleaned up by the db migration;
-                    // this guard just prevents rehydration into in-memory state.
                     continue;
                 }
                 by_id.insert(id.clone(), entry.clone());
@@ -120,9 +96,6 @@ impl SessionManager {
         drop(by_id);
         drop(entries);
 
-        // Restore the active branch's settings as well as its transcript. A
-        // reopened session otherwise has no model/provider and uses the
-        // server default, whose credentials may belong to another provider.
         let mut model = None;
         let mut thinking_level = "high".to_string();
         for entry in self.get_branch().await {
@@ -144,9 +117,6 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Append a message (child of current leaf)
-    /// Returns only after the entry is committed. Database failures do not
-    /// publish an in-memory entry or a success-shaped ID.
     pub async fn append_message(
         &self,
         message: ChatMessageWrapper,
@@ -157,7 +127,6 @@ impl SessionManager {
         Ok(id)
     }
 
-    /// Append a message with a specific entry_id.
     pub async fn append_message_with_entry_id(
         &self,
         entry_id: String,
@@ -171,7 +140,6 @@ impl SessionManager {
         self.append_entry(entry).await
     }
 
-    /// Append thinking level change
     pub async fn append_thinking_level_change(
         &self,
         thinking_level: impl Into<String>,
@@ -189,7 +157,6 @@ impl SessionManager {
         Ok(id)
     }
 
-    /// Append model change
     pub async fn append_model_change(
         &self,
         provider: impl Into<String>,
@@ -207,10 +174,6 @@ impl SessionManager {
         Ok(id)
     }
 
-    /// Update provider identity in an in-memory session after the provider
-    /// repository has committed a rename. Persisted model-change rows are
-    /// updated by the repository transaction; this keeps an already-loaded
-    /// session consistent for its next prompt as well.
     pub async fn replace_provider_name(&self, old_name: &str, new_name: &str) {
         let mut changed = false;
         {
@@ -250,7 +213,6 @@ impl SessionManager {
         }
     }
 
-    /// Get branch (walk from leaf to root)
     pub async fn get_branch(&self) -> Vec<SessionEntry> {
         let leaf_id = self.leaf_id.read().await.clone();
         let by_id = self.by_id.read().await;
@@ -270,11 +232,6 @@ impl SessionManager {
         branch
     }
 
-    /// Append a compaction entry.
-    ///
-    /// `first_kept_entry_id` is the entry the folded range ended on: prompts
-    /// rebuild from `summary` plus everything written after that entry. The
-    /// branch keeps every message, so replay and branching stay lossless.
     pub async fn append_compaction(
         &self,
         summary: impl Into<String>,
@@ -296,16 +253,10 @@ impl SessionManager {
         Ok(id)
     }
 
-    /// ID of the entry new entries hang off, if the session has any.
     pub async fn current_leaf_id(&self) -> Option<String> {
         self.leaf_id.read().await.clone()
     }
 
-    /// Rebuild the model-facing conversation from the latest compaction.
-    ///
-    /// The branch keeps every message for replay and the desktop UI; the
-    /// model only needs the summary that replaced the folded steps plus the
-    /// messages written after the compaction entry.
     pub async fn build_model_context(&self) -> ModelContext {
         let branch = self.get_branch().await;
         let last_compaction = branch
@@ -335,7 +286,6 @@ impl SessionManager {
         ModelContext { summary, messages }
     }
 
-    /// Build session context (messages for LLM)
     pub async fn build_session_context(&self) -> SessionContext {
         let branch = self.get_branch().await;
         let thinking_level = self.thinking_level.read().await.clone();
@@ -363,7 +313,6 @@ impl SessionManager {
         }
     }
 
-    /// Branch from an earlier entry
     pub async fn branch(&self, from_id: &str) -> Result<()> {
         let _mutation = self.mutation.lock().await;
         let by_id = self.by_id.read().await;
@@ -375,48 +324,35 @@ impl SessionManager {
         }
     }
 
-    /// Get session ID
     pub fn get_session_id(&self) -> &str {
         &self.session_id
     }
 
-    /// Get parent session ID (if this session was forked)
     pub async fn get_parent_session_id(&self) -> Option<String> {
         self.parent_session_id.read().await.clone()
     }
 
-    /// Get current working directory
     pub fn get_cwd(&self) -> &Path {
         &self.cwd
     }
 
-    /// Get current thinking level
     pub async fn get_thinking_level(&self) -> String {
         self.thinking_level.read().await.clone()
     }
 
-    /// Get current model
     pub async fn get_model(&self) -> Option<ModelInfo> {
         self.model.read().await.clone()
     }
 
-    /// Get entry count
     pub async fn entry_count(&self) -> usize {
         self.entries.read().await.len()
     }
 
-    /// Get the DB pool reference.
     pub fn db_pool(&self) -> &sqlx::SqlitePool {
         &self.db_pool
     }
 
-    // ── Persistence ──────────────────────────────────────────────────
-
-    /// Persist an entry to in-memory state AND the database.
     async fn append_entry(&self, entry: SessionEntry) -> Result<(), SessionError> {
-        // Callers serialize parent selection and publication with `mutation`.
-        // Acquire publication guards before committing so no cancellation point
-        // remains between a successful commit and publishing the new state.
         let mut entries = self.entries.write().await;
         let mut by_id = self.by_id.write().await;
         let mut leaf = self.leaf_id.write().await;
@@ -424,8 +360,6 @@ impl SessionManager {
         let mut thinking = self.thinking_level.write().await;
         let id = entry.id().to_string();
         let position = entries.iter().position(|existing| existing.id() == id);
-        // Keep replacement indices stable; new entries preserve existing
-        // one-based append ordering.
         let idx = i64::try_from(position.map_or(entries.len() + 1, |pos| pos + 1))
             .map_err(|_| SessionError::TooManyEntries)?;
         let mut tx = self.db_pool.begin().await?;
@@ -515,7 +449,6 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Sync all in-memory entries to the database (used after loads or batch ops).
     pub async fn sync_all_to_db(&self) -> anyhow::Result<()> {
         let all_entries = self.entries.read().await.clone();
         let mut tx = self.db_pool.begin().await?;
@@ -576,8 +509,6 @@ impl SessionManager {
             .execute(&mut *tx)
             .await?;
         }
-        // Delete orphaned rows at entry_index >= len (e.g. left behind by an
-        // earlier duplicate-append that has since been collapsed in memory).
         let len = all_entries.len() as i64;
         sqlx::query("DELETE FROM messages WHERE session_id = ? AND entry_index >= ?")
             .bind(&self.session_id)
@@ -592,7 +523,6 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Save panel state to database.
     pub async fn save_panel_state(&self, state: &PanelState) -> anyhow::Result<()> {
         let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
         sqlx::query("UPDATE sessions SET panel_state = ? WHERE id = ?")
@@ -603,7 +533,6 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Load panel state from database.
     pub async fn load_panel_state(&self) -> PanelState {
         let json: Option<String> =
             sqlx::query_scalar("SELECT panel_state FROM sessions WHERE id = ?")
@@ -616,16 +545,10 @@ impl SessionManager {
             .unwrap_or_default()
     }
 
-    // ============================================================================
-    // Tree Navigation Methods for /tree Command
-    // ============================================================================
-
-    /// Get all entries in the session (not just current branch)
     pub async fn get_all_entries(&self) -> Vec<SessionEntry> {
         self.entries.read().await.clone()
     }
 
-    /// Get the full tree structure as a map of parent_id -> children
     pub async fn get_tree_structure(&self) -> HashMap<String, Vec<SessionEntry>> {
         let entries = self.entries.read().await;
         let mut tree: HashMap<String, Vec<SessionEntry>> = HashMap::new();
@@ -638,7 +561,6 @@ impl SessionManager {
         tree
     }
 
-    /// Get children of a specific entry
     pub async fn get_children(&self, parent_id: &str) -> Vec<SessionEntry> {
         let entries = self.entries.read().await;
         entries
@@ -648,17 +570,14 @@ impl SessionManager {
             .collect()
     }
 
-    /// Get entry by ID
     pub async fn get_entry(&self, id: &str) -> Option<SessionEntry> {
         self.by_id.read().await.get(id).cloned()
     }
 
-    /// Check if an entry has children
     pub async fn has_children(&self, id: &str) -> bool {
         !self.get_children(id).await.is_empty()
     }
 
-    /// Get the path from root to a specific entry
     pub async fn get_path_to_entry(&self, entry_id: &str) -> Vec<SessionEntry> {
         let mut path = Vec::new();
         let mut current_id = Some(entry_id.to_string());
@@ -680,7 +599,6 @@ impl SessionManager {
         path
     }
 
-    /// Create a new session forked from this session at a specific entry
     pub async fn create_fork(&self, entry_id: &str) -> Result<SessionManager> {
         let path_entries = self.get_path_to_entry(entry_id).await;
 
@@ -714,13 +632,10 @@ impl SessionManager {
         })
     }
 
-    /// Get entries up to and including a specific entry ID
     pub async fn get_entries_up_to(&self, entry_id: &str) -> Vec<SessionEntry> {
         self.get_path_to_entry(entry_id).await
     }
 
-    /// Truncate the session at a given entry ID (removes that entry and beyond).
-    /// Updates in-memory state and DB.
     pub async fn truncate_at(&self, entry_id: &str) -> Result<()> {
         let _mutation = self.mutation.lock().await;
         let entries = self.get_entries_up_to(entry_id).await;
@@ -733,9 +648,7 @@ impl SessionManager {
 
         let new_leaf_id = keep.last().map(|e| e.id().to_string());
 
-        // Delete entries beyond the truncated point from DB
         if let Some(ref target_id) = new_leaf_id {
-            // Get all entries after the truncated entry
             let all_entries = self.entries.read().await.clone();
             let mut delete_ids = Vec::new();
             let mut found = false;
@@ -757,7 +670,6 @@ impl SessionManager {
             }
         }
 
-        // Reset in-memory state
         {
             let mut entries_guard = self.entries.write().await;
             *entries_guard = keep;

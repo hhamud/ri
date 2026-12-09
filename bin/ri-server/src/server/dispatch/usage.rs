@@ -1,13 +1,9 @@
-//! WebSocket handlers for usage and balance queries — replaces GET /api/usage and GET /api/balance.
-
 use super::session::DispatchCtx;
 use crate::server::db::provider::ProvidersRepository;
 use ri_sdk::protocol::{self, ServerMessage};
 
 use std::collections::{HashMap, HashSet};
 
-/// Handle `get_usage` — read usage records from the global in-memory store
-/// and send aggregated counts as `UsageData`.
 pub(crate) async fn handle_get_usage(ctx: &DispatchCtx<'_>) {
     let records = ctx.usage_store.records();
     let summary = summarize_usage(&records);
@@ -24,18 +20,14 @@ pub(crate) async fn handle_get_usage(ctx: &DispatchCtx<'_>) {
     });
 }
 
-/// Handle `get_balance` — query provider balances (e.g. DeepSeek API) and
-/// send them as `BalanceData`.
 pub(crate) async fn handle_get_balance(ctx: &DispatchCtx<'_>) {
     let mut balances = Vec::new();
     let http_client = &ctx.http_client;
     let mut queried_accounts = HashSet::new();
 
-    // Get providers from the global database
     let providers: Vec<ri_sdk::config::ProviderConfig> =
         ctx.db.get_providers().await.unwrap_or_default();
 
-    // Query DeepSeek balance
     #[derive(serde::Deserialize)]
     struct DeepSeekBalanceResponse {
         is_available: bool,
@@ -97,8 +89,6 @@ pub(crate) async fn handle_get_balance(ctx: &DispatchCtx<'_>) {
         provider_balance: balances,
     });
 }
-
-// ── Usage summarization (extracted from usage_tracking.rs) ──
 
 struct UsageSummary {
     total_prompt_tokens: u64,

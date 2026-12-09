@@ -1,6 +1,3 @@
-//! Replays the libFuzzer corpora from ./fuzz/corpus through the same
-//! harness bodies, so `cargo llvm-cov -p ri-cage --test fuzz_corpus_replay`
-//! reports fuzz-only coverage.
 pub mod grant {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

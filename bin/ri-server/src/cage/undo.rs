@@ -1,19 +1,3 @@
-//! Out-of-cage CoW reflink + delta change tracking & surgical Undo/Redo.
-//!
-//! Protects workspaces against accidental LLM deletions or overwrites without
-//! relying on `.git/` inside the workspace and without 1:1 repo duplication:
-//! - Content-addressed out-of-cage blob store (`~/.ri/backups/undo/blobs/`):
-//!   uses [`reflink_copy::reflink`] (`clonefile` on macOS APFS, `FICLONE` on
-//!   Linux Btrfs/XFS → 0 extra disk bytes) with automatic [`zstd`] fallback on
-//!   filesystems without reflinks (ext4, cross-volume `EXDEV`).
-//! - Per-step deltas persisted in SQLite (`undo_turns`, `undo_steps`,
-//!   `undo_changes`):
-//!   - `Created`: 0 blob bytes + `blake3` `after_hash`
-//!   - `Modified`: compact [`diffy`] reverse patch (`after → before`) + hashes
-//!   - `Deleted`: `before_hash` + Unix mode pointing to out-of-cage CoW blob
-//! - Supports one-click **Undo latest turn**, surgical **Undo step**, surgical
-//!   **Undo file**, and **Redo**, all with `blake3` conflict detection.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -30,27 +14,18 @@ use ri_sdk::protocol::undo::{
 use sqlx::{Row, SqlitePool};
 use tempfile::NamedTempFile;
 
-/// Skip tracking individual files larger than 10 MiB.
 const MAX_TRACKED_FILE_BYTES: u64 = 10 * 1024 * 1024;
-/// Compute UTF-8 `diffy` reverse patches for files up to 2 MiB; larger files
-/// fall back to content-addressed CoW/zstd blobs.
 const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
-/// Upper bound on files walked during a pre/post `bash` scan.
 const MAX_TRACKED_FILES: usize = 50_000;
-/// Soft cap on out-of-cage blob store disk usage (500 MiB) for LRU GC.
 const MAX_BLOB_STORE_BYTES: u64 = 500 * 1024 * 1024;
-/// Maximum turns returned per session in `list_history`.
 const MAX_HISTORY_TURNS: i64 = 50;
 
-/// Default out-of-cage storage root (`~/.ri/backups/undo`), already covered by
-/// `HOST_CREDENTIAL_DENY_REL` (`.ri/backups`) and added to `protected_paths`.
 pub fn default_undo_store_dir() -> PathBuf {
     dirs_next::home_dir()
         .unwrap_or_else(|| PathBuf::from("/tmp"))
         .join(".ri/backups/undo")
 }
 
-/// Active turn metadata for a session while an agent turn is running.
 #[derive(Debug, Clone)]
 struct ActiveTurn {
     turn_id: String,
@@ -58,7 +33,6 @@ struct ActiveTurn {
     label: String,
 }
 
-/// Cached file fingerprint for incremental pre/post `bash` workspace scans.
 #[derive(Debug, Clone)]
 struct CachedFileMeta {
     mtime_ns: i128,
@@ -67,7 +41,6 @@ struct CachedFileMeta {
     hash: String,
 }
 
-/// Captured pre-mutation state for a single `write`/`edit` target file.
 #[derive(Debug, Clone)]
 pub struct SingleFileBefore {
     pub workspace: PathBuf,
@@ -77,12 +50,9 @@ pub struct SingleFileBefore {
     pub hash: Option<String>,
     pub mode: Option<u32>,
     pub size: u64,
-    /// Original UTF-8 content (when <= `MAX_PATCH_BYTES`) for computing a
-    /// `diffy` reverse patch without re-reading the blob.
     pub utf8_text: Option<String>,
 }
 
-/// Captured pre-`bash` workspace snapshot.
 #[derive(Debug, Clone)]
 pub struct BashWorkspaceSnapshot {
     pub workspace: PathBuf,
@@ -116,16 +86,11 @@ struct StoredChangeRow {
     forward_patch: Option<String>,
 }
 
-/// Out-of-cage content-addressed CoW reflink + `zstd` blob store and SQLite
-/// delta tracker.
 pub struct UndoTracker {
     pool: SqlitePool,
     store_dir: PathBuf,
     active_turns: Mutex<HashMap<String, ActiveTurn>>,
-    /// Per-workspace incremental metadata cache so repeated `bash` scans only
-    /// hash/reflink files whose `(mtime, len, mode)` actually changed.
     workspace_cache: Mutex<HashMap<PathBuf, HashMap<String, CachedFileMeta>>>,
-    /// Set once the `undo_*` tables are known to exist on `pool`.
     schema_ready: tokio::sync::OnceCell<()>,
 }
 
@@ -145,13 +110,6 @@ impl UndoTracker {
         &self.store_dir
     }
 
-    /// Ensure the `undo_*` tables exist on this tracker's pool.
-    ///
-    /// [`Database::open`](crate::server::db::Database::open) creates them, but a
-    /// tracker can hold a pool that has not been through that path. Without this
-    /// check a missing table only surfaced as a `WARN` on every step and the undo
-    /// history was silently dropped, so it is verified once and repaired if
-    /// needed (and retried on the next call if the repair itself fails).
     async fn ensure_schema(&self) -> Result<()> {
         self.schema_ready
             .get_or_try_init(|| async {
@@ -163,7 +121,6 @@ impl UndoTracker {
         Ok(())
     }
 
-    /// Idempotently create the undo tracking SQLite tables.
     pub async fn init_schema(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS undo_turns (
@@ -240,8 +197,6 @@ impl UndoTracker {
         Ok(())
     }
 
-    /// Start tracking a new agent turn for `session_id`. The `undo_turns` DB
-    /// row is only written lazily if at least one file actually mutates.
     pub fn begin_turn(&self, session_id: &str, workspace: &Path, prompt_preview: &str) -> String {
         let turn_id = uuid::Uuid::new_v4().to_string();
         let workspace = fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
@@ -257,7 +212,6 @@ impl UndoTracker {
         turn_id
     }
 
-    /// Clear the active turn marker for `session_id` after the turn completes.
     pub fn end_turn(&self, session_id: &str) {
         self.active_turns.lock().remove(session_id);
     }
@@ -283,8 +237,6 @@ impl UndoTracker {
         turn
     }
 
-    // ── Out-of-cage CoW reflink / zstd blob store ──────────────────────────
-
     fn blob_paths(&self, hash: &str) -> (PathBuf, PathBuf) {
         let prefix = hash.get(..2).unwrap_or("00");
         let dir = self.store_dir.join("blobs").join(prefix);
@@ -299,10 +251,6 @@ impl UndoTracker {
         raw.is_file() || zst.is_file()
     }
 
-    /// Store a file's contents in the out-of-cage blob store, preferring a
-    /// zero-copy CoW reflink (`clonefile` / `FICLONE`) and falling back to
-    /// `zstd` compression when reflinks are unsupported or cross-volume.
-    /// Returns `true` if a CoW reflink was created or the blob already existed.
     fn store_blob_from_file(
         &self,
         src: &Path,
@@ -369,11 +317,6 @@ impl UndoTracker {
         Ok(bytes)
     }
 
-    // ── Fast O(1) capture for native write / edit tools ────────────────────
-
-    /// Capture pre-mutation state of one file before `write` or `edit` runs.
-    /// Returns `None` if the target resolves outside `workspace`, is a symlink,
-    /// or exceeds `MAX_TRACKED_FILE_BYTES`.
     pub fn snapshot_single_file_before(
         &self,
         workspace: &Path,
@@ -416,9 +359,6 @@ impl UndoTracker {
             .then(|| String::from_utf8(bytes.clone()).ok())
             .flatten();
 
-        // Always try zero-byte CoW reflink first. On non-CoW filesystems (ext4),
-        // only fall back to zstd when this is a binary/large file or the first
-        // baseline seen for this path.
         let is_first_baseline = !self
             .workspace_cache
             .lock()
@@ -439,7 +379,6 @@ impl UndoTracker {
         })
     }
 
-    /// Record the post-mutation delta of one `write` or `edit` tool call.
     pub async fn record_single_file_after(
         &self,
         session_id: &str,
@@ -462,7 +401,6 @@ impl UndoTracker {
         let after_size = after_bytes.len() as i64;
         let mtime_ns = file_mtime_ns(&meta);
 
-        // Update incremental cache for this path so subsequent bash scans know it.
         {
             let mut caches = self.workspace_cache.lock();
             caches.entry(before.workspace.clone()).or_default().insert(
@@ -502,8 +440,6 @@ impl UndoTracker {
                     .map(|after_text| diffy::create_patch(after_text, before_text).to_string()),
                 _ => None,
             };
-            // If we could not compute a reverse patch (e.g. binary file), make
-            // sure `before_hash` is persisted in the blob store even on ext4.
             if reverse_patch.is_none() {
                 if let Some(bh) = &before.hash {
                     if !self.has_blob(bh) {
@@ -532,11 +468,6 @@ impl UndoTracker {
         Ok(true)
     }
 
-    // ── Incremental .gitignore-aware capture for bash commands ─────────────
-
-    /// Capture incremental pre-`bash` snapshot of `workspace`, CoW-reflinking
-    /// any new or externally edited files into the out-of-cage store so even
-    /// `rm -rf` inside `bash` is 100% recoverable.
     pub fn snapshot_workspace_before_bash(
         &self,
         workspace: &Path,
@@ -569,8 +500,6 @@ impl UndoTracker {
             let Ok(hash) = hash_file(&abs_path) else {
                 continue;
             };
-            // Always ensure out-of-cage CoW (or zstd fallback) backup exists
-            // before bash runs so deletions are unconditionally recoverable.
             let _ = self.store_blob_from_file(&abs_path, &hash, true);
             snapshot.insert(
                 rel_path,
@@ -592,8 +521,6 @@ impl UndoTracker {
         })
     }
 
-    /// Diff workspace after a `bash` command against `before` and persist any
-    /// created, modified, or deleted files as one tracked undo step.
     pub async fn record_workspace_after_bash(
         &self,
         session_id: &str,
@@ -614,7 +541,6 @@ impl UndoTracker {
 
             match before.files.get(&rel_path) {
                 None => {
-                    // Created by bash.
                     let Ok(after_hash) = hash_file(&abs_path) else {
                         continue;
                     };
@@ -686,7 +612,6 @@ impl UndoTracker {
             }
         }
 
-        // Any file present before bash and absent after bash was deleted!
         for (rel_path, prev) in &before.files {
             if !seen.contains(rel_path) {
                 changes.push(RecordedChange {
@@ -783,10 +708,6 @@ impl UndoTracker {
         Ok(step_id)
     }
 
-    // ── Query history ──────────────────────────────────────────────────────
-
-    /// Return recent tracked turns (newest first) with nested steps & file
-    /// changes for `session_id`.
     pub async fn list_history(&self, session_id: &str) -> Result<Vec<UndoTurnSummary>> {
         self.ensure_schema().await?;
         let turn_rows = sqlx::query(
@@ -883,9 +804,6 @@ impl UndoTracker {
         Ok(turns)
     }
 
-    // ── Surgical Undo & Redo with conflict detection ───────────────────────
-
-    /// Undo the latest active turn (when `turn_id` is `None`) or a specific turn.
     pub async fn undo_turn(
         &self,
         session_id: &str,
@@ -941,7 +859,6 @@ impl UndoTracker {
             .await
     }
 
-    /// Surgically undo one specific tool step (`write`, `edit`, or `bash`).
     pub async fn undo_step(
         &self,
         session_id: &str,
@@ -966,7 +883,6 @@ impl UndoTracker {
             .await
     }
 
-    /// Surgically undo all active changes to one file within a specific turn.
     pub async fn undo_file(
         &self,
         session_id: &str,
@@ -993,7 +909,6 @@ impl UndoTracker {
             .await
     }
 
-    /// Redo the most recently undone turn (or a specific undone turn).
     pub async fn redo_turn(
         &self,
         session_id: &str,
@@ -1004,8 +919,6 @@ impl UndoTracker {
         let target_turn_id = match turn_id {
             Some(id) => id.to_string(),
             None => {
-                // Redo the oldest undone turn that sits immediately ahead of the
-                // current tip (i.e. most recently undone in typical LIFO order).
                 let row = sqlx::query(
                     "SELECT turn_id FROM undo_changes
                      WHERE session_id = ?1 AND undone = 1
@@ -1087,8 +1000,6 @@ impl UndoTracker {
 
         let workspace = PathBuf::from(&changes[0].workspace);
 
-        // Pre-flight conflict check: check the latest (first-seen in DESC order)
-        // active change per file against current disk state!
         if !force {
             let mut checked = HashSet::new();
             let mut conflicts = Vec::new();
@@ -1129,7 +1040,6 @@ impl UndoTracker {
             };
             let forward_patch = match ch.kind {
                 UndoChangeKind::Created => {
-                    // Save current file bytes into blob store so Redo can restore it!
                     if dst.is_file() {
                         if let Some(ah) = &ch.after_hash {
                             let _ = self.store_blob_from_file(&dst, ah, true);
@@ -1159,7 +1069,6 @@ impl UndoTracker {
             applied_updates.push((ch.id, forward_patch));
         }
 
-        // Persist undone=1 + any computed forward_patch for Redo.
         let mut tx = self.pool.begin().await?;
         for (id, fwd) in applied_updates {
             sqlx::query(
@@ -1174,7 +1083,6 @@ impl UndoTracker {
         }
         tx.commit().await?;
 
-        // Invalidate workspace cache for affected files so future bash scans resync.
         if let Some(cache) = self.workspace_cache.lock().get_mut(&workspace) {
             for rel in reverted_set.keys() {
                 cache.remove(rel);
@@ -1315,7 +1223,6 @@ impl UndoTracker {
         ch: &StoredChangeRow,
         forward_patch_out: &mut Option<String>,
     ) -> Result<Vec<u8>> {
-        // 1. Try applying the compact reverse `diffy` patch to current file.
         if let (Some(rev_patch_str), Ok(current_bytes)) = (&ch.reverse_patch, fs::read(dst)) {
             if let Ok(current_str) = std::str::from_utf8(&current_bytes) {
                 if let Ok(patch) = diffy::Patch::from_str(rev_patch_str) {
@@ -1334,13 +1241,11 @@ impl UndoTracker {
                     }
                 }
             }
-            // Save current bytes as after_hash blob for binary/fallback Redo.
             if let Some(ah) = &ch.after_hash {
                 let _ = self.store_blob_from_bytes(&current_bytes, ah);
             }
         }
 
-        // 2. Fallback: read directly from out-of-cage CoW/zstd blob store!
         if let Some(bh) = &ch.before_hash {
             if let Ok(current_bytes) = fs::read(dst) {
                 if let Some(ah) = &ch.after_hash {
@@ -1391,8 +1296,6 @@ impl UndoTracker {
         )
     }
 
-    /// Garbage-collect oldest unreferenced blobs when the store exceeds
-    /// `MAX_BLOB_STORE_BYTES` (500 MiB).
     pub async fn gc_blobs(&self) -> Result<usize> {
         let referenced_rows = sqlx::query(
             "SELECT before_hash AS h FROM undo_changes WHERE before_hash IS NOT NULL
@@ -1443,7 +1346,6 @@ impl UndoTracker {
             return Ok(0);
         }
 
-        // Evict unreferenced blobs oldest-first until under budget.
         entries.sort_by_key(|(_, _, mtime, is_ref)| (*is_ref, *mtime));
         let mut removed = 0;
         for (path, size, _, is_ref) in entries {
@@ -1458,8 +1360,6 @@ impl UndoTracker {
         Ok(removed)
     }
 }
-
-// ── Helpers ────────────────────────────────────────────────────────────────
 
 fn row_to_stored_change(row: sqlx::sqlite::SqliteRow) -> StoredChangeRow {
     StoredChangeRow {
@@ -1554,8 +1454,6 @@ fn check_redo_conflict(workspace: &Path, ch: &StoredChangeRow) -> Option<UndoCon
     }
 }
 
-/// Resolve `target` (relative or absolute) strictly inside canonical `workspace`.
-/// Returns `(normalized_rel_path, abs_path)` or `None` if it escapes `workspace`.
 fn resolve_inside_workspace(workspace: &Path, target: &str) -> Option<(String, PathBuf)> {
     let raw = Path::new(target);
     let joined = if raw.is_absolute() {
@@ -1581,7 +1479,6 @@ fn resolve_inside_workspace(workspace: &Path, target: &str) -> Option<(String, P
     if rel.as_os_str().is_empty() {
         return None;
     }
-    // Reject if any existing parent symlink escapes `workspace`.
     let mut probe = normalized.parent();
     while let Some(dir) = probe {
         if dir == workspace {
@@ -1742,7 +1639,6 @@ mod tests {
         let root = ws.path();
         tracker.begin_turn("s1", root, "Add greeting module");
 
-        // Step 1: Create new file
         let before = tracker
             .snapshot_single_file_before(root, "src/hi.rs")
             .unwrap();
@@ -1757,7 +1653,6 @@ mod tests {
             .await
             .unwrap());
 
-        // Step 2: Edit that file
         let before2 = tracker
             .snapshot_single_file_before(root, "src/hi.rs")
             .unwrap();
@@ -1776,13 +1671,11 @@ mod tests {
         assert_eq!(hist[0].steps.len(), 2);
         assert_eq!(hist[0].file_count, 1);
 
-        // Undo latest turn -> removes created file & empty parent dir
         let (res, _) = tracker.undo_turn("s1", None, false).await.unwrap();
         assert!(res.ok, "{res:?}");
         assert!(!root.join("src/hi.rs").exists());
         assert!(!root.join("src").exists());
 
-        // Redo turn -> brings back v2!
         let (redo, _) = tracker.redo_turn("s1", None, false).await.unwrap();
         assert!(redo.ok, "{redo:?}");
         assert_eq!(
@@ -1795,7 +1688,6 @@ mod tests {
     async fn bash_rm_rf_without_git_is_fully_restored_from_out_of_cage_cow_store() {
         let (ws, _store, tracker) = test_tracker().await;
         let root = ws.path();
-        // No .git directory at all!
         fs::create_dir_all(root.join("app/core")).unwrap();
         fs::write(
             root.join("app/core/main.rs"),
@@ -1807,7 +1699,6 @@ mod tests {
         tracker.begin_turn("s1", root, "Clean build artifacts");
         let snap = tracker.snapshot_workspace_before_bash(root).unwrap();
 
-        // Simulate catastrophic LLM oopsie: rm -rf app/
         fs::remove_dir_all(root.join("app")).unwrap();
         assert!(!root.join("app/core/main.rs").exists());
 
@@ -1821,7 +1712,6 @@ mod tests {
         assert_eq!(hist[0].steps[0].changes[0].kind, UndoChangeKind::Deleted);
         assert_eq!(hist[0].steps[0].changes[0].rel_path, "app/core/main.rs");
 
-        // One-click Undo brings app/core/main.rs right back byte-for-byte!
         let (res, _) = tracker.undo_turn("s1", None, false).await.unwrap();
         assert!(res.ok, "{res:?}");
         assert_eq!(
@@ -1852,10 +1742,8 @@ mod tests {
             .await
             .unwrap();
 
-        // User manually edits a.txt after the agent!
         fs::write(root.join("a.txt"), "user-manual-edit\n").unwrap();
 
-        // Non-forced undo_turn must refuse with a conflict on a.txt and leave b.txt untouched.
         let (res, _) = tracker
             .undo_turn("s1", Some(&turn_id), false)
             .await
@@ -1865,7 +1753,6 @@ mod tests {
         assert_eq!(res.conflicts[0].rel_path, "a.txt");
         assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "agent-b\n");
 
-        // Surgical undo_file on b.txt succeeds cleanly without touching a.txt!
         let (res_b, _) = tracker
             .undo_file("s1", &turn_id, "b.txt", false)
             .await
@@ -1877,7 +1764,6 @@ mod tests {
             "user-manual-edit\n"
         );
 
-        // Forced undo_file on a.txt restores orig-a from out-of-cage backup!
         let (res_a, _) = tracker
             .undo_file("s1", &turn_id, "a.txt", true)
             .await
@@ -1886,10 +1772,6 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "orig-a\n");
     }
 
-    /// A tracker can hold a pool that never went through `Database::open`, and
-    /// databases created before undo tracking existed have no `undo_*` tables.
-    /// The tracker has to create them itself instead of dropping every step with
-    /// `no such table: undo_turns` (that regression silently lost undo history).
     #[tokio::test]
     async fn tracker_repairs_a_pool_that_has_no_undo_tables() {
         let ws = tempfile::tempdir().unwrap();
@@ -1899,7 +1781,6 @@ mod tests {
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        // No `init_schema` on purpose: nothing has created the tables yet.
         let tracker = UndoTracker::new(pool, store.path().to_path_buf());
 
         let root = ws.path();

@@ -94,8 +94,8 @@ just desktop-check  # Desktop unit tests + check
 
 ### Comments (`ri-coments`)
 
-There are no comments and no doc comments in this tree: the code is the
-explanation. `tools/ri-coments` keeps it that way. It works on tokens
+There are no comments and no doc comments in the Rust sources: the code is
+the explanation. `tools/ri-coments` keeps it that way. It works on tokens
 (`rustc_lexer`, the lexer rust-analyzer uses), so `//` inside a URL literal,
 `*/` inside a raw string and `'a` lifetimes are never mistaken for comments.
 
