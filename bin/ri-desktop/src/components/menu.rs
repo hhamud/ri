@@ -129,9 +129,7 @@ pub fn menu_row(theme: Theme, row: MenuRow, on_click: ClickHandler) -> impl Into
             cx.stop_propagation();
             on_click(event, window, cx);
         })
-        .when_some(icon, |el, kind| {
-            el.child(icon_at(kind, ICON_SM).text_color(color))
-        })
+        .when_some(icon, |el, kind| el.child(icon_at(kind, ICON_SM, color)))
         .child(
             div()
                 .flex_1()

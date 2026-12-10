@@ -159,7 +159,7 @@ fn file_tile(theme: Theme, kind: FileKind) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(icon_at(kind.icon(), ICON_SM).text_color(theme.muted_foreground))
+        .child(icon_at(kind.icon(), ICON_SM, theme.muted_foreground))
 }
 
 fn file_meta(name: &str, mime: &str, size: u64, updated_at: &str) -> String {
@@ -474,8 +474,7 @@ fn file_row(
                             menu_open,
                             "file-row",
                             more,
-                            icon_at(Icon::MoreHorizontal, ICON_SM)
-                                .text_color(theme.muted_foreground),
+                            icon_at(Icon::MoreHorizontal, ICON_SM, theme.muted_foreground),
                         )),
                 )
                 .when(menu_open, move |el| {

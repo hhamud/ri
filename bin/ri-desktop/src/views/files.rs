@@ -146,9 +146,7 @@ pub fn files_page(
                             let cb = handlers.on_back.clone();
                             move |e, w, cx| cb(e, w, cx)
                         })
-                        .child(
-                            icon_at(Icon::ArrowLeft, ICON_MD).text_color(theme.muted_foreground),
-                        ),
+                        .child(icon_at(Icon::ArrowLeft, ICON_MD, theme.muted_foreground)),
                 )
                 .when(has_workspace, |el| {
                     el.child(
@@ -224,10 +222,11 @@ pub fn files_page(
                                         move |e, w, cx| cb(e, w, cx)
                                     })
                                     .child(format!("Sort: {}", sort.label()))
-                                    .child(
-                                        icon_at(Icon::ChevronDown, ICON_XS)
-                                            .text_color(theme.muted_foreground),
-                                    ),
+                                    .child(icon_at(
+                                        Icon::ChevronDown,
+                                        ICON_XS,
+                                        theme.muted_foreground,
+                                    )),
                             )
                             .when(open, move |el| {
                                 el.child(deferred(

@@ -184,9 +184,9 @@ fn manage_row(theme: Theme, on_manage: ClickHandler) -> impl IntoElement {
         .cursor_pointer()
         .hover(|style| style.bg(theme.accent))
         .on_click(move |e, w, cx| on_manage(e, w, cx))
-        .child(icon_at(Icon::Settings, ICON_SM).text_color(theme.popover_foreground))
+        .child(icon_at(Icon::Settings, ICON_SM, theme.popover_foreground))
         .child(div().flex_1().child("Manage providers"))
-        .child(icon_at(Icon::ChevronRight, ICON_XS).text_color(theme.muted_foreground))
+        .child(icon_at(Icon::ChevronRight, ICON_XS, theme.muted_foreground))
 }
 
 pub(super) fn model_menu(
