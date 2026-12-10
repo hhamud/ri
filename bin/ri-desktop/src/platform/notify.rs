@@ -8,7 +8,7 @@ pub fn ping() {
     platform_ping();
 }
 
-#[cfg_attr(test, allow(dead_code))]
+#[cfg(not(test))]
 fn platform_ping() {
     #[cfg(target_os = "macos")]
     {

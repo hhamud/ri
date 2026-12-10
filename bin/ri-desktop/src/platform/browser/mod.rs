@@ -111,8 +111,7 @@ pub fn focus_app() {
             let Some(mtm) = objc2::MainThreadMarker::new() else {
                 return;
             };
-            #[allow(deprecated)]
-            objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+            objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
         });
     }
 }

@@ -187,44 +187,39 @@ mod tests {
     use super::*;
     use crate::usage_tracking::UsageRecord;
 
-    #[allow(clippy::too_many_arguments)]
-    fn rec(
-        model: &str,
-        provider: &str,
-        prompt: u32,
-        completion: u32,
-        cache_hit: u32,
-        cache_miss: u32,
-        timestamp: &str,
-        session_id: &str,
-    ) -> UsageRecord {
-        UsageRecord {
-            model: model.to_string(),
-            provider: provider.to_string(),
-            prompt_tokens: prompt,
-            completion_tokens: completion,
-            cache_hit_tokens: cache_hit,
-            cache_miss_tokens: cache_miss,
-            timestamp: timestamp.to_string(),
-            session_id: session_id.to_string(),
-        }
-    }
-
     #[test]
     fn summarize_usage_groups_models_days_and_recent() {
         let records = vec![
-            rec("gpt-4", "openai", 10, 4, 1, 2, "2024-01-01T10:00:00Z", "s1"),
-            rec("gpt-4", "openai", 20, 6, 3, 4, "2024-01-02T11:00:00Z", "s2"),
-            rec(
-                "claude",
-                "anthropic",
-                7,
-                5,
-                0,
-                1,
-                "2024-01-01T12:00:00Z",
-                "s3",
-            ),
+            UsageRecord {
+                model: "gpt-4".into(),
+                provider: "openai".into(),
+                prompt_tokens: 10,
+                completion_tokens: 4,
+                cache_hit_tokens: 1,
+                cache_miss_tokens: 2,
+                timestamp: "2024-01-01T10:00:00Z".into(),
+                session_id: "s1".into(),
+            },
+            UsageRecord {
+                model: "gpt-4".into(),
+                provider: "openai".into(),
+                prompt_tokens: 20,
+                completion_tokens: 6,
+                cache_hit_tokens: 3,
+                cache_miss_tokens: 4,
+                timestamp: "2024-01-02T11:00:00Z".into(),
+                session_id: "s2".into(),
+            },
+            UsageRecord {
+                model: "claude".into(),
+                provider: "anthropic".into(),
+                prompt_tokens: 7,
+                completion_tokens: 5,
+                cache_hit_tokens: 0,
+                cache_miss_tokens: 1,
+                timestamp: "2024-01-01T12:00:00Z".into(),
+                session_id: "s3".into(),
+            },
         ];
 
         let summary = summarize_usage(&records);

@@ -79,6 +79,13 @@ pub struct EngineCtx<'a> {
     pub http_client: &'a reqwest::Client,
 }
 
+pub struct RequestTarget<'a> {
+    pub api_base: &'a str,
+    pub api_key: Option<&'a str>,
+    pub model_override: Option<&'a str>,
+    pub session_id: Option<&'a str>,
+}
+
 impl EngineCtx<'_> {
     pub async fn build_user_content(
         &self,
@@ -228,16 +235,12 @@ impl EngineCtx<'_> {
         messages
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare_tool_context(
         &self,
         working_dir: &Path,
         attachments: Option<&[Attachment]>,
         event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-        api_base: &str,
-        api_key_for_request: Option<&str>,
-        model_override: Option<&str>,
-        session_id: Option<&str>,
+        target: RequestTarget<'_>,
     ) -> Result<ToolContext> {
         let workspace = fs::canonicalize(working_dir).with_context(|| {
             format!("Cannot establish workspace root: {}", working_dir.display())
@@ -250,12 +253,13 @@ impl EngineCtx<'_> {
             ..ToolContext::default()
         };
         tool_context.engine_event_tx = Some(event_tx.clone());
-        tool_context.provider_api_url = Some(api_base.to_string());
-        tool_context.provider_api_key = api_key_for_request.map(str::to_string);
-        tool_context.provider_model = model_override
+        tool_context.provider_api_url = Some(target.api_base.to_string());
+        tool_context.provider_api_key = target.api_key.map(str::to_string);
+        tool_context.provider_model = target
+            .model_override
             .map(str::to_string)
             .or(Some(self.model_config.model.clone()));
-        tool_context.session_id = session_id.map(str::to_string);
+        tool_context.session_id = target.session_id.map(str::to_string);
         Ok(tool_context)
     }
 

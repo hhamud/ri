@@ -1,6 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
+
+#[cfg(not(all(target_os = "macos", feature = "macos-sandbox")))]
+use std::path::Path;
+
+#[cfg(not(all(target_os = "macos", feature = "macos-sandbox")))]
+use anyhow::Context;
 
 pub use ri_cage::worker_client::{SpawnedWorkerIo, WorkerPool};
 
@@ -51,7 +57,7 @@ pub fn from_macos_managed(mut managed: ri_cage::macos::ManagedWorkerProcess) -> 
     }
 }
 
-#[allow(dead_code)]
+#[cfg(not(all(target_os = "macos", feature = "macos-sandbox")))]
 pub fn spawn_unrestricted_local_worker(
     worker_bin: &Path,
     workspace: &Path,

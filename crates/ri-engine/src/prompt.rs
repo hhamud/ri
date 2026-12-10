@@ -9,6 +9,7 @@ use ri_sdk::protocol::TokenUsage;
 use std::path::Path;
 
 use crate::compaction::CompactionState;
+use crate::context::RequestTarget;
 use crate::execution::ToolExecOutcome;
 
 #[cfg(test)]
@@ -31,7 +32,6 @@ use tokio_util::sync::CancellationToken;
 use super::{Attachment, Engine, EngineEvent, PendingToolCall, PromptExecutionRequest};
 
 impl Engine {
-    #[allow(clippy::too_many_arguments)]
     pub async fn build_user_content(
         &self,
         prompt: &str,
@@ -43,7 +43,6 @@ impl Engine {
             .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn build_initial_messages(
         &self,
         system_prompt: String,
@@ -61,29 +60,17 @@ impl Engine {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare_tool_context(
         &self,
         working_dir: &Path,
         attachments: Option<&[Attachment]>,
         event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-        api_base: &str,
-        api_key_for_request: Option<&str>,
-        model_override: Option<&str>,
-        session_id: Option<&str>,
+        target: RequestTarget<'_>,
     ) -> Result<ToolContext> {
-        self.context_ctx().prepare_tool_context(
-            working_dir,
-            attachments,
-            event_tx,
-            api_base,
-            api_key_for_request,
-            model_override,
-            session_id,
-        )
+        self.context_ctx()
+            .prepare_tool_context(working_dir, attachments, event_tx, target)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn apply_stream_chunk(
         delta: &crate::streaming_types::DeltaContent,
         accumulated_reasoning: &mut String,
@@ -102,7 +89,6 @@ impl Engine {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn apply_text_delta(
         accumulated: &mut String,
         text: Option<&str>,
@@ -112,7 +98,6 @@ impl Engine {
         crate::context::apply_text_delta(accumulated, text, reasoning, event_tx)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn emit_final_assistant(
         messages: &mut Vec<crate::api_types::ChatMessage>,
         event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
@@ -122,7 +107,6 @@ impl Engine {
         crate::context::emit_final_assistant(messages, event_tx, content, reasoning)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn emit_interaction_complete(
         event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
         usage: TokenUsage,
@@ -133,19 +117,16 @@ impl Engine {
         crate::context::emit_interaction_complete(event_tx, usage, model, provider, session_id)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn sanitize_tool_history(
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
     ) -> Vec<ri_sdk::session::ChatMessageWrapper> {
         crate::context::sanitize_tool_history(history)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn process_prompt(&self, request: PromptExecutionRequest<'_>) -> Result<String> {
         self.run_ctx().process_prompt(request).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn resolve_api_target(
         &self,
         api_url_override: Option<&str>,
@@ -156,7 +137,6 @@ impl Engine {
             .resolve_api_target(api_url_override, api_key, api_key_override)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn ensure_not_cancelled(
         cancel_token: &tokio_util::sync::CancellationToken,
         event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
@@ -165,12 +145,10 @@ impl Engine {
         crate::prompt_run::ensure_not_cancelled(cancel_token, event_tx, context)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn context_estimator() -> Box<dyn TokenEstimator> {
         crate::prompt_run::context_estimator()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn completed_steps(
         state: &mut CompactionState,
         pending: &[PendingToolCall],
@@ -1066,6 +1044,28 @@ mod compaction_tests {
         Engine::new(ToolRegistry::new(), ModelConfig::default())
     }
 
+    fn compaction_cx<'a>(
+        messages: &'a mut Vec<crate::api_types::ChatMessage>,
+        state: &'a mut CompactionState,
+        config: &'a mut ContextConfig,
+        cache: &'a mut crate::text::TokenEstimateCache,
+        summarizer: &'a dyn SliceSummarizer,
+        event_tx: &'a mpsc::UnboundedSender<EngineEvent>,
+        reserved_output: usize,
+    ) -> crate::compaction::CompactionCx<'a> {
+        crate::compaction::CompactionCx {
+            messages,
+            state,
+            tools: &[],
+            config,
+            reserved_output,
+            summarizer,
+            event_tx,
+            estimator: &ri_sdk::context::WordCountEstimator,
+            cache,
+        }
+    }
+
     fn system(text: &str) -> crate::api_types::ChatMessage {
         crate::api_types::ChatMessage {
             role: MessageRole::System,
@@ -1114,22 +1114,29 @@ mod compaction_tests {
             tool("ran cargo test"),
         ];
         let mut state = CompactionState::default();
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let summary = crate::compaction::compact(
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            4,
-            "completed: step one",
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-            ri_sdk::context::FoldBudget {
-                pass_tokens: 4_096,
-                summary_tokens: 4_096,
-            },
-        )
-        .await;
+            0,
+        );
+        let summary = cx
+            .compact(
+                4,
+                "completed: step one",
+                ri_sdk::context::FoldBudget {
+                    pass_tokens: 4_096,
+                    summary_tokens: 4_096,
+                },
+            )
+            .await;
 
         assert_eq!(summary.as_deref(), Some("SUMMARY: step one shipped"));
         assert_eq!(messages.len(), 2, "system + summary only");
@@ -1166,16 +1173,22 @@ mod compaction_tests {
         let seen = summarizer.seen();
         let mut messages = vec![system("persona"), user("first task"), tool("first result")];
         let mut state = CompactionState::default();
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
         let (tx, _rx) = mpsc::unbounded_channel();
         let end = messages.len();
-        crate::compaction::compact(
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            end,
-            "completed: one",
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
+            0,
+        );
+        cx.compact(
+            end,
+            "completed: one",
             ri_sdk::context::FoldBudget {
                 pass_tokens: 4_096,
                 summary_tokens: 4_096,
@@ -1187,14 +1200,18 @@ mod compaction_tests {
         messages.push(user("second task"));
         messages.push(tool("second result"));
         let end = messages.len();
-        crate::compaction::compact(
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            end,
-            "completed: two",
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
+            0,
+        );
+        cx.compact(
+            end,
+            "completed: two",
             ri_sdk::context::FoldBudget {
                 pass_tokens: 4_096,
                 summary_tokens: 4_096,
@@ -1273,17 +1290,18 @@ mod compaction_tests {
         let mut state = CompactionState::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let result = crate::compaction::enforce_budget(
+        let mut config = ContextConfig::with_context_window(2_000);
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
-            &ContextConfig::with_context_window(2_000),
-            256,
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-        )
-        .await;
+            256,
+        );
+        let result = cx.enforce_budget().await;
 
         assert!(result.is_ok(), "folding must fit the request: {result:?}");
         assert!(state.compactions >= 1);
@@ -1818,18 +1836,21 @@ mod compaction_tests {
         let mut state = CompactionState::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let error = crate::compaction::enforce_budget(
+        let mut config = ContextConfig::with_context_window(2_000);
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
-            &ContextConfig::with_context_window(2_000),
-            256,
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-        )
-        .await
-        .expect_err("a prompt larger than the window must be refused");
+            256,
+        );
+        let error = cx
+            .enforce_budget()
+            .await
+            .expect_err("a prompt larger than the window must be refused");
 
         assert!(
             error.to_string().contains("larger-context model"),
@@ -1926,18 +1947,20 @@ mod compaction_tests {
         let mut state = CompactionState::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        crate::compaction::enforce_budget(
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
-            &ContextConfig::default(),
-            256,
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-        )
-        .await
-        .expect("an unknown window must not block the request");
+            256,
+        );
+        cx.enforce_budget()
+            .await
+            .expect("an unknown window must not block the request");
 
         assert_eq!(
             messages.len(),
@@ -1963,17 +1986,18 @@ mod compaction_tests {
         let mut state = CompactionState::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let result = crate::compaction::enforce_budget(
+        let mut config = ContextConfig::default();
+        let mut cache = crate::text::TokenEstimateCache::default();
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
-            &ContextConfig::default(),
-            256,
+            &mut config,
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-        )
-        .await;
+            256,
+        );
+        let result = cx.enforce_budget().await;
 
         assert!(
             result.is_ok(),
@@ -2017,23 +2041,22 @@ mod compaction_tests {
         let mut cache = crate::text::TokenEstimateCache::default();
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let learned = crate::compaction::recover_from_overflow(
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
             &mut config,
-            256,
-            ri_sdk::api::ContextLengthRejection {
-                window: Some(1_048_576),
-                requested: Some(3_713_882),
-            },
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-            &mut cache,
-        )
-        .await
-        .expect("recovery must fold, not fail");
+            256,
+        );
+        let learned = cx
+            .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
+                window: Some(1_048_576),
+                requested: Some(3_713_882),
+            })
+            .await
+            .expect("recovery must fold, not fail");
 
         assert_eq!(learned, Some(1_048_576));
         assert!(config.is_known(), "the refusal replaces a guessed window");
@@ -2074,20 +2097,19 @@ mod compaction_tests {
         let mut cache = crate::text::TokenEstimateCache::default();
         let (tx, _rx) = mpsc::unbounded_channel();
 
-        let learned = crate::compaction::recover_from_overflow(
+        let mut cx = compaction_cx(
             &mut messages,
             &mut state,
-            &[],
             &mut config,
-            256,
-            ri_sdk::api::ContextLengthRejection::default(),
+            &mut cache,
             &summarizer,
             &tx,
-            &ri_sdk::context::WordCountEstimator,
-            &mut cache,
-        )
-        .await
-        .expect("a refusal without numbers is still recoverable");
+            256,
+        );
+        let learned = cx
+            .recover_from_overflow(ri_sdk::api::ContextLengthRejection::default())
+            .await
+            .expect("a refusal without numbers is still recoverable");
 
         assert_eq!(learned, None, "no window was stated, so none is invented");
         assert!(

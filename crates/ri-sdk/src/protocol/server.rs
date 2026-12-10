@@ -712,7 +712,6 @@ impl ServerMessage {
 
 #[cfg(test)]
 mod tests {
-    #![allow(unused_imports)]
     use super::*;
     use crate::config::ThinkingLevel;
     use crate::protocol::client::ClientMessage;

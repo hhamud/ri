@@ -14,7 +14,6 @@ use crate::cage::CageCoordinator;
 
 async fn run_in_worker(
     coordinator: &CageCoordinator,
-    tool_name: &str,
     op: WorkerOp,
     ctx: &ToolContext,
 ) -> Result<ToolResult> {
@@ -32,7 +31,6 @@ async fn run_in_worker(
         .run_worker_op(
             session_id,
             &workspace,
-            tool_name,
             op,
             ctx.timeout_secs.clamp(15, 120),
             &ctx.cancel_token,
@@ -110,7 +108,7 @@ impl Extension for ReadExtension {
                     .collect()
             }),
         };
-        run_in_worker(&self.coordinator, "read", op, ctx).await
+        run_in_worker(&self.coordinator, op, ctx).await
     }
 }
 
@@ -155,7 +153,7 @@ impl Extension for WriteExtension {
             path: args.path,
             content: args.content,
         };
-        run_in_worker(&self.coordinator, "write", op, ctx).await
+        run_in_worker(&self.coordinator, op, ctx).await
     }
 }
 
@@ -226,7 +224,7 @@ impl Extension for EditExtension {
                     .collect()
             }),
         };
-        run_in_worker(&self.coordinator, "edit", op, ctx).await
+        run_in_worker(&self.coordinator, op, ctx).await
     }
 }
 
@@ -308,7 +306,7 @@ impl Extension for FindExtension {
             include_stats: args.include_stats,
             max_results: args.max_results,
         };
-        run_in_worker(&self.coordinator, "find", op, ctx).await
+        run_in_worker(&self.coordinator, op, ctx).await
     }
 }
 
@@ -430,7 +428,7 @@ impl Extension for GrepExtension {
             output_mode,
             max_results: args.max_results,
         };
-        run_in_worker(&self.coordinator, "grep", op, ctx).await
+        run_in_worker(&self.coordinator, op, ctx).await
     }
 }
 

@@ -516,3 +516,85 @@ async fn test_create_fork_at_first_entry() {
         "fork at entry 0 should have 1 entry"
     );
 }
+
+#[tokio::test]
+async fn truncating_past_a_model_change_restores_the_earlier_model() {
+    let pool = test_pool().await;
+    let session = SessionManager::create(pool.clone(), Path::new("/test/cwd"), None, None);
+    sqlx::query("INSERT INTO sessions (id) VALUES (?)")
+        .bind(session.get_session_id())
+        .execute(&*pool)
+        .await
+        .unwrap();
+    session
+        .append_model_change("first-provider", "first-model")
+        .await
+        .unwrap();
+    let cutoff = session
+        .append_message(ChatMessageWrapper::user("cut here"))
+        .await
+        .unwrap();
+    let dropped = session
+        .append_model_change("second-provider", "second-model")
+        .await
+        .unwrap();
+    session.append_thinking_level_change("low").await.unwrap();
+
+    assert_eq!(session.get_model().await.unwrap().model_id, "second-model");
+    assert_eq!(session.get_thinking_level().await, "low");
+
+    session.truncate_at(&cutoff).await.unwrap();
+
+    let model = session
+        .get_model()
+        .await
+        .expect("the surviving model change still names a provider");
+    assert_eq!(model.provider, "first-provider");
+    assert_eq!(model.model_id, "first-model");
+    assert_eq!(session.get_thinking_level().await, DEFAULT_THINKING_LEVEL);
+    assert!(
+        session.get_entry(&dropped).await.is_none(),
+        "a truncated entry stops being addressable"
+    );
+    assert!(
+        session.branch(&dropped).await.is_err(),
+        "branching to a truncated entry must not re-point the leaf at it"
+    );
+}
+
+#[tokio::test]
+async fn fork_replays_the_model_and_thinking_level_it_copies() {
+    let pool = test_pool().await;
+    let session = SessionManager::create(pool.clone(), Path::new("/test/cwd"), None, None);
+    sqlx::query("INSERT INTO sessions (id) VALUES (?)")
+        .bind(session.get_session_id())
+        .execute(&*pool)
+        .await
+        .unwrap();
+    session
+        .append_model_change("first-provider", "first-model")
+        .await
+        .unwrap();
+    session
+        .append_thinking_level_change("medium")
+        .await
+        .unwrap();
+    let cutoff = session
+        .append_message(ChatMessageWrapper::user("fork here"))
+        .await
+        .unwrap();
+    session
+        .append_model_change("second-provider", "second-model")
+        .await
+        .unwrap();
+
+    let forked = session.create_fork(&cutoff).await.unwrap();
+
+    let model = forked
+        .get_model()
+        .await
+        .expect("the copied entries name a provider");
+    assert_eq!(model.provider, "first-provider");
+    assert_eq!(model.model_id, "first-model");
+    assert_eq!(forked.get_thinking_level().await, "medium");
+}

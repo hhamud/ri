@@ -308,6 +308,7 @@ fn make_snippet(content: &str, query: &str, max_len: usize) -> String {
 mod tests {
     use super::*;
     use crate::workspaces::tests::test_store;
+    use crate::workspaces::todos::NewTodo;
 
     #[tokio::test]
     async fn search_across_kinds_and_scope() {
@@ -315,17 +316,7 @@ mod tests {
         let ws = store.workspaces().create("Acme", None, None).await.unwrap();
         store
             .todos()
-            .create(
-                &ws.id,
-                "Fix login bug",
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Fix login bug"))
             .await
             .unwrap();
         store
@@ -434,17 +425,10 @@ mod tests {
         for i in 0..10_000 {
             store
                 .todos()
-                .create(
+                .create(NewTodo::new(
                     &ws.id,
                     &format!("task number {i} with some unique words"),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
+                ))
                 .await
                 .unwrap();
         }

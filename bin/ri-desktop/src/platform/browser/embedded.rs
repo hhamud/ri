@@ -371,7 +371,13 @@ impl EmbeddedBrowser {
 }
 
 impl SessionBrowser {
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            unused_variables,
+            reason = "the non-macOS arm answers with a fixed failure before reading the session or the navigate target"
+        )
+    )]
     fn receive(&self, message: &ServerMessage) -> Intercept {
         let (id, session, command) = match message {
             ServerMessage::PanelCancel {

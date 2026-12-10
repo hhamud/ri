@@ -596,7 +596,10 @@ async fn collect_report(
 }
 
 #[cfg(test)]
-#[allow(clippy::disallowed_types)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test asserts on the provider request body the engine serialised, which is dynamic by definition"
+)]
 mod tests {
     use super::*;
     use ri_sdk::config::ProviderConfig;

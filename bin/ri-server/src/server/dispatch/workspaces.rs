@@ -4,6 +4,7 @@ use crate::server::helpers::{
     send_session_authenticated_history,
 };
 use crate::workspaces::context::ContextError;
+use crate::workspaces::todos::NewTodo;
 use crate::workspaces::WorkspaceStore;
 use ri_sdk::protocol::workspace::{
     ServerDirectoryEntry, TodoActionPayload, WorkspaceActionPayload,
@@ -948,20 +949,15 @@ pub(crate) async fn handle_todo_action(ctx: &DispatchCtx<'_>, action: TodoAction
                 send_error(ctx.tx, ErrorCode::SessionNotFound, "workspace not found");
                 return;
             }
-            match todos
-                .create(
-                    &workspace_id,
-                    &title,
-                    notes.as_deref(),
-                    column.as_deref(),
-                    priority,
-                    due_date.as_deref(),
-                    parent_todo_id.as_deref(),
-                    links.as_deref(),
-                    session_id.as_deref(),
-                )
-                .await
-            {
+            let new_todo = NewTodo::new(&workspace_id, &title)
+                .notes(notes.as_deref())
+                .column(column.as_deref())
+                .priority(priority)
+                .due_date(due_date.as_deref())
+                .parent_todo_id(parent_todo_id.as_deref())
+                .links(links.as_deref())
+                .session_id(session_id.as_deref());
+            match todos.create(new_todo).await {
                 Ok(todo) => {
                     let _ = ctx.tx.send(ServerMessage::TodoUpdate { todo });
                 }

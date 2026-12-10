@@ -29,7 +29,6 @@ futures = { workspace = true }
 gpui = { package = "gpui-pre", version = "0.3.14" }
 gpui_platform = { package = "gpui-pre-platform", version = "0.3.14", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 jsonwebtoken = { workspace = true }
-oauth2 = { version = "4.4", default-features = false, features = ["reqwest"] }
 open = "5"
 openidconnect = { version = "3.5", default-features = false, features = ["reqwest"] }
 percent-encoding = { workspace = true }

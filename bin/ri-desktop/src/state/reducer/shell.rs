@@ -90,7 +90,7 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
                 active_session_id: Some(session_id),
                 active_workspace_id,
                 access_menu_open: false,
-                undo_pending: false,
+                undo_last_request: None,
                 undo_conflict,
                 ..state
             }
@@ -554,7 +554,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             ..state
         },
         ChatAction::SetUndoPending { target } => AppState {
-            undo_pending: target.is_some(),
             undo_last_request: target,
             undo_conflict: None,
             ..state

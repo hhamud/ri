@@ -522,7 +522,10 @@ impl CommandPermit {
 }
 
 #[derive(Debug)]
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the two variants are the channel's whole vocabulary; boxing the message would add an allocation per delivered event to save stack space nobody spends"
+)]
 pub enum AppEvent {
     Message(ServerMessage),
     Error(Error),

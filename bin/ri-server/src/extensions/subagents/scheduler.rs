@@ -206,7 +206,10 @@ pub(super) fn spawn(
 }
 
 #[cfg(test)]
-#[allow(clippy::disallowed_types)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test builds task graphs from json! literals and immediately deserialises them"
+)]
 mod tests {
     use super::*;
     use std::sync::{

@@ -1,16 +1,38 @@
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
-    bounded_transcript, digest, elide_oversized_messages, enforce_budget, recover_from_overflow,
-    shrink_summary, summarize_slice, CompactionState, SliceSummarizer,
+    bounded_transcript, digest, elide_oversized_messages, shrink_summary, step_fold,
+    summarize_slice, CompactionCx, CompactionState, SliceSummarizer, StepFold,
 };
-use ri_engine::prompt_run::{fold_completed_step, step_fold, StepFold};
 use ri_engine::text::{elide_to_tokens, estimate_request, message_tokens, TokenEstimateCache};
+use ri_engine::EngineEvent;
 use ri_sdk::content::ContentField;
 use ri_sdk::context::{ContextConfig, FoldBudget, TokenEstimator, WordCountEstimator};
 use ri_sdk::message::MessageRole;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+
+fn compaction_cx<'a>(
+    messages: &'a mut Vec<ChatMessage>,
+    state: &'a mut CompactionState,
+    config: &'a mut ContextConfig,
+    cache: &'a mut TokenEstimateCache,
+    summarizer: &'a dyn SliceSummarizer,
+    event_tx: &'a tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    reserved_output: usize,
+) -> CompactionCx<'a> {
+    CompactionCx {
+        messages,
+        state,
+        tools: &[],
+        config,
+        reserved_output,
+        summarizer,
+        event_tx,
+        estimator: &WordCountEstimator,
+        cache,
+    }
+}
 
 struct RefusedSummarizer;
 
@@ -168,25 +190,26 @@ async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
     messages.push(msg(MessageRole::User, "fix the failing tests"));
 
     let window = 12_000;
-    let config = ContextConfig::with_context_window(window);
+    let mut config = ContextConfig::with_context_window(window);
     let reserved_output = 1_024;
     let before = estimate_request(&estimator, &messages, &[], reserved_output);
     assert!(before > window, "the request starts over the window");
 
     let mut state = CompactionState::default();
+    let mut cache = TokenEstimateCache::default();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    enforce_budget(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
-        &config,
-        reserved_output,
+        &mut config,
+        &mut cache,
         &RefusedSummarizer,
         &tx,
-        &estimator,
-    )
-    .await
-    .expect("the turn must recover, not die asking for a new session");
+        reserved_output,
+    );
+    cx.enforce_budget()
+        .await
+        .expect("the turn must recover, not die asking for a new session");
 
     let after = estimate_request(&estimator, &messages, &[], reserved_output);
     assert!(
@@ -235,22 +258,21 @@ async fn a_fold_after_a_runaway_result_stays_inside_the_window() {
     messages.push(msg(MessageRole::User, "fix the failing tests"));
 
     let window = 3_000;
-    let config = ContextConfig::with_context_window(window);
+    let mut config = ContextConfig::with_context_window(window);
     let reserved_output = 256;
     let mut state = CompactionState::default();
+    let mut cache = TokenEstimateCache::default();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    enforce_budget(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
-        &config,
-        reserved_output,
+        &mut config,
+        &mut cache,
         &RefusedSummarizer,
         &tx,
-        &estimator,
-    )
-    .await
-    .expect("the turn must recover");
+        reserved_output,
+    );
+    cx.enforce_budget().await.expect("the turn must recover");
     assert!(state.compactions >= 1, "finished work was folded");
     let summary = state.summary.as_deref().expect("a summary was produced");
     assert!(
@@ -400,23 +422,22 @@ async fn a_giant_message_is_recovered_from_and_the_window_is_learned() {
     let mut cache = ri_engine::text::TokenEstimateCache::default();
 
     let measured = estimate_request(&estimator, &messages, &[], 0);
-    let recollection = recover_from_overflow(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
         &mut config,
-        1_024,
-        ri_sdk::api::ContextLengthRejection {
-            window: Some(4_000),
-            requested: Some(measured),
-        },
+        &mut cache,
         &RefusedSummarizer,
         &tx,
-        &estimator,
-        &mut cache,
-    )
-    .await
-    .expect("the refusal names the window, so the turn can be saved");
+        1_024,
+    );
+    let recollection = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
+            window: Some(4_000),
+            requested: Some(measured),
+        })
+        .await
+        .expect("the refusal names the window, so the turn can be saved");
 
     assert_eq!(
         recollection,
@@ -443,19 +464,22 @@ async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
         msg(MessageRole::User, &"instruction ".repeat(20_000)),
     ];
     let mut state = CompactionState::default();
+    let mut config = ContextConfig::with_context_window(2_000);
+    let mut cache = TokenEstimateCache::default();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let error = enforce_budget(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
-        &ContextConfig::with_context_window(2_000),
-        256,
+        &mut config,
+        &mut cache,
         &RefusedSummarizer,
         &tx,
-        &estimator,
-    )
-    .await
-    .expect_err("a request that cannot be shortened is refused, not sent");
+        256,
+    );
+    let error = cx
+        .enforce_budget()
+        .await
+        .expect_err("a request that cannot be shortened is refused, not sent");
     let message = error.to_string();
     assert!(message.contains("larger-context model"), "{message}");
     assert!(
@@ -507,7 +531,7 @@ fn pressured_transcript() -> Vec<ChatMessage> {
 async fn a_completed_step_on_a_short_transcript_folds_nothing() {
     let estimator = WordCountEstimator;
     let summarizer = FixedSummarizer::new("SUMMARY-MARKER");
-    let config = ContextConfig::with_context_window(128_000);
+    let mut config = ContextConfig::with_context_window(128_000);
     let reserved_output = 512;
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
@@ -529,19 +553,18 @@ async fn a_completed_step_on_a_short_transcript_folds_nothing() {
         StepFold::UnderFoldPoint
     );
 
-    let folded = fold_completed_step(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &["step one".to_string()],
-        estimate,
-        &config,
+        &mut config,
+        &mut cache,
         &summarizer,
         &tx,
-        &estimator,
         reserved_output,
-        &mut cache,
-    )
-    .await;
+    );
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(!folded, "a step far under the fold point folds nothing");
     assert_eq!(
@@ -566,7 +589,7 @@ async fn a_completed_step_on_a_short_transcript_folds_nothing() {
 async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
     let estimator = WordCountEstimator;
     let summarizer = FixedSummarizer::new("SUMMARY: two rounds folded");
-    let config = ContextConfig::with_context_window(12_000);
+    let mut config = ContextConfig::with_context_window(12_000);
     let reserved_output = 512;
     let mut messages = pressured_transcript();
     let mut state = CompactionState::default();
@@ -583,19 +606,18 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
         "sanity: still under the window, so this fold is the step boundary's doing"
     );
 
-    let folded = fold_completed_step(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &["step one".to_string()],
-        estimate,
-        &config,
+        &mut config,
+        &mut cache,
         &summarizer,
         &tx,
-        &estimator,
         reserved_output,
-        &mut cache,
-    )
-    .await;
+    );
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(folded, "a transcript past the fold point folds");
     assert_eq!(summarizer.calls(), 1, "one fold, one request");
@@ -659,7 +681,7 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
 async fn a_fold_reports_a_smaller_request_than_it_started_with() {
     let estimator = WordCountEstimator;
     let summarizer = FixedSummarizer::new("SUMMARY: two rounds folded");
-    let config = ContextConfig::with_context_window(12_000);
+    let mut config = ContextConfig::with_context_window(12_000);
     let reserved_output = 512;
     let mut messages = pressured_transcript();
     let before = message_tokens(&estimator, &messages);
@@ -668,19 +690,17 @@ async fn a_fold_reports_a_smaller_request_than_it_started_with() {
     let mut cache = TokenEstimateCache::default();
     let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
 
-    fold_completed_step(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &["step one".to_string()],
-        estimate,
-        &config,
+        &mut config,
+        &mut cache,
         &summarizer,
         &tx,
-        &estimator,
         reserved_output,
-        &mut cache,
-    )
-    .await;
+    );
+    cx.fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     let (tokens_before, tokens_after) = rx
         .try_recv()
@@ -713,7 +733,7 @@ async fn a_fold_reports_a_smaller_request_than_it_started_with() {
 async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_ending() {
     let estimator = WordCountEstimator;
     let window = 8_000;
-    let config = ContextConfig::with_context_window(window);
+    let mut config = ContextConfig::with_context_window(window);
     let reserved_output = 1_024;
     let mut assistant_calls = Vec::new();
     let mut tool_messages = Vec::new();
@@ -751,19 +771,21 @@ async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_endi
     );
 
     let mut state = CompactionState::default();
+    let mut cache = TokenEstimateCache::default();
+    let summarizer = FixedSummarizer::new("SUMMARY: checking all modules");
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    enforce_budget(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
-        &config,
-        reserved_output,
-        &FixedSummarizer::new("SUMMARY: checking all modules"),
+        &mut config,
+        &mut cache,
+        &summarizer,
         &tx,
-        &estimator,
-    )
-    .await
-    .expect("Step 5 must tighten parallel tool results instead of dead-ending");
+        reserved_output,
+    );
+    cx.enforce_budget()
+        .await
+        .expect("Step 5 must tighten parallel tool results instead of dead-ending");
 
     let after = estimate_request(&estimator, &messages, &[], reserved_output);
     assert!(
@@ -785,7 +807,7 @@ async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_endi
 async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
     let estimator = WordCountEstimator;
     let summarizer = FixedSummarizer::new("SUMMARY: prior work");
-    let config = ContextConfig::with_context_window(12_000);
+    let mut config = ContextConfig::with_context_window(12_000);
     let reserved_output = 512;
     let mut messages = pressured_transcript();
     messages.push(ChatMessage {
@@ -810,19 +832,18 @@ async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
     let mut cache = TokenEstimateCache::default();
     let estimate = cache.estimate_request(&estimator, &messages, &[], reserved_output);
 
-    let folded = fold_completed_step(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &["step one".to_string()],
-        estimate,
-        &config,
+        &mut config,
+        &mut cache,
         &summarizer,
         &tx,
-        &estimator,
         reserved_output,
-        &mut cache,
-    )
-    .await;
+    );
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
     assert!(folded);
 
     let kept_messages = rx
@@ -840,9 +861,8 @@ async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
 
 #[tokio::test]
 async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() {
-    let estimator = WordCountEstimator;
     let summarizer = FixedSummarizer::new("SUMMARY: tiny trail");
-    let config = ContextConfig::with_context_window(8_000);
+    let mut config = ContextConfig::with_context_window(8_000);
     let reserved_output = 512;
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
@@ -855,19 +875,18 @@ async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() 
     let mut cache = TokenEstimateCache::default();
     let estimate = config.step_fold_point() + 1_000;
 
-    let folded = fold_completed_step(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &["step one".to_string()],
-        estimate,
-        &config,
+        &mut config,
+        &mut cache,
         &summarizer,
         &tx,
-        &estimator,
         reserved_output,
-        &mut cache,
-    )
-    .await;
+    );
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(!folded, "a tiny trail must not spend a summariser request");
     assert_eq!(summarizer.calls(), 0);
@@ -889,23 +908,22 @@ async fn severe_estimator_undercount_with_large_reserved_output_recovers() {
     let mut cache = TokenEstimateCache::default();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
-    let learned = recover_from_overflow(
+    let mut cx = compaction_cx(
         &mut messages,
         &mut state,
-        &[],
         &mut config,
-        65_536,
-        ri_sdk::api::ContextLengthRejection {
-            window: Some(1_048_576),
-            requested: Some(3_701_848),
-        },
+        &mut cache,
         &RefusedSummarizer,
         &tx,
-        &estimator,
-        &mut cache,
-    )
-    .await
-    .expect("severe undercount with a 64k output reserve must still recover");
+        65_536,
+    );
+    let learned = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
+            window: Some(1_048_576),
+            requested: Some(3_701_848),
+        })
+        .await
+        .expect("severe undercount with a 64k output reserve must still recover");
 
     assert_eq!(learned, Some(1_048_576));
     assert!(

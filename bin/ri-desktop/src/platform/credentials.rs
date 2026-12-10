@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "macos"))]
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,12 +106,6 @@ fn electron_token_blob_exists() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn fallback_path(account: &str) -> PathBuf {
-    super::config::native_config_dir().join(account)
-}
-
-#[cfg(target_os = "macos")]
-#[allow(dead_code)]
 fn fallback_path(account: &str) -> PathBuf {
     super::config::native_config_dir().join(account)
 }

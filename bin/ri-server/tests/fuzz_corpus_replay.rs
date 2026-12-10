@@ -1,4 +1,7 @@
-#![allow(unexpected_cfgs)]
+#![expect(
+    unexpected_cfgs,
+    reason = "fuzzing and coverage are custom cfgs set by the fuzz and coverage harnesses, not by cargo"
+)]
 #![cfg(any(fuzzing, coverage))]
 pub mod workspace_parsers {
     include!(concat!(

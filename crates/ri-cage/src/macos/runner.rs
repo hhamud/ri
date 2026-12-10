@@ -18,6 +18,15 @@ use std::{
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
 
+pub struct SandboxRun<'a> {
+    pub session: &'a str,
+    pub policy: &'a SessionPolicyDoc,
+    pub cwd: &'a Path,
+    pub scratch: &'a Path,
+    pub command: &'a str,
+    pub timeout: u64,
+}
+
 pub fn available() -> bool {
     let profile = "(version 1)(deny default)(allow file-read* (literal \"/\") (subpath \"/bin\") (subpath \"/usr\") (subpath \"/System\"))(allow file-map-executable process-exec (subpath \"/bin\") (subpath \"/usr\") (subpath \"/System\"))";
     let Ok(mut child) = std::process::Command::new(SANDBOX_EXEC)
@@ -277,21 +286,33 @@ impl Runner {
         command: &str,
         timeout: u64,
     ) -> Result<Response> {
-        self.run_with_localhost(session, policy, false, cwd, scratch, command, timeout)
-            .await
+        self.run_with_localhost(
+            SandboxRun {
+                session,
+                policy,
+                cwd,
+                scratch,
+                command,
+                timeout,
+            },
+            false,
+        )
+        .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn run_with_localhost(
         &self,
-        session: &str,
-        policy: &SessionPolicyDoc,
+        run: SandboxRun<'_>,
         allow_localhost: bool,
-        cwd: &Path,
-        scratch: &Path,
-        command: &str,
-        timeout: u64,
     ) -> Result<Response> {
+        let SandboxRun {
+            session,
+            policy,
+            cwd,
+            scratch,
+            command,
+            timeout,
+        } = run;
         anyhow::ensure!(timeout > 0, "macOS command timeout must be positive");
         let profile = self
             .resolve_profile(session, policy, allow_localhost)
@@ -1154,13 +1175,15 @@ mod tests {
             ..
         } = runner
             .run_with_localhost(
-                "custom-1",
-                &fixture.policy,
+                SandboxRun {
+                    session: "custom-1",
+                    policy: &fixture.policy,
+                    cwd: &fixture.workspace,
+                    scratch: &fixture.scratch,
+                    command: &cmd,
+                    timeout: 5,
+                },
                 true,
-                &fixture.workspace,
-                &fixture.scratch,
-                &cmd,
-                5,
             )
             .await
             .unwrap()

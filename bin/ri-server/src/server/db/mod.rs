@@ -1084,28 +1084,31 @@ pub struct PanelCommandRow {
     pub created_at: String,
 }
 
+pub struct NewPanelCommand<'a> {
+    pub request_id: &'a str,
+    pub action: &'a str,
+    pub url: Option<&'a str>,
+    pub selector: Option<&'a str>,
+    pub value: Option<&'a str>,
+    pub js: Option<&'a str>,
+}
+
 impl Database {
-    #[allow(clippy::too_many_arguments)]
     pub async fn save_panel_command(
         &self,
         session_id: &str,
-        request_id: &str,
-        action: &str,
-        url: Option<&str>,
-        selector: Option<&str>,
-        value: Option<&str>,
-        js: Option<&str>,
+        command: NewPanelCommand<'_>,
     ) -> Result<i64, sqlx::Error> {
         let id = sqlx::query(
             "INSERT INTO panel_commands (session_id, request_id, action, url, selector, value, js) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(session_id)
-        .bind(request_id)
-        .bind(action)
-        .bind(url)
-        .bind(selector)
-        .bind(value)
-        .bind(js)
+        .bind(command.request_id)
+        .bind(command.action)
+        .bind(command.url)
+        .bind(command.selector)
+        .bind(command.value)
+        .bind(command.js)
         .execute(&self.pool)
         .await?
         .last_insert_rowid();
@@ -1187,9 +1190,19 @@ mod tests {
     #[tokio::test]
     async fn panel_command_result_is_written_once() {
         let (_dir, db) = db_with_sessions(&["s-1"]).await;
-        db.save_panel_command("s-1", "req-1", "eval", None, None, None, Some("1+1"))
-            .await
-            .unwrap();
+        db.save_panel_command(
+            "s-1",
+            NewPanelCommand {
+                request_id: "req-1",
+                action: "eval",
+                url: None,
+                selector: None,
+                value: None,
+                js: Some("1+1"),
+            },
+        )
+        .await
+        .unwrap();
         let pending = db.get_panel_command_result("req-1").await.unwrap().unwrap();
         assert_eq!(pending.status, "pending");
 
@@ -1208,9 +1221,19 @@ mod tests {
     #[tokio::test]
     async fn panel_command_session_identifies_the_owner() {
         let (_dir, db) = db_with_sessions(&["s-owner"]).await;
-        db.save_panel_command("s-owner", "req-2", "screenshot", None, None, None, None)
-            .await
-            .unwrap();
+        db.save_panel_command(
+            "s-owner",
+            NewPanelCommand {
+                request_id: "req-2",
+                action: "screenshot",
+                url: None,
+                selector: None,
+                value: None,
+                js: None,
+            },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             db.panel_command_session("req-2").await.unwrap().as_deref(),

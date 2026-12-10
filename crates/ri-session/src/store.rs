@@ -22,6 +22,10 @@ pub enum SessionError {
     Database(#[from] sqlx::Error),
     #[error("session contains too many entries")]
     TooManyEntries,
+    #[error("entry {entry_id} is not in this session")]
+    UnknownEntry { entry_id: String },
+    #[error("session state could not be serialised: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -50,7 +54,6 @@ pub struct DbEntryRow {
     pub branch_session_id: Option<String>,
     pub message_count: Option<i64>,
     pub name: Option<String>,
-    #[allow(dead_code)]
     pub entry_index: i64,
 }
 

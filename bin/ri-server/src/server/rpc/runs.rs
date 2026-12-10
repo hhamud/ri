@@ -172,19 +172,20 @@ pub(super) async fn start(
     tasks.spawn(async move {
         let _permit = permit;
         let (completion_tx, mut completion_rx) = oneshot::channel();
-        let result = std::panic::AssertUnwindSafe(execute(
-            &host,
-            &run_id,
-            &control,
-            &session,
+        let execution = RunExecution {
+            server: &host,
+            run: &run_id,
+            control: &control,
+            session: &session,
             handle,
             request,
             deadline,
-            completion_tx,
-            &mut completion_rx,
-        ))
-        .catch_unwind()
-        .await;
+            finished_tx: completion_tx,
+            finished: &mut completion_rx,
+        };
+        let result = std::panic::AssertUnwindSafe(execution.execute())
+            .catch_unwind()
+            .await;
         let state = match result {
             Ok(Ok(state)) => state,
             Ok(Err(error)) => RunState::Failed { error },
@@ -226,95 +227,98 @@ async fn load_session(server: &Server, id: &SessionId) -> Result<Arc<SessionMana
     Ok(sessions.entry(id.0.clone()).or_insert(session).clone())
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn execute(
-    server: &Server,
-    run: &RunId,
-    control: &Control,
-    session: &Arc<SessionManager>,
+struct RunExecution<'a, 'b> {
+    server: &'a Server,
+    run: &'a RunId,
+    control: &'a Control,
+    session: &'a Arc<SessionManager>,
     handle: super::super::session_engine::SessionEngineHandle,
     request: StartRunParams,
     deadline: Duration,
     finished_tx: oneshot::Sender<()>,
-    finished: &mut oneshot::Receiver<()>,
-) -> Result<RunState, RpcError> {
-    {
-        let _controls = server.rpc.controls.lock().await;
-        if control.cancel.is_cancelled() {
-            return Ok(RunState::Cancelled);
+    finished: &'b mut oneshot::Receiver<()>,
+}
+
+impl RunExecution<'_, '_> {
+    async fn execute(self) -> Result<RunState, RpcError> {
+        {
+            let _controls = self.server.rpc.controls.lock().await;
+            if self.control.cancel.is_cancelled() {
+                return Ok(RunState::Cancelled);
+            }
+            set_state(self.server, self.run, self.control, &RunState::Running).await?;
         }
-        set_state(server, run, control, &RunState::Running).await?;
-    }
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let session_cancel = handle.cancel_token.clone();
-    let context = session.build_model_context().await;
-    handle
-        .prompt_tx
-        .send(PromptRequest {
-            completion: Some(finished_tx),
-            content: request.prompt,
-            history: context.messages,
-            compacted_summary: context.summary.map(|summary| summary.text),
-            tx,
-            cancel_token: control.cancel.clone(),
-            attachments: None,
-            supports_vision: false,
-            mode: PromptMode::FollowUp,
-            instructions: None,
-        })
-        .map_err(|_| RpcError::internal())?;
-    let sleep = tokio::time::sleep(deadline);
-    tokio::pin!(sleep);
-    let mut observation = Observation::default();
-    let mut stop = Stop::Waiting;
-    loop {
-        tokio::select! {
-            biased;
-            result = &mut *finished => {
-                result.map_err(|_| RpcError::internal())?;
-                while let Ok(message) = rx.try_recv() { observation.observe(server, run, control, message).await; }
-                break;
-            }
-            _ = &mut sleep, if matches!(stop, Stop::Waiting) => {
-                stop = Stop::Deadline;
-                control.cancel.cancel();
-            }
-            _ = session_cancel.cancelled(), if !control.cancel.is_cancelled() => {
-                control.cancel.cancel();
-            }
-            message = rx.recv() => {
-                match message {
-                    Some(message) => observation.observe(server, run, control, message).await,
-                    None => {
-                        (&mut *finished).await.map_err(|_| RpcError::internal())?;
-                        break;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let session_cancel = self.handle.cancel_token.clone();
+        let context = self.session.build_model_context().await;
+        self.handle
+            .prompt_tx
+            .send(PromptRequest {
+                completion: Some(self.finished_tx),
+                content: self.request.prompt,
+                history: context.messages,
+                compacted_summary: context.summary.map(|summary| summary.text),
+                tx,
+                cancel_token: self.control.cancel.clone(),
+                attachments: None,
+                supports_vision: false,
+                mode: PromptMode::FollowUp,
+                instructions: None,
+            })
+            .map_err(|_| RpcError::internal())?;
+        let sleep = tokio::time::sleep(self.deadline);
+        tokio::pin!(sleep);
+        let mut observation = Observation::default();
+        let mut stop = Stop::Waiting;
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut *self.finished => {
+                    result.map_err(|_| RpcError::internal())?;
+                    while let Ok(message) = rx.try_recv() { observation.observe(self.server, self.run, self.control, message).await; }
+                    break;
+                }
+                _ = &mut sleep, if matches!(stop, Stop::Waiting) => {
+                    stop = Stop::Deadline;
+                    self.control.cancel.cancel();
+                }
+                _ = session_cancel.cancelled(), if !self.control.cancel.is_cancelled() => {
+                    self.control.cancel.cancel();
+                }
+                message = rx.recv() => {
+                    match message {
+                        Some(message) => observation.observe(self.server, self.run, self.control, message).await,
+                        None => {
+                            (&mut *self.finished).await.map_err(|_| RpcError::internal())?;
+                            break;
+                        }
                     }
                 }
             }
         }
-    }
-    match stop {
-        Stop::Deadline => Ok(RunState::Failed {
-            error: RpcError::new(
-                DEADLINE_EXCEEDED,
-                "Run deadline exceeded; cleanup completed",
-            ),
-        }),
-        Stop::Waiting => match observation.outcome {
-            Outcome::Failed(error) => Ok(RunState::Failed { error }),
-            Outcome::Interrupted => Ok(RunState::Cancelled),
-            Outcome::Pending | Outcome::Completed(_) if control.cancel.is_cancelled() => {
-                Ok(RunState::Cancelled)
-            }
-            Outcome::Completed(usage) => Ok(RunState::Succeeded {
-                output: observation.output,
-                usage,
+        match stop {
+            Stop::Deadline => Ok(RunState::Failed {
+                error: RpcError::new(
+                    DEADLINE_EXCEEDED,
+                    "Run deadline exceeded; cleanup completed",
+                ),
             }),
-            Outcome::Pending => Err(RpcError::new(
-                PROVIDER_FAILED,
-                "Interaction ended without completion",
-            )),
-        },
+            Stop::Waiting => match observation.outcome {
+                Outcome::Failed(error) => Ok(RunState::Failed { error }),
+                Outcome::Interrupted => Ok(RunState::Cancelled),
+                Outcome::Pending | Outcome::Completed(_) if self.control.cancel.is_cancelled() => {
+                    Ok(RunState::Cancelled)
+                }
+                Outcome::Completed(usage) => Ok(RunState::Succeeded {
+                    output: observation.output,
+                    usage,
+                }),
+                Outcome::Pending => Err(RpcError::new(
+                    PROVIDER_FAILED,
+                    "Interaction ended without completion",
+                )),
+            },
+        }
     }
 }
 

@@ -272,7 +272,17 @@ pub(crate) mod tests {
         let intruder = world.session("intruder").await;
         world
             .db
-            .save_panel_command("owner", "req-1", "extract", None, None, None, None)
+            .save_panel_command(
+                "owner",
+                crate::server::db::NewPanelCommand {
+                    request_id: "req-1",
+                    action: "extract",
+                    url: None,
+                    selector: None,
+                    value: None,
+                    js: None,
+                },
+            )
             .await
             .unwrap();
         handle_panel_snapshot(

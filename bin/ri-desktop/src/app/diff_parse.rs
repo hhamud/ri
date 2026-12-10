@@ -74,7 +74,7 @@ impl DiffParseWorker {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "visual-capture"))]
     pub fn forget(&mut self) {
         self.asked = None;
     }

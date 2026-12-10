@@ -110,11 +110,13 @@ impl ToolResult {
         self.outcome.error_message()
     }
 
+    #[must_use]
     pub fn with_presentation(mut self, presentation: ToolPresentation) -> Self {
         self.presentation = Some(presentation);
         self
     }
 
+    #[must_use]
     pub fn with_images(mut self, images: Vec<ToolImageAttachment>) -> Self {
         self.image_attachments = images;
         self

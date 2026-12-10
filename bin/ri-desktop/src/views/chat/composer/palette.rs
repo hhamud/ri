@@ -11,161 +11,198 @@ use crate::views::chat::truncate;
 
 const LIST_MAX_H: f32 = 264.;
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::views::chat) fn skill_palette(
+pub(in crate::views::chat) struct SkillPaletteHandlers {
+    pub(in crate::views::chat) on_select: StrHandler,
+    pub(in crate::views::chat) on_new: ClickHandler,
+    pub(in crate::views::chat) on_edit: StrHandler,
+    pub(in crate::views::chat) on_import: ClickHandler,
+    pub(in crate::views::chat) on_refresh: ClickHandler,
+}
+
+pub(in crate::views::chat) struct SkillPalette<'a> {
     theme: Theme,
-    state: &AppState,
+    state: &'a AppState,
     query: String,
-    scroll: &ScrollHandle,
-    on_select: StrHandler,
-    on_new: ClickHandler,
-    on_edit: StrHandler,
-    on_import: ClickHandler,
-    on_refresh: ClickHandler,
-) -> impl IntoElement {
-    let matches = skills::filter(&state.skills, &query);
-    let highlighted = state
-        .skill_palette
-        .index()
-        .min(matches.len().saturating_sub(1));
-    let highlighted_name = matches.get(highlighted).map(|skill| skill.name.clone());
-    let count = matches.len();
-    let empty = matches.is_empty();
-    let rows = matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, skill)| skill_row(theme, skill, index == highlighted, on_select.clone()))
-        .collect::<Vec<_>>();
-    div()
-        .id("skill-palette")
-        .debug_selector(|| "skill-palette".into())
-        .w_full()
-        .mb(px(6.))
-        .border_1()
-        .border_color(theme.border)
-        .rounded(px(8.))
-        .bg(theme.surface_pop(state.frost))
-        .shadow_lg()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .child(
-            div()
-                .px(px(9.))
-                .py(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .border_b_1()
-                .border_color(theme.border)
-                .font_family(FONT_SANS)
-                .text_size(px(11.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .child("Skills")
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(if empty {
-                            String::new()
-                        } else {
-                            format!("{count} matching")
-                        }),
-                )
-                .child("↑↓ choose · Enter use · Esc close"),
-        )
-        .when(empty, |el| el.child(empty_state(theme, state, &query)))
-        .when(!empty, |el| {
-            el.child(
+    scroll: &'a ScrollHandle,
+    handlers: SkillPaletteHandlers,
+}
+
+impl<'a> SkillPalette<'a> {
+    pub(in crate::views::chat) fn new(
+        theme: Theme,
+        state: &'a AppState,
+        query: String,
+        scroll: &'a ScrollHandle,
+        handlers: SkillPaletteHandlers,
+    ) -> Self {
+        Self {
+            theme,
+            state,
+            query,
+            scroll,
+            handlers,
+        }
+    }
+
+    pub(in crate::views::chat) fn render(self) -> impl IntoElement {
+        let Self {
+            theme,
+            state,
+            query,
+            scroll,
+            handlers,
+        } = self;
+        let SkillPaletteHandlers {
+            on_select,
+            on_new,
+            on_edit,
+            on_import,
+            on_refresh,
+        } = handlers;
+        let matches = skills::filter(&state.skills, &query);
+        let highlighted = state
+            .skill_palette
+            .index()
+            .min(matches.len().saturating_sub(1));
+        let highlighted_name = matches.get(highlighted).map(|skill| skill.name.clone());
+        let count = matches.len();
+        let empty = matches.is_empty();
+        let rows = matches
+            .into_iter()
+            .enumerate()
+            .map(|(index, skill)| skill_row(theme, skill, index == highlighted, on_select.clone()))
+            .collect::<Vec<_>>();
+        div()
+            .id("skill-palette")
+            .debug_selector(|| "skill-palette".into())
+            .w_full()
+            .mb(px(6.))
+            .border_1()
+            .border_color(theme.border)
+            .rounded(px(8.))
+            .bg(theme.surface_pop(state.frost))
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(
                 div()
-                    .id("skill-palette-list")
-                    .debug_selector(|| "skill-palette-list".into())
-                    .max_h(px(LIST_MAX_H))
-                    .overflow_y_scroll()
-                    .track_scroll(scroll)
-                    .py(px(4.))
-                    .children(rows),
-            )
-        })
-        .child(
-            div()
-                .px(px(9.))
-                .py(px(5.))
-                .border_t_1()
-                .border_color(theme.border)
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .font_family(FONT_SANS)
-                .text_size(px(11.))
-                .text_color(theme.muted_foreground)
-                .when_some(state.skill_notice.clone(), |el, notice| {
-                    el.child(
+                    .px(px(9.))
+                    .py(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .font_family(FONT_SANS)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.muted_foreground)
+                    .child("Skills")
+                    .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(notice),
+                            .child(if empty {
+                                String::new()
+                            } else {
+                                format!("{count} matching")
+                            }),
                     )
-                })
-                .when(state.skill_notice.is_none(), |el| {
-                    el.child(div().flex_1().child("Pick a skill, then type your prompt"))
-                })
-                .child(
+                    .child("↑↓ choose · Enter use · Esc close"),
+            )
+            .when(empty, |el| el.child(empty_state(theme, state, &query)))
+            .when(!empty, |el| {
+                el.child(
                     div()
-                        .id("refresh-skills")
-                        .debug_selector(|| "refresh-skills".into())
-                        .flex_shrink_0()
-                        .text_color(theme.brand)
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.foreground))
-                        .on_click(move |event, window, cx| on_refresh(event, window, cx))
-                        .child("Refresh"),
+                        .id("skill-palette-list")
+                        .debug_selector(|| "skill-palette-list".into())
+                        .max_h(px(LIST_MAX_H))
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .py(px(4.))
+                        .children(rows),
                 )
-                .child(
-                    div()
-                        .id("import-skills")
-                        .debug_selector(|| "import-skills".into())
-                        .flex_shrink_0()
-                        .text_color(theme.brand)
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.foreground))
-                        .on_click(move |event, window, cx| on_import(event, window, cx))
-                        .child("Import"),
-                )
-                .when_some(highlighted_name, |el, name| {
-                    el.child(
+            })
+            .child(
+                div()
+                    .px(px(9.))
+                    .py(px(5.))
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .font_family(FONT_SANS)
+                    .text_size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .when_some(state.skill_notice.clone(), |el, notice| {
+                        el.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(notice),
+                        )
+                    })
+                    .when(state.skill_notice.is_none(), |el| {
+                        el.child(div().flex_1().child("Pick a skill, then type your prompt"))
+                    })
+                    .child(
                         div()
-                            .id("edit-skill")
-                            .debug_selector(|| "edit-skill".into())
+                            .id("refresh-skills")
+                            .debug_selector(|| "refresh-skills".into())
                             .flex_shrink_0()
                             .text_color(theme.brand)
                             .cursor_pointer()
                             .hover(|style| style.text_color(theme.foreground))
-                            .on_click(move |event, window, cx| {
-                                on_edit(name.clone(), event, window, cx)
-                            })
-                            .child("Edit"),
+                            .on_click(move |event, window, cx| on_refresh(event, window, cx))
+                            .child("Refresh"),
                     )
-                })
-                .child(
-                    div()
-                        .id("new-skill")
-                        .debug_selector(|| "new-skill".into())
-                        .flex_shrink_0()
-                        .text_color(theme.brand)
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(theme.foreground))
-                        .on_click(move |event, window, cx| on_new(event, window, cx))
-                        .child("+ New skill"),
-                ),
-        )
+                    .child(
+                        div()
+                            .id("import-skills")
+                            .debug_selector(|| "import-skills".into())
+                            .flex_shrink_0()
+                            .text_color(theme.brand)
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(theme.foreground))
+                            .on_click(move |event, window, cx| on_import(event, window, cx))
+                            .child("Import"),
+                    )
+                    .when_some(highlighted_name, |el, name| {
+                        el.child(
+                            div()
+                                .id("edit-skill")
+                                .debug_selector(|| "edit-skill".into())
+                                .flex_shrink_0()
+                                .text_color(theme.brand)
+                                .cursor_pointer()
+                                .hover(|style| style.text_color(theme.foreground))
+                                .on_click(move |event, window, cx| {
+                                    on_edit(name.clone(), event, window, cx)
+                                })
+                                .child("Edit"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("new-skill")
+                            .debug_selector(|| "new-skill".into())
+                            .flex_shrink_0()
+                            .text_color(theme.brand)
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(theme.foreground))
+                            .on_click(move |event, window, cx| on_new(event, window, cx))
+                            .child("+ New skill"),
+                    ),
+            )
+    }
 }
 
 fn skill_row(

@@ -404,7 +404,6 @@ impl ClientMessage {
         Self::SetTemperature { temperature }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn update_provider(
         name: impl Into<String>,
         new_name: Option<String>,
@@ -423,7 +422,6 @@ impl ClientMessage {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn update_config(model: Option<String>, thinking_level: Option<ThinkingLevel>) -> Self {
         Self::UpdateConfig {
             model,

@@ -753,7 +753,6 @@ async fn github_clone_push_and_register() {
         .db
         .append_message(
             "kept-session",
-            0,
             &MessageRow {
                 entry_id: "entry-kept".into(),
                 parent_id: "kept-session".into(),

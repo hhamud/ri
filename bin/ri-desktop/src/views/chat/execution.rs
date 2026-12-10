@@ -47,320 +47,351 @@ impl Render for ExecutionResizeGhost {
     }
 }
 
-pub fn execution_checklist(
-    theme: Theme,
-    session: Option<&SessionState>,
-    on_pause: ClickHandler,
-    on_resume: ClickHandler,
-    width_px: Option<f32>,
-    collapsed: bool,
-    on_toggle: Option<ClickHandler>,
-) -> AnyElement {
-    let plan = session.and_then(latest_plan);
-    execution_checklist_with_plan(
-        theme,
-        session,
-        plan.as_ref(),
-        on_pause,
-        on_resume,
-        width_px,
-        collapsed,
-        on_toggle,
-    )
+pub struct ExecutionChecklistHandlers {
+    pub on_pause: ClickHandler,
+    pub on_resume: ClickHandler,
+    pub on_toggle: Option<ClickHandler>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn execution_checklist_with_plan(
+pub struct ExecutionChecklist<'a> {
     theme: Theme,
-    session: Option<&SessionState>,
-    plan: Option<&ExecutionPlan>,
-    on_pause: ClickHandler,
-    on_resume: ClickHandler,
+    session: Option<&'a SessionState>,
+    plan: Option<&'a ExecutionPlan>,
     width_px: Option<f32>,
     collapsed: bool,
-    on_toggle: Option<ClickHandler>,
-) -> AnyElement {
-    let (Some(session), Some(plan)) = (session, plan) else {
-        return div().into_any_element();
-    };
-    let done = plan
-        .steps
-        .iter()
-        .filter(|s| s.status == StepStatus::Complete)
-        .count();
-    let working = plan.status == ExecutionStatus::Working;
-    let step_count = plan.steps.len();
-    let label = match plan.status {
-        ExecutionStatus::Clarifying => "Needs your input · answer in the composer",
-        ExecutionStatus::Blocked => "Blocked · respond in the composer",
-        ExecutionStatus::Complete => "Complete",
-        ExecutionStatus::Working if session.is_processing => "Working",
-        ExecutionStatus::Working => "Paused / unfinished",
-    };
-    let asks_for_reader = matches!(
-        plan.status,
-        ExecutionStatus::Blocked | ExecutionStatus::Clarifying
-    );
-    let can_fold = on_toggle.is_some();
-    let folded = collapsed && can_fold && !asks_for_reader;
-    let reopened = collapsed && can_fold && asks_for_reader;
-    let progress = div()
-        .h(px(3.))
-        .w_full()
-        .flex_shrink_0()
-        .bg(theme.subtle)
-        .rounded(px(2.))
-        .child(
-            div()
-                .h_full()
-                .w(relative(if plan.steps.is_empty() {
-                    0.
-                } else {
-                    done as f32 / plan.steps.len() as f32
-                }))
-                .bg(theme.brand),
+    handlers: ExecutionChecklistHandlers,
+}
+
+impl<'a> ExecutionChecklist<'a> {
+    pub fn new(
+        theme: Theme,
+        session: Option<&'a SessionState>,
+        handlers: ExecutionChecklistHandlers,
+    ) -> Self {
+        Self {
+            theme,
+            session,
+            plan: None,
+            width_px: None,
+            collapsed: false,
+            handlers,
+        }
+    }
+
+    #[must_use]
+    pub fn plan(mut self, plan: Option<&'a ExecutionPlan>) -> Self {
+        self.plan = plan;
+        self
+    }
+
+    #[must_use]
+    pub fn width(mut self, width_px: Option<f32>) -> Self {
+        self.width_px = width_px;
+        self
+    }
+
+    #[must_use]
+    pub fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
+    }
+
+    pub fn render(self) -> AnyElement {
+        let Self {
+            theme,
+            session,
+            plan,
+            width_px,
+            collapsed,
+            handlers,
+        } = self;
+        let ExecutionChecklistHandlers {
+            on_pause,
+            on_resume,
+            on_toggle,
+        } = handlers;
+        let (Some(session), Some(plan)) = (session, plan) else {
+            return div().into_any_element();
+        };
+        let done = plan
+            .steps
+            .iter()
+            .filter(|s| s.status == StepStatus::Complete)
+            .count();
+        let working = plan.status == ExecutionStatus::Working;
+        let step_count = plan.steps.len();
+        let label = match plan.status {
+            ExecutionStatus::Clarifying => "Needs your input · answer in the composer",
+            ExecutionStatus::Blocked => "Blocked · respond in the composer",
+            ExecutionStatus::Complete => "Complete",
+            ExecutionStatus::Working if session.is_processing => "Working",
+            ExecutionStatus::Working => "Paused / unfinished",
+        };
+        let asks_for_reader = matches!(
+            plan.status,
+            ExecutionStatus::Blocked | ExecutionStatus::Clarifying
         );
-    let bar = |theme: Theme, done: usize, total: usize| {
-        div()
+        let can_fold = on_toggle.is_some();
+        let folded = collapsed && can_fold && !asks_for_reader;
+        let reopened = collapsed && can_fold && asks_for_reader;
+        let progress = div()
             .h(px(3.))
+            .w_full()
             .flex_shrink_0()
             .bg(theme.subtle)
             .rounded(px(2.))
             .child(
                 div()
                     .h_full()
-                    .w(relative(if total == 0 {
+                    .w(relative(if plan.steps.is_empty() {
                         0.
                     } else {
-                        done as f32 / total as f32
+                        done as f32 / plan.steps.len() as f32
                     }))
                     .bg(theme.brand),
-            )
-    };
-    let goal = div()
-        .text_size(px(14.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .flex_shrink_0()
-        .child(plan.goal.clone());
-    let summary = div()
-        .text_size(px(12.))
-        .text_color(theme.muted_foreground)
-        .flex_shrink_0()
-        .child(plan.summary.clone());
-    let docked = width_px.is_none();
-    let steps = {
-        let steps = &plan.steps;
-        div()
-            .id("execution-steps")
-            .debug_selector(|| "execution-steps".into())
-            .w_full()
-            .flex()
-            .flex_col()
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .when(docked, |el| el.flex_shrink_0())
-            .when(!docked, |el| {
-                el.overflow_y_scroll()
-                    .max_h(px(EXECUTION_STEPS_MAX_HEIGHT))
-                    .pb(px(6.))
-                    .flex_shrink_0()
-            })
-            .children(steps.iter().enumerate().map(|(i, step)| {
-                let (mark, color) = match step.status {
-                    StepStatus::Complete => ("✓", theme.success),
-                    StepStatus::InProgress => ("◉", theme.brand),
-                    StepStatus::Pending => ("○", theme.muted_foreground),
-                };
-                div()
-                    .id(("execution-step", i))
-                    .debug_selector(move || format!("execution-step-{i}"))
-                    .w_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_start()
-                    .gap(px(9.))
-                    .py(px(8.))
-                    .child(div().flex_shrink_0().text_color(color).child(mark))
-                    .child(
-                        div()
-                            .debug_selector(move || format!("execution-step-title-{i}"))
-                            .flex_1()
-                            .min_w_0()
-                            .child(step.title.clone()),
-                    )
-            }))
-    };
-    let footer = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(8.))
-        .flex_shrink_0()
-        .child(
+            );
+        let bar = |theme: Theme, done: usize, total: usize| {
             div()
-                .text_size(px(10.))
-                .text_color(theme.faint)
-                .child("Session checklist · workspace todos unchanged"),
-        )
-        .when(working && session.is_processing, |el| {
-            el.child(
-                div()
-                    .id("execution-pause")
-                    .cursor_pointer()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(px(4.))
-                    .text_size(px(12.))
-                    .on_click(move |e, w, cx| on_pause(e, w, cx))
-                    .child("Pause work"),
-            )
-        })
-        .when(working && !session.is_processing, |el| {
-            el.child(
-                div()
-                    .id("execution-resume")
-                    .cursor_pointer()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(px(4.))
-                    .text_size(px(12.))
-                    .on_click(move |e, w, cx| on_resume(e, w, cx))
-                    .child("Resume work"),
-            )
-        });
-    let toggle = on_toggle.clone().map(|on_toggle| {
-        let label = if folded {
-            "Show checklist"
-        } else {
-            "Hide checklist"
+                .h(px(3.))
+                .flex_shrink_0()
+                .bg(theme.subtle)
+                .rounded(px(2.))
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(if total == 0 {
+                            0.
+                        } else {
+                            done as f32 / total as f32
+                        }))
+                        .bg(theme.brand),
+                )
         };
-        div()
-            .id("execution-collapse-toggle")
-            .debug_selector(|| "execution-collapse-toggle".into())
-            .role(Role::Button)
-            .aria_label(label)
-            .focusable()
+        let goal = div()
+            .text_size(px(14.))
+            .font_weight(FontWeight::SEMIBOLD)
             .flex_shrink_0()
+            .child(plan.goal.clone());
+        let summary = div()
+            .text_size(px(12.))
+            .text_color(theme.muted_foreground)
+            .flex_shrink_0()
+            .child(plan.summary.clone());
+        let docked = width_px.is_none();
+        let steps = {
+            let steps = &plan.steps;
+            div()
+                .id("execution-steps")
+                .debug_selector(|| "execution-steps".into())
+                .w_full()
+                .flex()
+                .flex_col()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .when(docked, |el| el.flex_shrink_0())
+                .when(!docked, |el| {
+                    el.overflow_y_scroll()
+                        .max_h(px(EXECUTION_STEPS_MAX_HEIGHT))
+                        .pb(px(6.))
+                        .flex_shrink_0()
+                })
+                .children(steps.iter().enumerate().map(|(i, step)| {
+                    let (mark, color) = match step.status {
+                        StepStatus::Complete => ("✓", theme.success),
+                        StepStatus::InProgress => ("◉", theme.brand),
+                        StepStatus::Pending => ("○", theme.muted_foreground),
+                    };
+                    div()
+                        .id(("execution-step", i))
+                        .debug_selector(move || format!("execution-step-{i}"))
+                        .w_full()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_start()
+                        .gap(px(9.))
+                        .py(px(8.))
+                        .child(div().flex_shrink_0().text_color(color).child(mark))
+                        .child(
+                            div()
+                                .debug_selector(move || format!("execution-step-title-{i}"))
+                                .flex_1()
+                                .min_w_0()
+                                .child(step.title.clone()),
+                        )
+                }))
+        };
+        let footer = div()
             .flex()
             .items_center()
-            .gap(px(5.))
-            .px(px(6.))
-            .py(px(3.))
-            .rounded(px(4.))
-            .cursor_pointer()
+            .justify_between()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .text_color(theme.faint)
+                    .child("Session checklist · workspace todos unchanged"),
+            )
+            .when(working && session.is_processing, |el| {
+                el.child(
+                    div()
+                        .id("execution-pause")
+                        .cursor_pointer()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(px(4.))
+                        .text_size(px(12.))
+                        .on_click(move |e, w, cx| on_pause(e, w, cx))
+                        .child("Pause work"),
+                )
+            })
+            .when(working && !session.is_processing, |el| {
+                el.child(
+                    div()
+                        .id("execution-resume")
+                        .cursor_pointer()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(px(4.))
+                        .text_size(px(12.))
+                        .on_click(move |e, w, cx| on_resume(e, w, cx))
+                        .child("Resume work"),
+                )
+            });
+        let toggle = on_toggle.clone().map(|on_toggle| {
+            let label = if folded {
+                "Show checklist"
+            } else {
+                "Hide checklist"
+            };
+            div()
+                .id("execution-collapse-toggle")
+                .debug_selector(|| "execution-collapse-toggle".into())
+                .role(Role::Button)
+                .aria_label(label)
+                .focusable()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(6.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .font_family(FONT_SANS)
+                .text_size(px(11.))
+                .text_color(theme.muted_foreground)
+                .hover(|style| style.bg(theme.accent).text_color(theme.foreground))
+                .on_click(move |e, w, cx| on_toggle(e, w, cx))
+                .child(label)
+                .child(
+                    icon_at(
+                        if folded {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        ICON_XS,
+                    )
+                    .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .px(px(3.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .font_family(FONT_MONO)
+                        .text_size(px(9.))
+                        .text_color(theme.faint)
+                        .child("⌥C"),
+                )
+        });
+        let counter = div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
             .font_family(FONT_SANS)
             .text_size(px(11.))
             .text_color(theme.muted_foreground)
-            .hover(|style| style.bg(theme.accent).text_color(theme.foreground))
-            .on_click(move |e, w, cx| on_toggle(e, w, cx))
-            .child(label)
-            .child(
-                icon_at(
-                    if folded {
-                        Icon::ChevronRight
-                    } else {
-                        Icon::ChevronDown
-                    },
-                    ICON_XS,
-                )
-                .text_color(theme.muted_foreground),
-            )
-            .child(
-                div()
-                    .px(px(3.))
-                    .rounded(px(3.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .font_family(FONT_MONO)
-                    .text_size(px(9.))
-                    .text_color(theme.faint)
-                    .child("⌥C"),
-            )
-    });
-    let counter = div()
-        .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_ellipsis()
-        .font_family(FONT_SANS)
-        .text_size(px(11.))
-        .text_color(theme.muted_foreground)
-        .child(if folded {
-            format!("{done} of {step_count}")
-        } else if docked {
-            format!("{done}/{step_count}")
-        } else {
-            format!("{done} of {step_count} steps complete")
-        });
-    let mut header = div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .flex_shrink_0()
-        .child(
-            div()
-                .flex_shrink_0()
-                .font_family(FONT_MONO)
-                .text_size(px(10.))
-                .text_color(theme.brand)
-                .child(label),
-        );
-    if folded {
-        header = header
-            .child(counter)
-            .child(div().flex_1().min_w_0().child(bar(theme, done, step_count)));
-    } else {
-        header = header.child(div().flex_1().min_w_0()).child(counter);
-    }
-    if let Some(toggle) = toggle {
-        header = header.child(toggle);
-    }
-    let card = div()
-        .id("execution-checklist")
-        .debug_selector(|| "execution-checklist".into())
-        .w_full()
-        .when(!docked, |el| el.my(px(8.)))
-        .when(docked, |el| el.flex_shrink_0())
-        .when(folded, |el| el.px(px(8.)).py(px(4.)))
-        .when(!folded, |el| el.p(px(14.)))
-        .bg(theme.card)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(px(theme.radius_px))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(header)
-        .when(!folded, |el| {
-            el.child(progress).child(goal).child(summary).child(steps)
-        })
-        .when(reopened, |el| {
-            el.child(
-                div()
-                    .font_family(FONT_SANS)
-                    .text_size(px(10.))
-                    .text_color(theme.warning)
-                    .child("Opened: the plan is waiting on you, so it cannot stay folded."),
-            )
-        })
-        .when(!folded, |el| el.child(footer));
-    match width_px {
-        Some(width_px) => reading_column(width_px, card),
-        None => div()
+            .child(if folded {
+                format!("{done} of {step_count}")
+            } else if docked {
+                format!("{done}/{step_count}")
+            } else {
+                format!("{done} of {step_count} steps complete")
+            });
+        let mut header = div()
             .w_full()
-            .px(px(24.))
-            .py(px(8.))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_family(FONT_MONO)
+                    .text_size(px(10.))
+                    .text_color(theme.brand)
+                    .child(label),
+            );
+        if folded {
+            header = header
+                .child(counter)
+                .child(div().flex_1().min_w_0().child(bar(theme, done, step_count)));
+        } else {
+            header = header.child(div().flex_1().min_w_0()).child(counter);
+        }
+        if let Some(toggle) = toggle {
+            header = header.child(toggle);
+        }
+        let card = div()
+            .id("execution-checklist")
+            .debug_selector(|| "execution-checklist".into())
+            .w_full()
+            .when(!docked, |el| el.my(px(8.)))
+            .when(docked, |el| el.flex_shrink_0())
+            .when(folded, |el| el.px(px(8.)).py(px(4.)))
+            .when(!folded, |el| el.p(px(14.)))
+            .bg(theme.card)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(px(theme.radius_px))
             .flex()
             .flex_col()
-            .flex_shrink_0()
-            .child(card)
-            .into_any_element(),
+            .gap(px(8.))
+            .child(header)
+            .when(!folded, |el| {
+                el.child(progress).child(goal).child(summary).child(steps)
+            })
+            .when(reopened, |el| {
+                el.child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_size(px(10.))
+                        .text_color(theme.warning)
+                        .child("Opened: the plan is waiting on you, so it cannot stay folded."),
+                )
+            })
+            .when(!folded, |el| el.child(footer));
+        match width_px {
+            Some(width_px) => reading_column(width_px, card),
+            None => div()
+                .w_full()
+                .px(px(24.))
+                .py(px(8.))
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .child(card)
+                .into_any_element(),
+        }
     }
 }
 

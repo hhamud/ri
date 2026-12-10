@@ -32,7 +32,10 @@ pub(crate) struct DispatchCtx<'a> {
     pub(crate) cwd: &'a Path,
     pub(crate) db: &'a Arc<db::Database>,
     pub(crate) session_engines: &'a Arc<RwLock<HashMap<String, SessionEngineHandle>>>,
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the dispatch context carries the subscriber fan-out handle by reference; a newtype would only rename the same type"
+    )]
     pub(crate) subscribers:
         &'a Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
     pub(crate) usage_store: &'a crate::usage_tracking::UsageStore,

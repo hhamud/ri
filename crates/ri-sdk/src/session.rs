@@ -343,7 +343,6 @@ impl BranchSummaryEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
-#[allow(clippy::large_enum_variant)]
 pub enum SessionEntry {
     Message(MessageEntry),
     ThinkingLevelChange(ThinkingLevelChangeEntry),

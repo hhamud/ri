@@ -629,7 +629,6 @@ pub struct AppState {
     pub diff_origin: DiffOrigin,
     /// The last working-tree diff the server reported for this workspace.
     pub workspace_diff: Option<WorkspaceDiffState>,
-    pub undo_pending: bool,
     pub undo_last_request: Option<UndoRetryTarget>,
     pub undo_conflict: Option<UndoConflictPrompt>,
     pub undo_history_open: bool,
@@ -888,7 +887,6 @@ impl Default for AppState {
             diff_file_index: 0,
             diff_origin: DiffOrigin::default(),
             workspace_diff: None,
-            undo_pending: false,
             undo_last_request: None,
             undo_conflict: None,
             undo_history_open: true,
@@ -937,6 +935,10 @@ impl AppState {
     pub fn current_session_mut(&mut self) -> Option<&mut SessionState> {
         let id = self.active_session_id.clone()?;
         self.session_states.get_mut(&id)
+    }
+
+    pub fn undo_pending(&self) -> bool {
+        self.undo_last_request.is_some()
     }
 }
 

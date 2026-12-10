@@ -69,9 +69,9 @@ desktop_cargo := shell('''
         printf 'cargo +nightly'
     elif bin="$(new_enough_bin)"; then
         if [ -x "$bin/cargo" ]; then
-            printf 'env RUSTC=%s %s' "$bin/rustc" "$bin/cargo"
+            printf 'env PATH=%s:$PATH RUSTC=%s %s' "$bin" "$bin/rustc" "$bin/cargo"
         else
-            printf 'env RUSTC=%s cargo' "$bin/rustc"
+            printf 'env PATH=%s:$PATH RUSTC=%s cargo' "$bin" "$bin/rustc"
         fi
     else
         printf "sh -c 'echo \"ri-desktop needs Rust 1.98+ or nightly; install it with: rustup toolchain install nightly\" >&2; exit 1'"
@@ -109,24 +109,29 @@ build:
 
 # ── Quality & Tests ───────────────────────────────────────────────────────
 
-# Lint core crates with clippy (-D warnings) and type-check ri-desktop
+# Lint every crate with clippy (-D warnings); desktop uses its own toolchain and target dir
 check:
-    cargo clippy --locked --no-deps -p ri-sdk -p ri-session -p ri-cage-abi -p ri-cage-worker --all-targets -- -D warnings
+    cargo clippy --locked --no-deps -p ri-sdk -p ri-session -p ri-engine -p ri-cage-abi -p ri-cage-worker -p ri-coments --all-targets -- -D warnings
     cargo clippy --locked --no-deps -p ri-cage {{cage_features}} --all-targets -- -D warnings
     cargo clippy --locked --no-deps -p ri-server {{server_features}} --all-targets -- -D warnings
-    {{desktop_cargo}} check --locked -p ri-desktop --all-targets
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} check --locked -p ri-desktop --all-targets
+
+# Lint ri-desktop in its own target dir, since its rustc differs from the core crates'
+desktop-lint:
+    CARGO_TARGET_DIR=target/desktop-clippy {{desktop_cargo}} clippy --locked -p ri-desktop --all-targets -- -D warnings
 
 # Run unit tests across all workspace crates
 test-all:
     cargo test -p ri-sdk -p ri-session -p ri-engine -p ri-cage-abi -p ri-cage-worker
     cargo test -p ri-cage {{cage_features}} --lib
     cargo test -p ri-server {{server_features}} --lib
-    {{desktop_cargo}} test -p ri-desktop --lib
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} test -p ri-desktop --lib
 
 # Run ri-desktop unit tests and type-check all desktop targets
 desktop-check:
-    {{desktop_cargo}} test -p ri-desktop --lib
-    {{desktop_cargo}} check -p ri-desktop --all-targets
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} test -p ri-desktop --lib
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} check -p ri-desktop --all-targets
+    CARGO_TARGET_DIR=target/desktop-clippy {{desktop_cargo}} clippy --locked -p ri-desktop --all-targets -- -D warnings
 
 # Format all workspace Rust crates with rustfmt
 fmt:

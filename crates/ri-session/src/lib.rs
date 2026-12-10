@@ -1,4 +1,3 @@
-use anyhow::Result;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,6 +28,36 @@ pub struct SessionManager {
     parent_session_id: RwLock<Option<String>>,
 }
 
+const DEFAULT_THINKING_LEVEL: &str = "high";
+
+#[derive(Debug, Clone)]
+struct BranchSettings {
+    model: Option<ModelInfo>,
+    thinking_level: String,
+}
+
+fn branch_settings(entries: &[SessionEntry]) -> BranchSettings {
+    let mut settings = BranchSettings {
+        model: None,
+        thinking_level: DEFAULT_THINKING_LEVEL.to_string(),
+    };
+    for entry in entries {
+        match entry {
+            SessionEntry::ModelChange(change) => {
+                settings.model = Some(ModelInfo {
+                    provider: change.provider.clone(),
+                    model_id: change.model_id.clone(),
+                });
+            }
+            SessionEntry::ThinkingLevelChange(change) => {
+                settings.thinking_level = change.thinking_level.clone();
+            }
+            _ => {}
+        }
+    }
+    settings
+}
+
 impl SessionManager {
     pub fn create(
         db_pool: Arc<sqlx::SqlitePool>,
@@ -50,18 +79,19 @@ impl SessionManager {
             entries: RwLock::new(Vec::new()),
             by_id: RwLock::new(HashMap::new()),
             leaf_id: RwLock::new(None),
-            thinking_level: RwLock::new("high".to_string()),
+            thinking_level: RwLock::new(DEFAULT_THINKING_LEVEL.to_string()),
             model: RwLock::new(None),
             parent_session_id: RwLock::new(parent_session_id),
         }
     }
 
+    #[must_use]
     pub fn with_read_pool(mut self, read_pool: Arc<sqlx::SqlitePool>) -> Self {
         self.read_pool = read_pool;
         self
     }
 
-    pub async fn load_from_db(&self) -> Result<()> {
+    pub async fn load_from_db(&self) -> Result<(), SessionError> {
         let _mutation = self.mutation.lock().await;
         let rows: Vec<DbEntryRow> = sqlx::query_as::<_, DbEntryRow>(
             "SELECT entry_id, parent_id, entry_type, role, content,
@@ -96,24 +126,9 @@ impl SessionManager {
         drop(by_id);
         drop(entries);
 
-        let mut model = None;
-        let mut thinking_level = "high".to_string();
-        for entry in self.get_branch().await {
-            match entry {
-                SessionEntry::ModelChange(change) => {
-                    model = Some(ModelInfo {
-                        provider: change.provider,
-                        model_id: change.model_id,
-                    });
-                }
-                SessionEntry::ThinkingLevelChange(change) => {
-                    thinking_level = change.thinking_level;
-                }
-                _ => {}
-            }
-        }
-        *self.model.write().await = model;
-        *self.thinking_level.write().await = thinking_level;
+        let settings = branch_settings(&self.get_branch().await);
+        *self.model.write().await = settings.model;
+        *self.thinking_level.write().await = settings.thinking_level;
         Ok(())
     }
 
@@ -313,14 +328,16 @@ impl SessionManager {
         }
     }
 
-    pub async fn branch(&self, from_id: &str) -> Result<()> {
+    pub async fn branch(&self, from_id: &str) -> Result<(), SessionError> {
         let _mutation = self.mutation.lock().await;
         let by_id = self.by_id.read().await;
         if by_id.contains_key(from_id) {
             *self.leaf_id.write().await = Some(from_id.to_string());
             Ok(())
         } else {
-            Err(anyhow::anyhow!("Entry '{}' not found", from_id))
+            Err(SessionError::UnknownEntry {
+                entry_id: from_id.to_string(),
+            })
         }
     }
 
@@ -449,7 +466,7 @@ impl SessionManager {
         Ok(())
     }
 
-    pub async fn sync_all_to_db(&self) -> anyhow::Result<()> {
+    pub async fn sync_all_to_db(&self) -> Result<(), SessionError> {
         let all_entries = self.entries.read().await.clone();
         let mut tx = self.db_pool.begin().await?;
         for (idx, entry) in all_entries.iter().enumerate() {
@@ -523,8 +540,8 @@ impl SessionManager {
         Ok(())
     }
 
-    pub async fn save_panel_state(&self, state: &PanelState) -> anyhow::Result<()> {
-        let json = serde_json::to_string(state).unwrap_or_else(|_| "{}".to_string());
+    pub async fn save_panel_state(&self, state: &PanelState) -> Result<(), SessionError> {
+        let json = serde_json::to_string(state)?;
         sqlx::query("UPDATE sessions SET panel_state = ? WHERE id = ?")
             .bind(&json)
             .bind(&self.session_id)
@@ -599,11 +616,13 @@ impl SessionManager {
         path
     }
 
-    pub async fn create_fork(&self, entry_id: &str) -> Result<SessionManager> {
+    pub async fn create_fork(&self, entry_id: &str) -> Result<SessionManager, SessionError> {
         let path_entries = self.get_path_to_entry(entry_id).await;
 
         if path_entries.is_empty() {
-            return Err(anyhow::anyhow!("Entry '{}' not found", entry_id));
+            return Err(SessionError::UnknownEntry {
+                entry_id: entry_id.to_string(),
+            });
         }
 
         let parent_id = self.session_id.clone();
@@ -616,6 +635,7 @@ impl SessionManager {
             by_id.insert(id.clone(), entry.clone());
             leaf_id = Some(id);
         }
+        let settings = branch_settings(&path_entries);
 
         Ok(SessionManager {
             mutation: Mutex::new(()),
@@ -626,8 +646,8 @@ impl SessionManager {
             entries: RwLock::new(path_entries),
             by_id: RwLock::new(by_id),
             leaf_id: RwLock::new(leaf_id),
-            thinking_level: RwLock::new("high".to_string()),
-            model: RwLock::new(None),
+            thinking_level: RwLock::new(settings.thinking_level),
+            model: RwLock::new(settings.model),
             parent_session_id: RwLock::new(Some(parent_id)),
         })
     }
@@ -636,14 +656,16 @@ impl SessionManager {
         self.get_path_to_entry(entry_id).await
     }
 
-    pub async fn truncate_at(&self, entry_id: &str) -> Result<()> {
+    pub async fn truncate_at(&self, entry_id: &str) -> Result<(), SessionError> {
         let _mutation = self.mutation.lock().await;
         let entries = self.get_entries_up_to(entry_id).await;
 
         let keep = if let Some(pos) = entries.iter().position(|e| e.id() == entry_id) {
             entries[..pos].to_vec()
         } else {
-            return Err(anyhow::anyhow!("Entry '{}' not found", entry_id));
+            return Err(SessionError::UnknownEntry {
+                entry_id: entry_id.to_string(),
+            });
         };
 
         let new_leaf_id = keep.last().map(|e| e.id().to_string());
@@ -672,11 +694,19 @@ impl SessionManager {
 
         {
             let mut entries_guard = self.entries.write().await;
-            *entries_guard = keep;
-        }
-        {
+            let mut by_id = self.by_id.write().await;
             let mut leaf = self.leaf_id.write().await;
+            let mut model = self.model.write().await;
+            let mut thinking = self.thinking_level.write().await;
+            let settings = branch_settings(&keep);
+            by_id.clear();
+            for entry in &keep {
+                by_id.insert(entry.id().to_string(), entry.clone());
+            }
+            *entries_guard = keep;
             *leaf = new_leaf_id;
+            *model = settings.model;
+            *thinking = settings.thinking_level;
         }
 
         Ok(())

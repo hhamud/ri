@@ -26,7 +26,7 @@ pub use context::{
 };
 pub use error::{RiError, RiResult};
 pub use extension::{BoxedExtension, Extension, ToolContext, ToolManifest, ToolResult};
-pub use protocol::{ClientMessage, ErrorCode, ServerMessage, TokenUsage, ToolOutput};
+pub use protocol::{ClientMessage, ErrorCode, ServerMessage, TokenUsage};
 pub use registry::ToolRegistry;
 pub use session::{
     ChatMessageWrapper, MessageEntry, ModelInfo, SessionContext, SessionEntry, SessionInfo,

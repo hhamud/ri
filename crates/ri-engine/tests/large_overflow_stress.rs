@@ -1,8 +1,8 @@
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
-    bounded_transcript, enforce_budget, recover_from_overflow, shrink_summary, summarize_slice,
-    CompactionState, SliceSummarizer,
+    bounded_transcript, shrink_summary, summarize_slice, CompactionCx, CompactionState,
+    SliceSummarizer,
 };
 use ri_engine::text::{
     elide_to_tokens, elide_tool_arguments, estimate_request, TokenEstimateCache,
@@ -100,7 +100,7 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
         "sanity: incident scale is > 3M tokens, got {raw_tokens}"
     );
 
-    let config = ContextConfig::with_context_window(1_048_576);
+    let mut config = ContextConfig::with_context_window(1_048_576);
     let t1 = Instant::now();
     let bounded = elide_to_tokens(&estimator, &giant, config.message_ceiling());
     let bounded_tokens = estimator.count_tokens(&bounded);
@@ -120,20 +120,23 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
         tool_result("c1", &giant),
     ];
     let mut state = CompactionState::default();
+    let mut cache = TokenEstimateCache::default();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let t2 = Instant::now();
-    enforce_budget(
-        &mut messages,
-        &mut state,
-        &[],
-        &config,
-        8_192,
-        &RefusedSummarizer,
-        &tx,
-        &estimator,
-    )
-    .await
-    .expect("1M window must recover from 3.7M replayed tool output");
+    let mut cx = CompactionCx {
+        messages: &mut messages,
+        state: &mut state,
+        tools: &[],
+        config: &mut config,
+        reserved_output: 8_192,
+        summarizer: &RefusedSummarizer,
+        event_tx: &tx,
+        estimator: &estimator,
+        cache: &mut cache,
+    };
+    cx.enforce_budget()
+        .await
+        .expect("1M window must recover from 3.7M replayed tool output");
     let after = estimate_request(&estimator, &messages, &[], 8_192);
     eprintln!(
         "[incident] enforce_budget(3.7M -> 1M): {after} tokens in {:?}",
@@ -151,23 +154,24 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
     let mut unknown_config = ContextConfig::default();
     let mut cache = TokenEstimateCache::default();
     let t3 = Instant::now();
-    let learned = recover_from_overflow(
-        &mut messages,
-        &mut state,
-        &[],
-        &mut unknown_config,
-        8_192,
-        ri_sdk::api::ContextLengthRejection {
+    let mut cx = CompactionCx {
+        messages: &mut messages,
+        state: &mut state,
+        tools: &[],
+        config: &mut unknown_config,
+        reserved_output: 8_192,
+        summarizer: &RefusedSummarizer,
+        event_tx: &tx,
+        estimator: &estimator,
+        cache: &mut cache,
+    };
+    let learned = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(1_048_576),
             requested: Some(3_701_848),
-        },
-        &RefusedSummarizer,
-        &tx,
-        &estimator,
-        &mut cache,
-    )
-    .await
-    .expect("recover_from_overflow must survive exact incident refusal");
+        })
+        .await
+        .expect("recover_from_overflow must survive exact incident refusal");
     let after_recover = estimate_request(&estimator, &messages, &[], 8_192);
     eprintln!(
         "[incident] recover_from_overflow(1048576 / 3701848): learned={learned:?}, enforced_window={}, after={after_recover} in {:?}",
@@ -213,7 +217,7 @@ fn adversarial_minified_json_and_giant_tool_args_with_tiktoken() {
 async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
     let estimator = Arc::new(TiktokenEstimator::new().expect("tiktoken"));
     let window = 128_000;
-    let config = ContextConfig::with_context_window(window);
+    let mut config = ContextConfig::with_context_window(window);
     let chunk_text = "alpha beta gamma delta epsilon zeta eta theta ".repeat(1_000);
     let mut messages = vec![
         msg(MessageRole::System, "persona"),
@@ -234,18 +238,21 @@ async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
     };
 
     let t0 = Instant::now();
-    enforce_budget(
-        &mut messages,
-        &mut state,
-        &[],
-        &config,
-        4_096,
-        &summarizer,
-        &tx,
-        estimator.as_ref(),
-    )
-    .await
-    .expect("multi-pass fold must fit 480k tokens into 128k window");
+    let mut cache = TokenEstimateCache::default();
+    let mut cx = CompactionCx {
+        messages: &mut messages,
+        state: &mut state,
+        tools: &[],
+        config: &mut config,
+        reserved_output: 4_096,
+        summarizer: &summarizer,
+        event_tx: &tx,
+        estimator: estimator.as_ref(),
+        cache: &mut cache,
+    };
+    cx.enforce_budget()
+        .await
+        .expect("multi-pass fold must fit 480k tokens into 128k window");
     let after = estimate_request(estimator.as_ref(), &messages, &[], 4_096);
     eprintln!(
         "[many-msgs] 60 rounds (~480k -> {after} tokens), passes={}, max_pass_tokens={} in {:?}",
@@ -279,22 +286,23 @@ async fn severe_estimator_undercount_with_large_reserved_output() {
     let mut cache = TokenEstimateCache::default();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
-    let res = recover_from_overflow(
-        &mut messages,
-        &mut state,
-        &[],
-        &mut config,
-        65_536,
-        ri_sdk::api::ContextLengthRejection {
+    let mut cx = CompactionCx {
+        messages: &mut messages,
+        state: &mut state,
+        tools: &[],
+        config: &mut config,
+        reserved_output: 65_536,
+        summarizer: &RefusedSummarizer,
+        event_tx: &tx,
+        estimator: &estimator,
+        cache: &mut cache,
+    };
+    let res = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(1_048_576),
             requested: Some(3_701_848),
-        },
-        &RefusedSummarizer,
-        &tx,
-        &estimator,
-        &mut cache,
-    )
-    .await;
+        })
+        .await;
     eprintln!(
         "[undercount+big-reserve] result={res:?}, enforced_window={}",
         config.context_window
@@ -341,22 +349,25 @@ async fn giant_poisoned_summary_and_huge_parallel_live_round() {
         last_plan: None,
         compactions: 1,
     };
-    let config = ContextConfig::with_context_window(128_000);
+    let mut config = ContextConfig::with_context_window(128_000);
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
 
     let t0 = Instant::now();
-    enforce_budget(
-        &mut messages,
-        &mut state,
-        &[],
-        &config,
-        4_096,
-        &RefusedSummarizer,
-        &tx,
-        &estimator,
-    )
-    .await
-    .expect("poisoned summary + 20 parallel results must recover");
+    let mut cache = TokenEstimateCache::default();
+    let mut cx = CompactionCx {
+        messages: &mut messages,
+        state: &mut state,
+        tools: &[],
+        config: &mut config,
+        reserved_output: 4_096,
+        summarizer: &RefusedSummarizer,
+        event_tx: &tx,
+        estimator: &estimator,
+        cache: &mut cache,
+    };
+    cx.enforce_budget()
+        .await
+        .expect("poisoned summary + 20 parallel results must recover");
     let after = estimate_request(&estimator, &messages, &[], 4_096);
     eprintln!(
         "[poisoned+parallel] after={after} tokens in {:?}",

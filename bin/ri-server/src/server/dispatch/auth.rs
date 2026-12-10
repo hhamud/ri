@@ -17,7 +17,10 @@ pub(crate) async fn handle_authenticate(ctx: &DispatchCtx<'_>) {
     ));
 }
 
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the subscriber map is the server's shared fan-out handle; a newtype would only rename the same type at every call site"
+)]
 pub(crate) async fn handle_attach_session(
     ctx: &DispatchCtx<'_>,
     current_session: &mut Option<Arc<SessionManager>>,

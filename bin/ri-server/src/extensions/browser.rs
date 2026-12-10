@@ -1,4 +1,4 @@
-use crate::server::db::Database;
+use crate::server::db::{Database, NewPanelCommand};
 use crate::server::dispatch::panel::PanelResult;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -33,79 +33,202 @@ struct Command {
     value: Option<String>,
     js: Option<String>,
 }
-impl Command {
-    fn validate(&self) -> std::result::Result<(), String> {
-        if ![
-            "navigate",
-            "render_html",
-            "click",
-            "fill",
-            "extract",
-            "eval",
-            "screenshot",
-        ]
-        .contains(&self.action.as_str())
-        {
-            return Err("Unknown browser action".into());
-        }
-        if self.action == "navigate" {
-            let url = self.url.as_deref().ok_or("url is required")?;
-            if url != "about:blank" {
-                let parsed = url::Url::parse(url).map_err(|_| "Invalid URL")?;
-                if !matches!(parsed.scheme(), "http" | "https")
-                    || parsed.host_str().is_none()
-                    || !parsed.username().is_empty()
-                    || parsed.password().is_some()
-                {
-                    return Err("Only HTTP(S) pages without URL credentials are allowed".into());
-                }
-            }
-        }
-        if matches!(self.action.as_str(), "click" | "fill")
-            && self.selector.as_deref().unwrap_or("").is_empty()
-        {
-            return Err("selector is required".into());
-        }
-        if matches!(self.action.as_str(), "fill" | "render_html") && self.value.is_none() {
-            return Err("value is required (empty string is allowed)".into());
-        }
-        if self.action == "eval" && self.js.as_deref().unwrap_or("").is_empty() {
-            return Err("js is required".into());
-        }
-        if [&self.url, &self.selector, &self.value, &self.js]
-            .iter()
-            .any(|v| {
-                v.as_ref()
-                    .is_some_and(|s| s.len() > 512 * 1024 || s.contains('\0'))
-            })
-        {
-            return Err("Browser argument is too large or contains NUL".into());
-        }
-        Ok(())
+
+#[derive(Debug)]
+enum BrowserCommand {
+    Navigate { url: String },
+    RenderHtml { html: String },
+    Click { selector: String },
+    Fill { selector: String, value: String },
+    Extract { selector: Option<String> },
+    Screenshot,
+    Eval { js: String },
+}
+
+fn bounded(argument: &str) -> std::result::Result<(), String> {
+    if argument.len() > 512 * 1024 || argument.contains('\0') {
+        return Err("Browser argument is too large or contains NUL".into());
     }
-    fn event(&self, request_id: String) -> EngineEvent {
-        if self.action == "navigate" {
-            return EngineEvent::PanelNavigate {
-                request_id,
-                url: self.url.clone().unwrap(),
-                title: "Agent browser".into(),
-            };
-        }
-        let action = match self.action.as_str() {
-            "render_html" => PanelActionKind::RenderHtml,
-            "click" => PanelActionKind::Click,
-            "fill" => PanelActionKind::Fill,
-            "extract" => PanelActionKind::Extract,
-            "eval" => PanelActionKind::Eval,
-            "screenshot" => PanelActionKind::Screenshot,
-            _ => unreachable!("validated command"),
-        };
-        EngineEvent::PanelCommand {
-            request_id,
+    Ok(())
+}
+
+fn required(argument: Option<String>, missing: &str) -> std::result::Result<String, String> {
+    argument
+        .filter(|argument| !argument.is_empty())
+        .ok_or_else(|| missing.to_owned())
+}
+
+impl Command {
+    fn parse(self) -> std::result::Result<BrowserCommand, String> {
+        let Command {
             action,
-            selector: self.selector.clone(),
-            value: self.value.clone(),
-            js: self.js.clone(),
+            url,
+            selector,
+            value,
+            js,
+        } = self;
+        let command = match action.as_str() {
+            "navigate" => {
+                let url = url.ok_or("url is required")?;
+                if url != "about:blank" {
+                    let parsed = url::Url::parse(&url).map_err(|_| "Invalid URL")?;
+                    if !matches!(parsed.scheme(), "http" | "https")
+                        || parsed.host_str().is_none()
+                        || !parsed.username().is_empty()
+                        || parsed.password().is_some()
+                    {
+                        return Err("Only HTTP(S) pages without URL credentials are allowed".into());
+                    }
+                }
+                bounded(&url)?;
+                BrowserCommand::Navigate { url }
+            }
+            "render_html" => {
+                let html = value.ok_or("value is required (empty string is allowed)")?;
+                bounded(&html)?;
+                BrowserCommand::RenderHtml { html }
+            }
+            "click" => {
+                let selector = required(selector, "selector is required")?;
+                bounded(&selector)?;
+                BrowserCommand::Click { selector }
+            }
+            "fill" => {
+                let selector = required(selector, "selector is required")?;
+                let value = value.ok_or("value is required (empty string is allowed)")?;
+                bounded(&selector)?;
+                bounded(&value)?;
+                BrowserCommand::Fill { selector, value }
+            }
+            "extract" => {
+                if let Some(selector) = selector.as_deref() {
+                    bounded(selector)?;
+                }
+                BrowserCommand::Extract { selector }
+            }
+            "screenshot" => BrowserCommand::Screenshot,
+            "eval" => {
+                let js = required(js, "js is required")?;
+                bounded(&js)?;
+                BrowserCommand::Eval { js }
+            }
+            _ => return Err("Unknown browser action".into()),
+        };
+        Ok(command)
+    }
+}
+
+impl BrowserCommand {
+    fn panel_command<'a>(&'a self, request_id: &'a str) -> NewPanelCommand<'a> {
+        match self {
+            Self::Navigate { url } => NewPanelCommand {
+                request_id,
+                action: "navigate",
+                url: Some(url.as_str()),
+                selector: None,
+                value: None,
+                js: None,
+            },
+            Self::RenderHtml { html } => NewPanelCommand {
+                request_id,
+                action: "render_html",
+                url: None,
+                selector: None,
+                value: Some(html.as_str()),
+                js: None,
+            },
+            Self::Click { selector } => NewPanelCommand {
+                request_id,
+                action: "click",
+                url: None,
+                selector: Some(selector.as_str()),
+                value: None,
+                js: None,
+            },
+            Self::Fill { selector, value } => NewPanelCommand {
+                request_id,
+                action: "fill",
+                url: None,
+                selector: Some(selector.as_str()),
+                value: Some(value.as_str()),
+                js: None,
+            },
+            Self::Extract { selector } => NewPanelCommand {
+                request_id,
+                action: "extract",
+                url: None,
+                selector: selector.as_deref(),
+                value: None,
+                js: None,
+            },
+            Self::Screenshot => NewPanelCommand {
+                request_id,
+                action: "screenshot",
+                url: None,
+                selector: None,
+                value: None,
+                js: None,
+            },
+            Self::Eval { js } => NewPanelCommand {
+                request_id,
+                action: "eval",
+                url: None,
+                selector: None,
+                value: None,
+                js: Some(js.as_str()),
+            },
+        }
+    }
+
+    fn event(&self, request_id: String) -> EngineEvent {
+        match self {
+            Self::Navigate { url } => EngineEvent::PanelNavigate {
+                request_id,
+                url: url.clone(),
+                title: "Agent browser".into(),
+            },
+            Self::RenderHtml { html } => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::RenderHtml,
+                selector: None,
+                value: Some(html.clone()),
+                js: None,
+            },
+            Self::Click { selector } => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::Click,
+                selector: Some(selector.clone()),
+                value: None,
+                js: None,
+            },
+            Self::Fill { selector, value } => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::Fill,
+                selector: Some(selector.clone()),
+                value: Some(value.clone()),
+                js: None,
+            },
+            Self::Extract { selector } => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::Extract,
+                selector: selector.clone(),
+                value: None,
+                js: None,
+            },
+            Self::Screenshot => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::Screenshot,
+                selector: None,
+                value: None,
+                js: None,
+            },
+            Self::Eval { js } => EngineEvent::PanelCommand {
+                request_id,
+                action: PanelActionKind::Eval,
+                selector: None,
+                value: None,
+                js: Some(js.clone()),
+            },
         }
     }
 }
@@ -184,9 +307,10 @@ impl Extension for BrowserExtension {
             Ok(c) => c,
             Err(e) => return Ok(ToolResult::error(format!("Invalid browser command: {e}"))),
         };
-        if let Err(e) = command.validate() {
-            return Ok(ToolResult::error(e));
-        }
+        let command = match command.parse() {
+            Ok(command) => command,
+            Err(e) => return Ok(ToolResult::error(e)),
+        };
         let Some(session) = ctx.session_id.as_deref() else {
             return Ok(ToolResult::error("Browser requires an active session"));
         };
@@ -200,15 +324,7 @@ impl Extension for BrowserExtension {
         }
         let request = uuid::Uuid::new_v4().to_string();
         self.db
-            .save_panel_command(
-                session,
-                &request,
-                &command.action,
-                command.url.as_deref(),
-                command.selector.as_deref(),
-                command.value.as_deref(),
-                command.js.as_deref(),
-            )
+            .save_panel_command(session, command.panel_command(&request))
             .await?;
         if tx.send(command.event(request.clone())).is_err() {
             self.db
@@ -343,15 +459,34 @@ mod tests {
         r#"{"action":"eval","js":"1+1"}"#,
         r#"{"action":"screenshot"}"#,
     ];
-    const REJECTED: [&str; 7] = [
-        r#"{"action":"navigate","url":"file:///etc/passwd"}"#,
-        r#"{"action":"navigate","url":"javascript:alert(1)"}"#,
-        r#"{"action":"navigate","url":"https://user:pass@example.com"}"#,
-        r#"{"action":"click"}"#,
-        r#"{"action":"fill","selector":"x"}"#,
-        r#"{"action":"eval"}"#,
-        r#"{"action":"unknown"}"#,
+    const REJECTED: [(&str, &str); 9] = [
+        (
+            r#"{"action":"navigate","url":"file:///etc/passwd"}"#,
+            "Only HTTP(S) pages without URL credentials are allowed",
+        ),
+        (
+            r#"{"action":"navigate","url":"javascript:alert(1)"}"#,
+            "Only HTTP(S) pages without URL credentials are allowed",
+        ),
+        (
+            r#"{"action":"navigate","url":"https://user:pass@example.com"}"#,
+            "Only HTTP(S) pages without URL credentials are allowed",
+        ),
+        (r#"{"action":"navigate"}"#, "url is required"),
+        (r#"{"action":"navigate","url":""}"#, "Invalid URL"),
+        (r#"{"action":"click"}"#, "selector is required"),
+        (
+            r#"{"action":"fill","selector":"x"}"#,
+            "value is required (empty string is allowed)",
+        ),
+        (r#"{"action":"eval"}"#, "js is required"),
+        (r#"{"action":"unknown"}"#, "Unknown browser action"),
     ];
+    const TOO_LARGE: &str = "Browser argument is too large or contains NUL";
+
+    fn parsed(command: &str) -> std::result::Result<BrowserCommand, String> {
+        serde_json::from_str::<Command>(command).unwrap().parse()
+    }
 
     #[test]
     fn browser_manifest_requires_no_manual_permission_setup() {
@@ -370,10 +505,10 @@ mod tests {
 
     #[test]
     fn html_preview_requires_bounded_content_and_uses_session_owned_panel_command() {
-        for value in [
-            None,
-            Some("x".repeat(512 * 1024 + 1)),
-            Some("bad\0html".into()),
+        for (value, error) in [
+            (None, "value is required (empty string is allowed)"),
+            (Some("x".repeat(512 * 1024 + 1)), TOO_LARGE),
+            (Some("bad\0html".into()), TOO_LARGE),
         ] {
             let command = Command {
                 action: "render_html".into(),
@@ -382,41 +517,172 @@ mod tests {
                 value,
                 js: None,
             };
-            assert!(command.validate().is_err());
+            assert_eq!(command.parse().unwrap_err(), error);
         }
-        let command: Command = serde_json::from_str(
-            r#"{"action":"render_html","value":"<script>document.title='Mock'</script>"}"#,
-        )
-        .unwrap();
-        assert!(command.validate().is_ok());
+        let command =
+            parsed(r#"{"action":"render_html","value":"<script>document.title='Mock'</script>"}"#)
+                .unwrap();
         match command.event("preview".into()) {
             EngineEvent::PanelCommand { action, value, .. } => {
                 assert_eq!(action, PanelActionKind::RenderHtml);
-                assert_eq!(value, command.value);
+                assert_eq!(
+                    value.as_deref(),
+                    Some("<script>document.title='Mock'</script>")
+                );
             }
             _ => panic!("preview must use the existing session-owned panel command"),
         }
+        let stored = command.panel_command("preview");
+        assert_eq!(stored.action, "render_html");
+        assert_eq!(stored.value, Some("<script>document.title='Mock'</script>"));
+        assert_eq!(stored.url, None);
+        assert_eq!(stored.selector, None);
+        assert_eq!(stored.js, None);
     }
 
     #[test]
     fn validates_each_action_and_rejects_unsafe_or_incomplete_commands() {
         for command in ACCEPTED {
-            assert!(
-                serde_json::from_str::<Command>(command)
-                    .unwrap()
-                    .validate()
-                    .is_ok(),
-                "{command}"
-            );
+            assert!(parsed(command).is_ok(), "{command}");
         }
-        for command in REJECTED {
-            assert!(
-                serde_json::from_str::<Command>(command)
-                    .unwrap()
-                    .validate()
-                    .is_err(),
-                "{command}"
-            );
+        for (command, error) in REJECTED {
+            assert_eq!(parsed(command).unwrap_err(), error, "{command}");
         }
+        let oversized = format!(
+            r#"{{"action":"eval","js":"{}"}}"#,
+            "x".repeat(512 * 1024 + 1)
+        );
+        assert_eq!(parsed(&oversized).unwrap_err(), TOO_LARGE);
+        assert_eq!(
+            parsed(r#"{"action":"eval","js":"bad\u0000js"}"#).unwrap_err(),
+            TOO_LARGE
+        );
+    }
+
+    #[test]
+    fn every_action_stores_only_its_own_columns() {
+        let cases = [
+            (
+                r#"{"action":"navigate","url":"https://example.com"}"#,
+                "navigate",
+                Some("https://example.com"),
+                None,
+                None,
+                None,
+            ),
+            (
+                r#"{"action":"render_html","value":"<h1>Preview</h1>"}"#,
+                "render_html",
+                None,
+                None,
+                Some("<h1>Preview</h1>"),
+                None,
+            ),
+            (
+                r#"{"action":"click","selector":"a"}"#,
+                "click",
+                None,
+                Some("a"),
+                None,
+                None,
+            ),
+            (
+                r#"{"action":"fill","selector":"input","value":""}"#,
+                "fill",
+                None,
+                Some("input"),
+                Some(""),
+                None,
+            ),
+            (
+                r#"{"action":"extract","selector":"main"}"#,
+                "extract",
+                None,
+                Some("main"),
+                None,
+                None,
+            ),
+            (r#"{"action":"extract"}"#, "extract", None, None, None, None),
+            (
+                r#"{"action":"eval","js":"1+1"}"#,
+                "eval",
+                None,
+                None,
+                None,
+                Some("1+1"),
+            ),
+            (
+                r#"{"action":"screenshot"}"#,
+                "screenshot",
+                None,
+                None,
+                None,
+                None,
+            ),
+        ];
+        for (json, action, url, selector, value, js) in cases {
+            let command = parsed(json).unwrap();
+            let stored = command.panel_command("req-1");
+            assert_eq!(stored.request_id, "req-1", "{json}");
+            assert_eq!(stored.action, action, "{json}");
+            assert_eq!(stored.url, url, "{json}");
+            assert_eq!(stored.selector, selector, "{json}");
+            assert_eq!(stored.value, value, "{json}");
+            assert_eq!(stored.js, js, "{json}");
+        }
+    }
+
+    #[test]
+    fn every_accepted_action_reaches_the_desktop_as_its_own_kind() {
+        for (json, kind) in [
+            (
+                r#"{"action":"render_html","value":"<h1>Preview</h1>"}"#,
+                PanelActionKind::RenderHtml,
+            ),
+            (
+                r#"{"action":"click","selector":"a"}"#,
+                PanelActionKind::Click,
+            ),
+            (
+                r#"{"action":"fill","selector":"input","value":"x"}"#,
+                PanelActionKind::Fill,
+            ),
+            (r#"{"action":"extract"}"#, PanelActionKind::Extract),
+            (r#"{"action":"eval","js":"1+1"}"#, PanelActionKind::Eval),
+            (r#"{"action":"screenshot"}"#, PanelActionKind::Screenshot),
+        ] {
+            match parsed(json).unwrap().event("req-1".into()) {
+                EngineEvent::PanelCommand {
+                    request_id, action, ..
+                } => {
+                    assert_eq!(request_id, "req-1", "{json}");
+                    assert_eq!(action, kind, "{json}");
+                }
+                other => panic!("{json} sent {other:?}"),
+            }
+        }
+        match parsed(r#"{"action":"navigate","url":"about:blank"}"#)
+            .unwrap()
+            .event("req-1".into())
+        {
+            EngineEvent::PanelNavigate {
+                request_id, url, ..
+            } => {
+                assert_eq!(request_id, "req-1");
+                assert_eq!(url, "about:blank");
+            }
+            other => panic!("navigate sent {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tool_schema_keeps_the_raw_argument_shape() {
+        let schema = schemars::schema_for!(Command);
+        let object = schema.schema.object.expect("the tool takes an object");
+        let mut names: Vec<&str> = object.properties.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["action", "js", "selector", "url", "value"]);
+        let required: Vec<&str> = object.required.iter().map(String::as_str).collect();
+        assert_eq!(required, ["action"]);
     }
 }

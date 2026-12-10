@@ -2,7 +2,7 @@ use super::super::db::provider::ProvidersRepository;
 use super::super::types::{ActiveModelState, ActiveProfileState};
 use super::super::{broadcast_to_session, send_processing_status};
 use super::session::DispatchCtx;
-use crate::server::session_engine::{context_overflow_message, persist_compaction};
+use crate::server::session_engine::{context_overflow_message, CompactionRecord};
 use ri_engine::{Engine, EngineEvent, PromptExecutionRequest};
 use ri_sdk::{
     protocol::{ErrorCode, ServerMessage},
@@ -12,7 +12,17 @@ use ri_session::SessionManager;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(crate) struct EditMessageRequest {
+    pub(crate) entry_id: Option<String>,
+    pub(crate) entry_index: usize,
+    pub(crate) new_content: String,
+    pub(crate) annotations: Option<Vec<ri_sdk::protocol::EditAnnotation>>,
+}
+
+#[expect(
+    clippy::type_complexity,
+    reason = "the subscriber fan-out handle is the server's shared map; a newtype would only rename the same type at every call site"
+)]
 pub(crate) async fn handle_edit_message(
     ctx: &DispatchCtx<'_>,
     current_session: &Option<Arc<SessionManager>>,
@@ -20,11 +30,14 @@ pub(crate) async fn handle_edit_message(
     active_profile: &ActiveProfileState,
     edit_handle: Option<&mut Option<tokio::task::JoinHandle<()>>>,
     subscribers: &Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
-    entry_id: Option<String>,
-    entry_index: usize,
-    new_content: String,
-    annotations: Option<Vec<ri_sdk::protocol::EditAnnotation>>,
+    edit: EditMessageRequest,
 ) {
+    let EditMessageRequest {
+        entry_id,
+        entry_index,
+        new_content,
+        annotations,
+    } = edit;
     if let Some(ref session) = current_session {
         let execution_guard = ctx
             .db
@@ -380,17 +393,15 @@ pub(crate) async fn handle_edit_message(
                                     tokens_after,
                                     reason,
                                 } => {
-                                    persist_compaction(
-                                        &event_session,
-                                        &event_tx_frontend,
+                                    let record = CompactionRecord {
                                         summary,
                                         folded_messages,
                                         kept_messages,
                                         tokens_before,
                                         tokens_after,
                                         reason,
-                                    )
-                                    .await;
+                                    };
+                                    record.persist(&event_session, &event_tx_frontend).await;
                                 }
                                 EngineEvent::ContextOverflow {
                                     estimated_tokens,
@@ -502,7 +513,10 @@ pub(crate) async fn handle_edit_message(
     }
 }
 
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the subscriber map is the server's shared fan-out handle; a newtype would only rename the same type at every call site"
+)]
 pub(crate) async fn handle_remove_message(
     ctx: &DispatchCtx<'_>,
     current_session: &Option<Arc<SessionManager>>,

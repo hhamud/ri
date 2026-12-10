@@ -14,6 +14,7 @@ use ri_sdk::protocol::{SessionSummaryData, WorkspaceSummary};
 use crate::components::{ICON_MD, ICON_SM, ICON_XS, Icon, icon_at};
 use crate::state::{AppState, PROJECTS_LIST_KEY, session_in_workspace};
 use crate::theme::{FONT_MONO, FONT_SANS, TITLEBAR_HEIGHT, TRAFFIC_LIGHT_CLEARANCE, Theme};
+use crate::views::Chrome;
 
 const GENERAL_WORKSPACE: &str = "general";
 const PROJECTS_VIEW: &str = PROJECTS_LIST_KEY;
@@ -249,13 +250,9 @@ pub fn session_drawer(
                                 .children(sessions.into_iter().map(move |nested| {
                                     let collapsed =
                                         collapsed_subagents.contains(&nested.parent.session_id);
-                                    session_group(
-                                        theme,
-                                        frost,
+                                    SessionGroupBlock::new(
+                                        Chrome { theme, frost },
                                         nested,
-                                        None,
-                                        active.clone(),
-                                        collapsed,
                                         now,
                                         SessionGroupHandlers {
                                             row: SessionRowHandlers {
@@ -271,6 +268,9 @@ pub fn session_drawer(
                                             open_menu: open_menu.clone(),
                                         },
                                     )
+                                    .active(active.clone())
+                                    .collapsed(collapsed)
+                                    .render()
                                 }))
                         }))
                     }
@@ -318,13 +318,10 @@ pub fn session_drawer(
                                 let open_menu = open_menu.clone();
                                 move |(wid, group)| {
                                     let is_collapsed = collapsed.contains(&wid);
-                                    workspace_block(
-                                        theme,
-                                        frost,
+                                    WorkspaceBlock::new(
+                                        Chrome { theme, frost },
                                         wid,
                                         group,
-                                        is_collapsed,
-                                        active.clone(),
                                         now,
                                         WorkspaceHandlers {
                                             on_select: handlers_select.clone(),
@@ -343,6 +340,9 @@ pub fn session_drawer(
                                             on_press_away: handlers_press_away.clone(),
                                         },
                                     )
+                                    .collapsed(is_collapsed)
+                                    .active(active.clone())
+                                    .render()
                                 }
                             }))
                     }
@@ -374,13 +374,9 @@ pub fn session_drawer(
                                         .get(&nested.parent.workspace_id)
                                         .cloned()
                                         .unwrap_or_else(|| nested.parent.workspace_id.clone());
-                                    session_group(
-                                        theme,
-                                        frost,
+                                    SessionGroupBlock::new(
+                                        Chrome { theme, frost },
                                         nested,
-                                        Some(workspace),
-                                        active.clone(),
-                                        collapsed,
                                         now,
                                         SessionGroupHandlers {
                                             row: SessionRowHandlers {
@@ -396,6 +392,10 @@ pub fn session_drawer(
                                             open_menu: open_menu.clone(),
                                         },
                                     )
+                                    .workspace(Some(workspace))
+                                    .active(active.clone())
+                                    .collapsed(collapsed)
+                                    .render()
                                 }))
                                 .when(none, |el| {
                                     el.child(empty_note(

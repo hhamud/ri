@@ -610,18 +610,23 @@ impl Render for RiApp {
         let host_banner_open_access = composer.on_access_menu.clone();
         let execution_pause = composer.on_stop.clone();
         let execution_panel = |width_px: Option<f32>| {
-            crate::views::chat::execution_checklist_with_plan(
+            ExecutionChecklist::new(
                 theme,
                 self.state.current_session(),
-                self.execution_plan.as_deref(),
-                execution_pause.clone(),
-                execution_resume.clone(),
-                width_px,
+                ExecutionChecklistHandlers {
+                    on_pause: execution_pause.clone(),
+                    on_resume: execution_resume.clone(),
+                    on_toggle: Some(execution_toggle.clone()),
+                },
+            )
+            .plan(self.execution_plan.as_deref())
+            .width(width_px)
+            .collapsed(
                 self.state
                     .current_session()
                     .is_some_and(|session| session.execution_checklist_collapsed),
-                Some(execution_toggle.clone()),
             )
+            .render()
         };
 
         let changeset_workspace = self.state.active_workspace_id.as_ref().and_then(|id| {
@@ -888,19 +893,21 @@ impl Render for RiApp {
                                                     el.child(execution_panel(Some(thread_px)))
                                                 })
                                                 .child(context_bar(theme, &self.state))
-                                                .child(composer_chrome(
-                                                    theme,
-                                                    &self.state,
-                                                    self.composer.clone(),
-                                                    composer_steer_hint(
+                                                .child(
+                                                    ComposerChrome::new(
+                                                        theme,
                                                         &self.state,
                                                         &composer_draft,
-                                                    ),
-                                                    &composer_draft,
-                                                    thread_px,
-                                                    &self.skill_palette_scroll,
-                                                    composer,
-                                                )),
+                                                        thread_px,
+                                                        &self.skill_palette_scroll,
+                                                        composer,
+                                                    )
+                                                    .steer_hint(composer_steer_hint(
+                                                        &self.state,
+                                                        &composer_draft,
+                                                    ))
+                                                    .render(self.composer.clone()),
+                                                ),
                                         )
                                         .when(checklist_open, |el| {
                                             el.child(execution_panel_resize_handle(

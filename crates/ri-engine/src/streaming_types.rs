@@ -12,7 +12,6 @@ pub struct ChatCompletionChunk {
 #[serde(default)]
 pub struct ChoiceChunk {
     pub delta: DeltaContent,
-    #[allow(dead_code)]
     pub index: Option<u64>,
 }
 

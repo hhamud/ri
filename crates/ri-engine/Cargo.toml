@@ -24,7 +24,6 @@ schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tiktoken-rs = "0.5"
 tokio = { workspace = true, features = ["process", "fs", "time", "net", "macros", "rt"] }
 tokio-util = "0.7"
 url = { workspace = true }

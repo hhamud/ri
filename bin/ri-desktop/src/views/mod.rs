@@ -10,3 +10,11 @@ pub mod settings;
 pub mod usage;
 
 pub mod providers;
+
+use crate::theme::{Frost, Theme};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Chrome {
+    pub theme: Theme,
+    pub frost: Frost,
+}
