@@ -13,7 +13,7 @@ use crate::{EngineEvent, PromptExecutionRequest};
 
 use crate::compaction::CompactionState;
 use crate::context::stream_payload;
-use crate::context::ExecutionContinuation;
+use crate::context::{ChecklistClaim, ExecutionContinuation};
 
 const MAX_CONTEXT_RECOVERIES: usize = 1;
 
@@ -160,8 +160,8 @@ impl EngineCtx<'_> {
         let final_content = loop {
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
 
-            push_stered_messages(
-                take_stered(steer_rx.as_deref_mut()),
+            reopen_turn_with_sters(
+                steer_rx.as_deref_mut(),
                 &mut messages,
                 &event_tx,
                 &mut execution_continuation,
@@ -516,23 +516,6 @@ impl EngineCtx<'_> {
                 continue;
             }
 
-            if execution_continuation.continue_after_text() {
-                crate::context::emit_final_assistant(
-                    &mut messages,
-                    &event_tx,
-                    &accumulated_content,
-                    &accumulated_reasoning,
-                );
-                messages.push(crate::api_types::ChatMessage {
-                    role: MessageRole::System,
-                    content: ContentField::text(NUDGE_CHECKLIST_CONTINUE.trim_end()),
-                    tool_calls: None,
-                    tool_call_id: None,
-                    reasoning_content: None,
-                });
-                continue;
-            }
-
             crate::context::emit_final_assistant(
                 &mut messages,
                 &event_tx,
@@ -540,16 +523,15 @@ impl EngineCtx<'_> {
                 &accumulated_reasoning,
             );
 
-            if push_stered_messages(
-                take_stered(steer_rx.as_deref_mut()),
+            match step_after_text(
+                &execution_continuation,
+                steer_rx.as_deref_mut(),
                 &mut messages,
                 &event_tx,
-                &mut execution_continuation,
             ) {
-                continue;
+                TurnStep::AskAgain => continue,
+                TurnStep::Finish => break accumulated_content,
             }
-
-            break accumulated_content;
         };
 
         crate::context::emit_interaction_complete(
@@ -626,42 +608,71 @@ pub fn ensure_not_cancelled(
     Ok(())
 }
 
-pub(crate) fn take_stered(
+fn take_sters(
     steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
-) -> Vec<String> {
-    let Some(steer_rx) = steer_rx else {
-        return Vec::new();
-    };
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+) -> Option<Vec<crate::api_types::ChatMessage>> {
+    let steer_rx = steer_rx?;
     let mut stered = Vec::new();
     while let Ok(content) = steer_rx.try_recv() {
-        stered.push(content);
-    }
-    stered
-}
-
-pub(crate) fn push_stered_messages(
-    stered: Vec<String>,
-    messages: &mut Vec<crate::api_types::ChatMessage>,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    execution_continuation: &mut ExecutionContinuation,
-) -> bool {
-    if stered.is_empty() {
-        return false;
-    }
-    for content in stered {
-        execution_continuation.working = false;
         let _ = event_tx.send(EngineEvent::UserMessage {
             content: content.clone(),
         });
-        messages.push(crate::api_types::ChatMessage {
-            role: MessageRole::User,
-            content: ContentField::text(content),
-            tool_calls: None,
-            tool_call_id: None,
-            reasoning_content: None,
-        });
+        stered.push(turn_message(MessageRole::User, &content));
     }
-    true
+    (!stered.is_empty()).then_some(stered)
+}
+
+fn reopen_turn_with_sters(
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    execution_continuation: &mut ExecutionContinuation,
+) {
+    if let Some(stered) = take_sters(steer_rx, event_tx) {
+        execution_continuation.supersede();
+        messages.extend(stered);
+    }
+}
+
+fn turn_message(role: MessageRole, content: &str) -> crate::api_types::ChatMessage {
+    crate::api_types::ChatMessage {
+        role,
+        content: ContentField::text(content),
+        tool_calls: None,
+        tool_call_id: None,
+        reasoning_content: None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TurnStep {
+    AskAgain,
+    Finish,
+}
+
+fn step_after_text(
+    execution_continuation: &ExecutionContinuation,
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+) -> TurnStep {
+    match execution_continuation.claim() {
+        ChecklistClaim::Working => {
+            messages.push(turn_message(
+                MessageRole::System,
+                NUDGE_CHECKLIST_CONTINUE.trim_end(),
+            ));
+            TurnStep::AskAgain
+        }
+        ChecklistClaim::Released => match take_sters(steer_rx, event_tx) {
+            None => TurnStep::Finish,
+            Some(stered) => {
+                messages.extend(stered);
+                TurnStep::AskAgain
+            }
+        },
+    }
 }
 
 pub fn context_estimator() -> Box<dyn TokenEstimator> {
@@ -966,37 +977,40 @@ mod ster_tests {
             .collect()
     }
 
+    fn plan(status: &str) -> String {
+        format!(
+            r#"{{"goal":"Search","summary":"Progress","status":"{status}","steps":[{{"title":"Validate","status":"pending"}}]}}"#
+        )
+    }
+
+    fn claiming_turn() -> ExecutionContinuation {
+        let mut continuation = ExecutionContinuation::default();
+        continuation.observe("execution_plan", true, &plan("working"));
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Working,
+            "the fixture must claim the turn"
+        );
+        continuation
+    }
+
     #[test]
-    fn a_ster_becomes_a_user_message_and_reopens_the_turn() {
+    fn sters_come_back_as_user_messages_in_the_order_they_were_sent() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         tx.send("TELL-ALPHA".to_string()).unwrap();
         tx.send("TELL-BETA".to_string()).unwrap();
         let (event_tx, mut events) = mpsc::unbounded_channel();
-        let mut messages: Vec<ChatMessage> = Vec::new();
-        let mut continuation = ExecutionContinuation { working: true };
 
-        let stered = take_stered(Some(&mut rx));
+        let Some(stered) = take_sters(Some(&mut rx), &event_tx) else {
+            panic!("both sters must come back as messages");
+        };
         assert_eq!(
-            stered,
-            vec!["TELL-ALPHA".to_string(), "TELL-BETA".to_string()],
-            "a ster is taken in the order the user sent it"
-        );
-        assert!(
-            take_stered(Some(&mut rx)).is_empty(),
-            "a drained ster never lands twice"
-        );
-
-        assert!(
-            push_stered_messages(stered, &mut messages, &event_tx, &mut continuation),
-            "a ster must keep the turn going instead of ending it"
-        );
-        assert_eq!(
-            spoken(&messages),
+            spoken(&stered),
             vec!["TELL-ALPHA".to_string(), "TELL-BETA".to_string()]
         );
         assert!(
-            !continuation.working,
-            "the ster is the new instruction, not the old checklist"
+            take_sters(Some(&mut rx), &event_tx).is_none(),
+            "a drained ster never lands twice"
         );
         for expected in ["TELL-ALPHA", "TELL-BETA"] {
             assert!(
@@ -1010,24 +1024,100 @@ mod ster_tests {
     }
 
     #[test]
-    fn no_ster_leaves_the_turn_to_finish() {
+    fn a_ster_releases_the_checklist_claim_on_the_turn() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let mut continuation = claiming_turn();
+
+        reopen_turn_with_sters(Some(&mut rx), &mut messages, &event_tx, &mut continuation);
+
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Released,
+            "the ster is the new instruction, not the old checklist"
+        );
+        assert_eq!(spoken(&messages), vec!["TELL-ALPHA".to_string()]);
+    }
+
+    #[test]
+    fn a_ster_after_a_text_turn_asks_the_provider_again() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA: take the other route".to_string())
+            .unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages = vec![turn_message(MessageRole::Assistant, "first answer")];
+
+        let step = step_after_text(
+            &ExecutionContinuation::default(),
+            Some(&mut rx),
+            &mut messages,
+            &event_tx,
+        );
+
+        assert_eq!(
+            step,
+            TurnStep::AskAgain,
+            "the turn cannot end on text the user stered over"
+        );
+        assert_eq!(
+            spoken(&messages),
+            vec![
+                "first answer".to_string(),
+                "TELL-ALPHA: take the other route".to_string()
+            ],
+            "the answer the user stered stays in the transcript"
+        );
+    }
+
+    #[test]
+    fn a_text_turn_with_nothing_outstanding_finishes() {
         let (_tx, mut rx) = mpsc::unbounded_channel();
         let (event_tx, mut events) = mpsc::unbounded_channel();
         let mut messages: Vec<ChatMessage> = Vec::new();
-        let mut continuation = ExecutionContinuation { working: true };
 
-        assert!(take_stered(Some(&mut rx)).is_empty());
-        assert!(
-            !push_stered_messages(
-                take_stered(None),
+        assert_eq!(
+            step_after_text(
+                &ExecutionContinuation::default(),
+                Some(&mut rx),
                 &mut messages,
-                &event_tx,
-                &mut continuation,
+                &event_tx
             ),
-            "a run with no ster channel has nothing to add"
+            TurnStep::Finish
         );
-        assert!(messages.is_empty());
-        assert!(continuation.working, "the checklist keeps its claim");
+        assert!(messages.is_empty(), "an idle turn adds nothing");
         assert!(events.try_recv().is_err(), "nothing is announced");
+    }
+
+    #[test]
+    fn a_working_checklist_nudges_and_leaves_the_ster_for_the_next_request() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let continuation = claiming_turn();
+
+        assert_eq!(
+            step_after_text(&continuation, Some(&mut rx), &mut messages, &event_tx),
+            TurnStep::AskAgain
+        );
+        assert_eq!(
+            spoken(&messages),
+            vec![NUDGE_CHECKLIST_CONTINUE.trim_end().to_string()],
+            "the model owes steps, so the nudge goes out instead of the ster"
+        );
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Working,
+            "the checklist keeps its claim"
+        );
+        assert!(
+            matches!(
+                take_sters(Some(&mut rx), &event_tx),
+                Some(stered) if spoken(&stered) == vec!["TELL-ALPHA".to_string()]
+            ),
+            "the ster waits for the top-of-loop drain instead of being swallowed"
+        );
     }
 }

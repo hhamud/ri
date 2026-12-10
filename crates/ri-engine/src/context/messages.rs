@@ -180,9 +180,16 @@ pub fn stream_payload(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChecklistClaim {
+    #[default]
+    Released,
+    Working,
+}
+
 #[derive(Default)]
 pub struct ExecutionContinuation {
-    pub working: bool,
+    claim: ChecklistClaim,
 }
 impl ExecutionContinuation {
     pub fn observe(&mut self, name: &str, success: bool, output: &str) {
@@ -191,12 +198,20 @@ impl ExecutionContinuation {
         }
         if let Ok(plan) = serde_json::from_str::<ri_sdk::execution::ExecutionPlan>(output) {
             if plan.validate().is_ok() {
-                self.working = plan.status == ri_sdk::execution::ExecutionStatus::Working;
+                self.claim = match plan.status {
+                    ri_sdk::execution::ExecutionStatus::Working => ChecklistClaim::Working,
+                    ri_sdk::execution::ExecutionStatus::Clarifying
+                    | ri_sdk::execution::ExecutionStatus::Blocked
+                    | ri_sdk::execution::ExecutionStatus::Complete => ChecklistClaim::Released,
+                };
             }
         }
     }
-    pub fn continue_after_text(&self) -> bool {
-        self.working
+    pub fn supersede(&mut self) {
+        self.claim = ChecklistClaim::Released;
+    }
+    pub fn claim(&self) -> ChecklistClaim {
+        self.claim
     }
 }
 

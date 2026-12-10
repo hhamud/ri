@@ -981,7 +981,7 @@ mod loop_regression_tests {
 
 #[cfg(test)]
 mod execution_continuation_tests {
-    use crate::context::ExecutionContinuation;
+    use crate::context::{ChecklistClaim, ExecutionContinuation};
     fn plan(status: &str) -> String {
         format!(
             r#"{{"goal":"Search","summary":"Progress","status":"{status}","steps":[{{"title":"Validate","status":"pending"}}]}}"#
@@ -991,19 +991,19 @@ mod execution_continuation_tests {
     fn ordinary_answers_do_not_opt_into_continuation() {
         let mut guard = ExecutionContinuation::default();
         guard.observe("bash", true, &plan("working"));
-        assert!(!guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Released);
         guard.observe("execution_plan", false, &plan("working"));
-        assert!(!guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Released);
     }
     #[test]
     fn unfinished_work_has_no_artificial_continuation_limit() {
         let mut guard = ExecutionContinuation::default();
         guard.observe("execution_plan", true, &plan("working"));
         for _ in 0..10_000 {
-            assert!(guard.continue_after_text());
+            assert_eq!(guard.claim(), ChecklistClaim::Working);
         }
         guard.observe("execution_plan", true, &plan("working"));
-        assert!(guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Working);
     }
     #[test]
     fn clarification_blockers_and_completion_allow_turn_to_end() {
@@ -1016,7 +1016,7 @@ mod execution_continuation_tests {
                 plan(status)
             };
             guard.observe("execution_plan", true, &output);
-            assert!(!guard.continue_after_text(), "{status}");
+            assert_eq!(guard.claim(), ChecklistClaim::Released, "{status}");
         }
     }
 }
