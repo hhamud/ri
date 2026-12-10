@@ -36,6 +36,8 @@ pub trait SessionRepository {
         title: &str,
     ) -> Result<bool, sqlx::Error>;
 
+    async fn session_title(&self, session_id: &str) -> Result<Option<String>, sqlx::Error>;
+
     async fn delete_session(&self, id: &str) -> Result<(), sqlx::Error>;
 
     async fn get_session_ids(&self) -> Result<Vec<String>, sqlx::Error>;
@@ -107,6 +109,13 @@ impl SessionRepository for Database {
         .execute(&self.pool)
         .await?;
         Ok(result.rows_affected() == 1)
+    }
+
+    async fn session_title(&self, session_id: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT title FROM sessions WHERE id = ?")
+            .bind(session_id)
+            .fetch_optional(&self.read_pool)
+            .await
     }
 
     async fn delete_session(&self, id: &str) -> Result<(), sqlx::Error> {
@@ -408,6 +417,23 @@ mod tests {
         let sessions = db.list_sessions().await.expect("list seeded sessions");
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].title, "Derived title");
+    }
+
+    #[tokio::test]
+    async fn an_untitled_session_reads_as_empty_and_a_missing_one_as_none() {
+        let (db, _dir) = test_db().await;
+        db.upsert_session("title-empty", "")
+            .await
+            .expect("seed untitled session");
+
+        assert_eq!(
+            db.session_title("title-empty").await.expect("read title"),
+            Some(String::new())
+        );
+        assert_eq!(
+            db.session_title("title-missing").await.expect("read title"),
+            None
+        );
     }
 
     #[tokio::test]

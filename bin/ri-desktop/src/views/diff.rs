@@ -42,6 +42,10 @@ pub struct DiffHandlers {
 
 const DIFF_BODY_MAX_ROWS: usize = 500;
 
+pub const DIFF_FILE_ROW_HEIGHT: f32 = 24.;
+
+const DIFF_FILE_TREE_MAX_HEIGHT: f32 = 160.;
+
 /// Every diff body row is one line of monospaced text, so the list can be given a
 /// uniform height hint before any row has been measured.
 pub const DIFF_ROW_HEIGHT: f32 = 18.;
@@ -358,6 +362,59 @@ fn folded_summary(theme: Theme, index: usize, lines: usize) -> impl IntoElement 
         ))
 }
 
+fn diff_file_row(
+    theme: Theme,
+    file: &ParsedFile,
+    index: usize,
+    selected: bool,
+    on_select_file: &IndexHandler,
+) -> AnyElement {
+    let (additions, deletions) = (file.additions, file.deletions);
+    let row_selector = format!("diff-file-{index}");
+    let on_select_file = on_select_file.clone();
+    div()
+        .id(row_selector.clone())
+        .debug_selector(move || row_selector.clone())
+        .h(px(DIFF_FILE_ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .bg(if selected { theme.accent } else { theme.card })
+        .cursor_pointer()
+        .role(Role::Button)
+        .aria_label(format!(
+            "{} {} {}",
+            file.status.letter(),
+            file.path,
+            counts_label(additions, deletions)
+        ))
+        .on_click(move |e, w, cx| on_select_file(index, e, w, cx))
+        .child(
+            div()
+                .flex_shrink_0()
+                .font_family(FONT_MONO)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_xs()
+                .text_color(status_color(theme, file.status))
+                .child(file.status.letter()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .font_family(FONT_MONO)
+                .text_xs()
+                .text_color(theme.foreground)
+                .child(file.path.clone()),
+        )
+        .child(counts(theme, additions, deletions))
+        .into_any_element()
+}
+
 /// Draw one prepared body row. Called only for rows the virtualised list asks
 /// for, so syntax highlighting is bounded by the viewport, not by the diff.
 fn diff_row(
@@ -513,6 +570,7 @@ pub fn git_diff_panel(
     state: &AppState,
     body: Rc<DiffBody>,
     list: ListState,
+    file_list: ListState,
     workspace: Option<String>,
     handlers: DiffHandlers,
 ) -> impl IntoElement {
@@ -718,60 +776,27 @@ pub fn git_diff_panel(
 
     let tree = div()
         .id("diff-tree")
-        .max_h(px(160.))
-        .overflow_y_scroll()
+        .debug_selector(|| "diff-tree".to_string())
+        .flex()
+        .flex_col()
+        .h(px(
+            (total as f32 * DIFF_FILE_ROW_HEIGHT).min(DIFF_FILE_TREE_MAX_HEIGHT)
+        ))
         .px_2()
         .py_1()
         .border_b_1()
         .border_color(theme.border)
-        .children(files.iter().enumerate().map({
+        .children((total > 0).then(|| {
+            let files = body.changeset.clone();
             let on_select_file = on_select_file.clone();
-            move |(i, file)| {
-                let active = i == selected;
-                let on_select_file = on_select_file.clone();
-                let (additions, deletions) = (file.additions, file.deletions);
-                let row_selector = format!("diff-file-{i}");
-                div()
-                    .id(row_selector.clone())
-                    .debug_selector(move || row_selector.clone())
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(if active { theme.accent } else { theme.card })
-                    .cursor_pointer()
-                    .role(Role::Button)
-                    .aria_label(format!(
-                        "{} {} {}",
-                        file.status.letter(),
-                        file.path,
-                        counts_label(additions, deletions)
-                    ))
-                    .on_click(move |e, w, cx| on_select_file(i, e, w, cx))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .font_family(FONT_MONO)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_xs()
-                            .text_color(status_color(theme, file.status))
-                            .child(file.status.letter()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .font_family(FONT_MONO)
-                            .text_xs()
-                            .text_color(theme.foreground)
-                            .child(file.path.clone()),
-                    )
-                    .child(counts(theme, additions, deletions))
-            }
+            gpui::list(file_list, move |index, _window, _cx| {
+                let Some(file) = files.as_deref().and_then(|set| set.files.get(index)) else {
+                    return div().into_any_element();
+                };
+                diff_file_row(theme, file, index, index == selected, &on_select_file)
+            })
+            .flex_1()
+            .min_h_0()
         }));
 
     let strip = selected_file.map(|file| {

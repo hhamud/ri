@@ -166,64 +166,25 @@ impl RiApp {
     /// Where the diff panel's changeset comes from this frame.
     ///
     /// Parsing never happens on the render path. A cache hit renders at once; a
-    /// miss hands the raw diff to a blocking worker and renders a placeholder
+    /// miss hands the raw diff to the parse worker and renders a placeholder
     /// until it reports back, whatever the size of the diff.
-    pub(super) fn diff_source(&mut self, cx: &mut Context<Self>) -> DiffSource {
+    pub(super) fn diff_source(&mut self) -> DiffSource {
         if self.state.diff_origin == crate::state::DiffOrigin::WorkingTree {
-            return self.workspace_diff_source(cx);
+            return self.workspace_diff_source();
         }
-        let Some(session) = self.state.current_session() else {
+        let Some(key) = self.agent_patch_key() else {
             return DiffSource::default();
         };
-        let found = session.messages.iter().rev().find_map(|message| {
-            message
-                .tool_presentation
-                .as_ref()
-                .and_then(|presentation| presentation.diff.as_deref())
-                .map(|diff| (message.id.as_str(), diff))
-        });
-        let Some((msg_id, raw_diff)) = found else {
-            return DiffSource::default();
-        };
-        let sid = self.state.active_session_id.as_deref().unwrap_or("");
-        let raw_len = raw_diff.len();
-        if let Some(pos) = self
-            .diff_cache
-            .iter()
-            .position(|(s, m, l, _)| s.as_str() == sid && m == msg_id && *l == raw_len)
-            && let Some(entry) = self.diff_cache.remove(pos)
-        {
-            let parsed = Rc::clone(&entry.3);
-            self.diff_cache.push_back(entry);
+        if self.diff_is_cached(&key) {
             return DiffSource {
-                parsed: Some(parsed),
+                parsed: self.diff_cache_hit(&key),
                 parsing: false,
             };
         }
-
-        let key = (sid.to_string(), msg_id.to_string(), raw_len);
-        if self.pending_diff_key.as_ref() != Some(&key) {
-            self.pending_diff_key = Some(key.clone());
-            let raw_owned = raw_diff.to_string();
-            let (tx, rx) = async_channel::bounded(1);
-            crate::transport::shared_tokio_handle().spawn_blocking(move || {
-                let parsed = crate::views::diff::parse_unified_diff(&raw_owned);
-                let _ = tx.send_blocking((key, parsed));
-            });
-            cx.spawn(async move |this, cx| {
-                let Ok((key, parsed)) = rx.recv().await else {
-                    return;
-                };
-                this.update(cx, |app, cx| {
-                    if app.pending_diff_key.as_ref() == Some(&key) {
-                        app.pending_diff_key = None;
-                    }
-                    app.cache_parsed_diff(key.0, key.1, key.2, parsed);
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+        if !self.diff_parse.asked(&key)
+            && let Some(raw) = self.agent_patch().map(str::to_string)
+        {
+            self.diff_parse.request(key, raw);
         }
         DiffSource {
             parsed: None,
@@ -231,70 +192,96 @@ impl RiApp {
         }
     }
 
+    fn agent_patch_key(&self) -> Option<diff_parse::DiffKey> {
+        let session = self.state.current_session()?;
+        let (msg_id, raw_len) = session.messages.iter().rev().find_map(|message| {
+            message
+                .tool_presentation
+                .as_ref()
+                .and_then(|presentation| presentation.diff.as_deref())
+                .map(|diff| (message.id.as_str(), diff.len()))
+        })?;
+        let sid = self.state.active_session_id.as_deref().unwrap_or("");
+        Some((sid.to_string(), msg_id.to_string(), raw_len))
+    }
+
+    fn agent_patch(&self) -> Option<&str> {
+        self.state
+            .current_session()?
+            .messages
+            .iter()
+            .rev()
+            .find_map(|message| {
+                message
+                    .tool_presentation
+                    .as_ref()
+                    .and_then(|presentation| presentation.diff.as_deref())
+            })
+    }
+
+    fn diff_cache_hit(
+        &mut self,
+        key: &diff_parse::DiffKey,
+    ) -> Option<Rc<crate::views::diff::ParsedChangeset>> {
+        let position = self
+            .diff_cache
+            .iter()
+            .position(|(s, m, l, _)| s == &key.0 && m == &key.1 && *l == key.2)?;
+        let entry = self.diff_cache.remove(position)?;
+        let parsed = Rc::clone(&entry.3);
+        self.diff_cache.push_back(entry);
+        Some(parsed)
+    }
+
+    pub(super) fn diff_is_cached(&self, key: &diff_parse::DiffKey) -> bool {
+        self.diff_cache
+            .iter()
+            .any(|(s, m, l, _)| s == &key.0 && m == &key.1 && *l == key.2)
+    }
+
     /// The working-tree diff the server last reported, parsed through the same
     /// cache as an agent patch.
     ///
     /// The cache key uses a synthetic source id (`git:<workspace>`) so a
     /// workspace diff and the agent's last patch never collide in the LRU.
-    fn workspace_diff_source(&mut self, cx: &mut Context<Self>) -> DiffSource {
-        let Some(diff) = self.state.workspace_diff.as_ref() else {
+    fn workspace_diff_source(&mut self) -> DiffSource {
+        let Some(key) = self.workspace_diff_key() else {
             return DiffSource {
                 parsed: None,
                 parsing: false,
             };
         };
-        if !diff.is_git_repo || diff.diff.is_empty() {
-            // Nothing to parse: a plain folder or a clean tree.
+        if self.diff_is_cached(&key) {
             return DiffSource {
-                parsed: None,
+                parsed: self.diff_cache_hit(&key),
                 parsing: false,
             };
         }
-        let sid = format!("git:{}", diff.workspace_id);
-        let source_id = "working-tree".to_string();
-        let raw_len = diff.diff.len();
-        if let Some(pos) = self
-            .diff_cache
-            .iter()
-            .position(|(s, m, l, _)| *s == sid && m == &source_id && *l == raw_len)
-            && let Some(entry) = self.diff_cache.remove(pos)
+        if !self.diff_parse.asked(&key)
+            && let Some(raw) = self
+                .state
+                .workspace_diff
+                .as_ref()
+                .map(|diff| diff.diff.clone())
         {
-            let parsed = Rc::clone(&entry.3);
-            self.diff_cache.push_back(entry);
-            return DiffSource {
-                parsed: Some(parsed),
-                parsing: false,
-            };
-        }
-
-        let key = (sid, source_id, raw_len);
-        if self.pending_diff_key.as_ref() != Some(&key) {
-            self.pending_diff_key = Some(key.clone());
-            let raw_owned = diff.diff.clone();
-            let (tx, rx) = async_channel::bounded(1);
-            crate::transport::shared_tokio_handle().spawn_blocking(move || {
-                let parsed = crate::views::diff::parse_unified_diff(&raw_owned);
-                let _ = tx.send_blocking((key, parsed));
-            });
-            cx.spawn(async move |this, cx| {
-                let Ok((key, parsed)) = rx.recv().await else {
-                    return;
-                };
-                this.update(cx, |app, cx| {
-                    if app.pending_diff_key.as_ref() == Some(&key) {
-                        app.pending_diff_key = None;
-                    }
-                    app.cache_parsed_diff(key.0, key.1, key.2, parsed);
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            self.diff_parse.request(key, raw);
         }
         DiffSource {
             parsed: None,
             parsing: true,
         }
+    }
+
+    fn workspace_diff_key(&self) -> Option<diff_parse::DiffKey> {
+        let diff = self.state.workspace_diff.as_ref()?;
+        if !diff.is_git_repo || diff.diff.is_empty() {
+            return None;
+        }
+        Some((
+            format!("git:{}", diff.workspace_id),
+            "working-tree".to_string(),
+            diff.diff.len(),
+        ))
     }
 
     /// The prepared diff body, rebuilt only when what it is made of changes.
@@ -324,9 +311,65 @@ impl RiApp {
             source.parsing,
         ));
         self.install_diff_rows(&body);
+        self.install_diff_files(&body);
         self.diff_body_key = Some(key);
         self.diff_body = Some(Rc::clone(&body));
         body
+    }
+
+    pub(super) fn pump_diff_parse(&self, cx: &mut Context<Self>) {
+        let results = self.diff_parse.results();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(8))
+                    .await;
+                let mut landed: Vec<diff_parse::DiffParse> = Vec::new();
+                while let Ok(result) = results.try_recv() {
+                    landed.push(result);
+                }
+                let mut drew = false;
+                let idle = this.update(cx, |app, cx| {
+                    for (key, parsed) in landed {
+                        drew = true;
+                        app.diff_parse.settle(&key);
+                        let (sid, msg_id, raw_len) = key;
+                        app.cache_parsed_diff(sid, msg_id, raw_len, parsed);
+                    }
+                    if drew {
+                        cx.notify();
+                    }
+                    if app.diff_parse.waiting().is_none() {
+                        app.diff_pump_running = false;
+                        return true;
+                    }
+                    false
+                });
+                if !matches!(idle, Ok(false)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn start_diff_pump(&mut self, cx: &mut Context<Self>) {
+        if self.diff_pump_running {
+            return;
+        }
+        self.diff_pump_running = true;
+        self.pump_diff_parse(cx);
+    }
+
+    fn install_diff_files(&mut self, body: &crate::views::diff::DiffBody) {
+        let count = body
+            .changeset
+            .as_deref()
+            .map_or(0, |changeset| changeset.files.len());
+        if self.diff_file_list.item_count() != count {
+            self.diff_file_list
+                .reset_with_uniform_height(count, px(crate::views::diff::DIFF_FILE_ROW_HEIGHT));
+        }
     }
 
     fn install_diff_rows(&mut self, body: &crate::views::diff::DiffBody) {
@@ -474,7 +517,10 @@ impl Render for RiApp {
         let show_browser = session.is_some_and(|s| s.browser_shown());
         let show_diff = self.state.diff_open && !show_artifact && !show_pdf && !show_browser;
         let diff_body = if show_diff {
-            let source = self.diff_source(cx);
+            let source = self.diff_source();
+            if source.parsing {
+                self.start_diff_pump(cx);
+            }
             Some(self.refresh_diff_body(&source))
         } else {
             None
@@ -1041,6 +1087,7 @@ impl Render for RiApp {
                             &self.state,
                             body,
                             self.diff_list.clone(),
+                            self.diff_file_list.clone(),
                             changeset_workspace.clone(),
                             DiffHandlers {
                                 on_wrap: Rc::new(cx.listener(|this, _, _, cx| {

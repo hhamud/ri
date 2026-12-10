@@ -1,4 +1,5 @@
 use super::super::Server;
+use crate::server::db::session::SessionRepository;
 use axum::{extract::State, response::IntoResponse, routing::post, Json, Router};
 use futures::{SinkExt, StreamExt};
 use ri_sdk::client::rpc::{self as client_rpc, RpcClient};
@@ -20,10 +21,29 @@ async fn bounded(body: impl std::future::Future<Output = ()>) {
         .expect("RPC test exceeded its 60s budget: a component is hanging");
 }
 
+fn loopback_available(test: &str) -> bool {
+    match std::net::TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => {
+            drop(listener);
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!("skipping {test}: loopback unavailable: {error}");
+            false
+        }
+        Err(error) => panic!("could not verify loopback: {error}"),
+    }
+}
+
 async fn provider(
     State(seen): State<Seen>,
     Json(body): Json<ri_engine::api_types::ChatCompletionRequest>,
 ) -> axum::response::Response {
+    let system = body
+        .messages
+        .first()
+        .map(|m| ri_engine::chatgpt::message_text(&m.content))
+        .unwrap_or_default();
     let user = body
         .messages
         .last()
@@ -48,7 +68,11 @@ async fn provider(
         )
             .into_response();
     }
-    let output = format!("answer:{user}");
+    let output = if system == ri_engine::title::INSTRUCTION {
+        " \"Restore titles from the model\" \n".to_string()
+    } else {
+        format!("answer:{user}")
+    };
     #[derive(serde::Serialize)]
     struct Delta<'a> {
         content: &'a str,
@@ -848,6 +872,172 @@ async fn the_application_bridge_lists_sessions_created_over_rpc() {
             seen.is_ok(),
             "a session created over RPC must be listed by the application bridge"
         );
+        world.close().await;
+    })
+    .await;
+}
+
+async fn submit_prompt(
+    world: &World,
+    app: &mut tokio::sync::mpsc::UnboundedReceiver<ServerMessage>,
+    session: &SessionId,
+    content: &str,
+) {
+    world
+        .client
+        .command(&ClientMessage::Prompt {
+            content: content.to_string(),
+            session_id: Some(session.0.clone()),
+            attachments: None,
+            mode: PromptMode::FollowUp,
+        })
+        .await
+        .unwrap();
+    let finished = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match app.recv().await {
+                Some(ServerMessage::InteractionComplete { .. }) => return true,
+                Some(_) => {}
+                None => return false,
+            }
+        }
+    })
+    .await
+    .expect("the turn must finish inside the test budget");
+    assert!(finished, "the application event stream ended early");
+}
+
+async fn wait_for_stored_title(world: &World, session: &SessionId) -> String {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match world.server.db.session_title(&session.0).await {
+                Ok(Some(title)) if !title.trim().is_empty() => return title,
+                _ => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("the model must supply a title")
+}
+
+async fn wait_for_listed_title(
+    app: &mut tokio::sync::mpsc::UnboundedReceiver<ServerMessage>,
+    session: &SessionId,
+) -> String {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(ServerMessage::SessionsList { sessions }) = app.recv().await {
+                if let Some(listed) = sessions
+                    .iter()
+                    .find(|listed| listed.session_id == session.0)
+                {
+                    if !listed.name.is_empty() && listed.name != "Untitled" {
+                        return listed.name.clone();
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("the generated title must reach the session list")
+}
+
+#[tokio::test]
+async fn the_initial_prompt_titles_the_session_with_the_current_model_without_thinking() {
+    bounded(async {
+        if !loopback_available("the_initial_prompt_titles_the_session") {
+            return;
+        }
+        let world = World::open().await;
+        let session = world
+            .client
+            .create_session(&CreateSessionParams {
+                workspace_id: "general".to_string(),
+                selection: ModelSelection {
+                    provider: Some("fixture".to_string()),
+                    model: Some("session-model".to_string()),
+                },
+            })
+            .await
+            .unwrap()
+            .session_id;
+        let mut app = world.client.take_app_events().await.unwrap();
+        world
+            .client
+            .command(&ClientMessage::AttachSession {
+                session_id: Some(session.0.clone()),
+            })
+            .await
+            .unwrap();
+
+        let first = "Fix the parser crash when paths contain emoji";
+        submit_prompt(&world, &mut app, &session, first).await;
+        assert_eq!(
+            wait_for_stored_title(&world, &session).await,
+            "Restore titles from the model"
+        );
+        world
+            .client
+            .command(&ClientMessage::GetSessions)
+            .await
+            .unwrap();
+        assert_eq!(
+            wait_for_listed_title(&mut app, &session).await,
+            "Restore titles from the model"
+        );
+
+        submit_prompt(&world, &mut app, &session, "Now add a regression test").await;
+
+        {
+            let seen = world.seen.lock().unwrap();
+            let title_requests: Vec<_> = seen
+                .iter()
+                .filter(|body| {
+                    body.messages
+                        .first()
+                        .map(|message| ri_engine::chatgpt::message_text(&message.content))
+                        .is_some_and(|system| system == ri_engine::title::INSTRUCTION)
+                })
+                .collect();
+            assert_eq!(
+                title_requests.len(),
+                1,
+                "a session that already has a title must not ask for another one"
+            );
+            let title = title_requests[0];
+            assert_eq!(title.model, "session-model");
+            assert!(
+                title.reasoning_effort.is_none(),
+                "the title request must not ask the model to think: {:?}",
+                title.reasoning_effort
+            );
+            assert_eq!(title.max_tokens, Some(64));
+            assert_eq!(title.messages.len(), 2, "the title sees only the prompt");
+            assert_eq!(
+                ri_engine::chatgpt::message_text(&title.messages[1].content),
+                first
+            );
+            let turn = seen
+                .iter()
+                .find(|body| {
+                    let system = body
+                        .messages
+                        .first()
+                        .map(|message| ri_engine::chatgpt::message_text(&message.content));
+                    let user = body
+                        .messages
+                        .last()
+                        .map(|message| ri_engine::chatgpt::message_text(&message.content));
+                    system.as_deref() != Some(ri_engine::title::INSTRUCTION)
+                        && user.as_deref() == Some(first)
+                })
+                .expect("the turn itself must reach the provider");
+            assert_eq!(
+                turn.reasoning_effort.as_deref(),
+                Some("high"),
+                "the session's own turns keep their thinking level"
+            );
+        }
         world.close().await;
     })
     .await;
