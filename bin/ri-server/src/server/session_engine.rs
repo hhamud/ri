@@ -15,6 +15,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
+    time::Duration,
 };
 use tokio::sync::{mpsc, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -232,6 +233,8 @@ const MAX_STERED_MARKERS: usize = 32;
 
 const MAX_FOLLOW_UP_QUEUE: usize = 32;
 
+const TITLE_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn discard_waiting(content: &str, queue: &mut VecDeque<PromptRequest>) -> bool {
     let Some(position) = queue.iter().position(|pending| pending.content == content) else {
         return false;
@@ -309,6 +312,34 @@ impl SessionEngine {
         self.db
             .load_session_workspace_agents_md(self.session.get_session_id())
             .await
+    }
+
+    async fn spawn_session_title(
+        &self,
+        initial_prompt: &str,
+        model_config: ModelConfig,
+        cancel: CancellationToken,
+    ) {
+        let session_id = self.session.get_session_id().to_string();
+        if matches!(
+            self.db.session_title(&session_id).await,
+            Ok(Some(title)) if !title.trim().is_empty()
+        ) {
+            return;
+        }
+        tokio::spawn(
+            SessionTitle {
+                db: self.db.clone(),
+                subscribers: self.subscriber_map.clone(),
+                engines: self.session_engines.clone(),
+                client: self.engine.http_client().clone(),
+                model_config,
+                session_id,
+                initial_prompt: initial_prompt.to_string(),
+                cancel,
+            }
+            .run(),
+        );
     }
 
     pub(crate) fn spawn(
@@ -704,6 +735,19 @@ impl SessionEngine {
             model_override = Some(model_info.model_id.clone());
         }
 
+        let mut title_model = self.engine.model_config().clone();
+        if let Some(model) = &model_override {
+            title_model.model = model.clone();
+        }
+        if let Some(api_url) = &api_url_override {
+            title_model.api_url = api_url.clone();
+        }
+        if let Some(api_key) = &api_key_override {
+            title_model.api_key = Some(api_key.clone());
+        }
+        self.spawn_session_title(&user_content, title_model, request.cancel_token.clone())
+            .await;
+
         let thinking_level = self.session.get_thinking_level().await;
         let _ = request.tx.send(ServerMessage::authenticated_with_thinking(
             self.session.get_session_id().to_string(),
@@ -843,11 +887,9 @@ impl SessionEngine {
         }
 
         let db_clone = self.db.clone();
-        let user_content_clone = user_content.clone();
         let subs = self.subscriber_map.clone();
         let engines = self.session_engines.clone();
         tokio::spawn(async move {
-            set_initial_session_title(&db_clone, &sid, &user_content_clone).await;
             crate::server::dispatch::session::broadcast_sessions_list(&db_clone, &subs, &engines)
                 .await;
         });
@@ -1262,17 +1304,64 @@ pub(crate) fn context_overflow_message(
     )
 }
 
-async fn set_initial_session_title(db: &db::Database, session_id: &str, first_message: &str) {
-    let Some(title) = derive_session_title(first_message) else {
-        return;
-    };
+struct SessionTitle {
+    db: Arc<db::Database>,
+    subscribers: Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
+    engines: Arc<RwLock<HashMap<String, SessionEngineHandle>>>,
+    client: reqwest::Client,
+    model_config: ModelConfig,
+    session_id: String,
+    initial_prompt: String,
+    cancel: CancellationToken,
+}
 
-    if let Err(e) = db.set_session_title_if_empty(session_id, &title).await {
-        log::warn!("Failed to set title for {session_id}: {e}");
+impl SessionTitle {
+    async fn run(self) {
+        let generated = tokio::time::timeout(
+            TITLE_TIMEOUT,
+            ri_engine::title::generate(
+                &self.client,
+                &self.model_config,
+                &self.initial_prompt,
+                &self.cancel,
+            ),
+        )
+        .await;
+        let title = match generated {
+            Ok(Ok(Some(title))) => Some(title),
+            Ok(Ok(None)) => fallback_session_title(&self.initial_prompt),
+            Ok(Err(error)) => {
+                log::warn!("Title generation failed for {}: {error}", self.session_id);
+                fallback_session_title(&self.initial_prompt)
+            }
+            Err(_) => {
+                log::warn!("Title generation timed out for {}", self.session_id);
+                fallback_session_title(&self.initial_prompt)
+            }
+        };
+        let Some(title) = title else {
+            return;
+        };
+        match self
+            .db
+            .set_session_title_if_empty(&self.session_id, &title)
+            .await
+        {
+            Ok(true) => {
+                crate::server::dispatch::session::broadcast_sessions_list(
+                    &self.db,
+                    &self.subscribers,
+                    &self.engines,
+                )
+                .await;
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!("Failed to set title for {}: {e}", self.session_id),
+        }
     }
 }
 
-fn derive_session_title(first_message: &str) -> Option<String> {
+fn fallback_session_title(first_message: &str) -> Option<String> {
     let title = first_message
         .split_whitespace()
         .take(7)
@@ -1281,7 +1370,7 @@ fn derive_session_title(first_message: &str) -> Option<String> {
     let title = title
         .chars()
         .filter(|ch| !ch.is_control())
-        .take(80)
+        .take(ri_engine::title::MAX_TITLE_CHARS)
         .collect::<String>();
     (!title.is_empty()).then_some(title)
 }
@@ -1648,19 +1737,94 @@ mod tests {
     }
 
     #[test]
-    fn session_title_is_fast_deterministic_and_bounded() {
+    fn a_failed_title_generation_falls_back_to_the_first_words_of_the_prompt() {
         assert_eq!(
-            derive_session_title("  Fix the parser crash when paths contain emoji please  ")
+            fallback_session_title("  Fix the parser crash when paths contain emoji please  ")
                 .as_deref(),
             Some("Fix the parser crash when paths contain")
         );
-        assert!(derive_session_title(" \n\t ").is_none());
-        assert!(
-            derive_session_title(&"x".repeat(200))
+        assert!(fallback_session_title(" \n\t ").is_none());
+        assert_eq!(
+            fallback_session_title(&"x".repeat(200))
                 .expect("title")
                 .chars()
-                .count()
-                <= 80
+                .count(),
+            ri_engine::title::MAX_TITLE_CHARS
+        );
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_cannot_answer_still_leaves_one_fallback_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(
+            db::Database::open(&dir.path().join("title.db"))
+                .await
+                .unwrap(),
+        );
+        db.ensure_session("s-title").await;
+        db.upsert_session("s-title", "").await.unwrap();
+        let subscribers: Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        subscribers
+            .write()
+            .await
+            .entry("s-title".to_string())
+            .or_default()
+            .push(tx);
+        let engines = Arc::new(RwLock::new(HashMap::new()));
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let unreachable = || ModelConfig {
+            api_url: "not a url".to_string(),
+            ..ModelConfig::default()
+        };
+
+        SessionTitle {
+            db: db.clone(),
+            subscribers: subscribers.clone(),
+            engines: engines.clone(),
+            client: client.clone(),
+            model_config: unreachable(),
+            session_id: "s-title".to_string(),
+            initial_prompt: "Fix the parser crash when paths contain emoji".to_string(),
+            cancel: CancellationToken::new(),
+        }
+        .run()
+        .await;
+
+        assert_eq!(
+            db.session_title("s-title").await.unwrap().as_deref(),
+            Some("Fix the parser crash when paths contain")
+        );
+        assert!(
+            matches!(
+                rx.try_recv()
+                    .expect("the title must reach the session list"),
+                ServerMessage::SessionsList { .. }
+            ),
+            "the session list is republished once the title lands"
+        );
+
+        SessionTitle {
+            db: db.clone(),
+            subscribers,
+            engines,
+            client,
+            model_config: unreachable(),
+            session_id: "s-title".to_string(),
+            initial_prompt: "A later prompt that must not rename the session".to_string(),
+            cancel: CancellationToken::new(),
+        }
+        .run()
+        .await;
+
+        assert_eq!(
+            db.session_title("s-title").await.unwrap().as_deref(),
+            Some("Fix the parser crash when paths contain")
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "a titled session must not republish the list"
         );
     }
 

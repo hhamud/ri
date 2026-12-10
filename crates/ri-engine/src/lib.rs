@@ -9,6 +9,7 @@ pub mod request;
 pub mod streaming_types;
 pub mod summarizer;
 pub mod text;
+pub mod title;
 pub mod tool_args;
 pub mod tool_call_buffer;
 pub mod tool_exec;
