@@ -295,21 +295,20 @@ impl RiApp {
                     .filter(|d| d.len() >= PREWARM_DIFF_MIN_BYTES)
                     .map(|d| (m.id.as_str(), d))
             })
-            .and_then(|(msg_id, raw_diff)| {
-                let already_cached = self
-                    .diff_cache
-                    .iter()
-                    .any(|(s, m, l, _)| s == sid && m == msg_id && *l == raw_diff.len());
-                let key = (sid.to_string(), msg_id.to_string(), raw_diff.len());
-                if already_cached || self.pending_diff_key.as_ref() == Some(&key) {
-                    None
-                } else {
-                    self.pending_diff_key = Some(key.clone());
-                    Some((key, raw_diff.to_string()))
-                }
+            .map(|(msg_id, raw_diff)| {
+                (
+                    (sid.to_string(), msg_id.to_string(), raw_diff.len()),
+                    raw_diff.to_string(),
+                )
             });
 
-        if md_jobs.is_empty() && diff_job.is_none() {
+        if let Some((key, raw)) = diff_job
+            && !self.diff_is_cached(&key)
+        {
+            self.diff_parse.request(key, raw);
+        }
+
+        if md_jobs.is_empty() {
             return;
         }
 
@@ -322,30 +321,19 @@ impl RiApp {
                 .into_iter()
                 .map(|(key, src)| (key, crate::views::chat::parse_cached_markdown(src)))
                 .collect();
-            let parsed_diff = diff_job.map(|(key, raw)| {
-                let parsed = crate::views::diff::parse_unified_diff(&raw);
-                (key, parsed)
-            });
-            let _ = tx.send_blocking((parsed_md, parsed_diff));
+            let _ = tx.send_blocking(parsed_md);
         });
 
         cx.spawn(async move |this, cx| {
-            let Ok((parsed_md, parsed_diff)) = rx.recv().await else {
+            let Ok(parsed_md) = rx.recv().await else {
                 return;
             };
             this.update(cx, |app, cx| {
                 for (key, md) in parsed_md {
                     crate::views::chat::insert_cached_markdown(key, md);
                 }
-                if let Some((key, parsed)) = parsed_diff {
-                    let was_pending = app.pending_diff_key.as_ref() == Some(&key);
-                    if was_pending {
-                        app.pending_diff_key = None;
-                    }
-                    app.cache_parsed_diff(key.0, key.1, key.2, parsed);
-                    if app.state.diff_open {
-                        cx.notify();
-                    }
+                if app.state.diff_open {
+                    cx.notify();
                 }
             })
             .ok();
