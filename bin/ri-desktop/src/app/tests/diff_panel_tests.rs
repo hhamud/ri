@@ -319,17 +319,17 @@ fn the_render_path_schedules_the_parse_instead_of_parsing(cx: &mut TestAppContex
     // path -- exactly one frame's worth of work, with no executor pumping in
     // between -- what it would draw.
     let (parsing, cache_len, background_queued, body_parsed) = cx.update(|_, cx| {
-        desktop.app.update(cx, |app, cx| {
+        desktop.app.update(cx, |app, _| {
             app.diff_cache.clear();
-            app.pending_diff_key = None;
+            app.diff_parse.forget();
             app.diff_body = None;
             app.diff_body_key = None;
-            let source = app.diff_source(cx);
+            let source = app.diff_source();
             let body = app.refresh_diff_body(&source);
             (
                 source.parsing,
                 app.diff_cache.len(),
-                app.pending_diff_key.is_some(),
+                app.diff_parse.waiting().is_some(),
                 body.changeset.is_some(),
             )
         })
@@ -348,12 +348,12 @@ fn the_render_path_schedules_the_parse_instead_of_parsing(cx: &mut TestAppContex
     // A body built while the parse is in flight knows it is parsing, which is
     // what makes the panel draw its placeholder instead of the empty state.
     cx.update(|_, cx| {
-        desktop.app.update(cx, |app, cx| {
+        desktop.app.update(cx, |app, _| {
             app.diff_cache.clear();
-            app.pending_diff_key = None;
+            app.diff_parse.forget();
             app.diff_body = None;
             app.diff_body_key = None;
-            let source = app.diff_source(cx);
+            let source = app.diff_source();
             let body = app.refresh_diff_body(&source);
             assert!(source.parsing);
             assert!(body.parsing, "the panel draws a parsing placeholder");
@@ -365,7 +365,7 @@ fn the_render_path_schedules_the_parse_instead_of_parsing(cx: &mut TestAppContex
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
             app.prime_diff_for_tests();
-            app.pending_diff_key = None;
+            app.diff_parse.forget();
             cx.notify();
         });
     });
@@ -517,4 +517,89 @@ fn a_plain_folder_says_it_is_not_a_repository(cx: &mut TestAppContext) {
     });
     assert_eq!(note.as_deref(), Some("Not a git repository"));
     assert!(mounted(cx, "diff-source-tree"));
+}
+
+fn many_files(count: usize) -> String {
+    let mut diff = String::new();
+    for index in 0..count {
+        diff.push_str(&format!(
+            "--- a/f{index}.txt\n+++ b/f{index}.txt\n@@ -1 +1 @@\n-old {index}\n+new {index}\n"
+        ));
+    }
+    diff
+}
+
+fn body_pointer(cx: &mut VisualTestContext, desktop: &Desktop) -> Option<usize> {
+    cx.update(|_, cx| {
+        desktop
+            .app
+            .read(cx)
+            .diff_body
+            .as_ref()
+            .map(|body| std::rc::Rc::as_ptr(body) as usize)
+    })
+}
+
+#[gpui::test]
+fn a_frame_of_an_unchanged_panel_rebuilds_nothing(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    seed(cx, &desktop, &many_files(120));
+    let first = body_pointer(cx, &desktop).expect("the seeded frames prepared a body");
+
+    for frame in 0..5 {
+        cx.update(|_, cx| {
+            desktop.app.update(cx, |_, cx| cx.notify());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            body_pointer(cx, &desktop),
+            Some(first),
+            "frame {frame} rebuilt a body nothing had changed"
+        );
+        assert!(
+            cx.update(|_, cx| desktop.app.read(cx).diff_parse.waiting().is_none()),
+            "frame {frame} asked for a parse the cache already had"
+        );
+    }
+
+    dispatch(
+        cx,
+        &desktop,
+        ChatAction::ToggleDiffHunk {
+            path: "f0.txt".into(),
+            hunk: 0,
+        },
+    );
+    assert_ne!(
+        body_pointer(cx, &desktop),
+        Some(first),
+        "a fold is a reason to build a new body"
+    );
+}
+
+#[gpui::test]
+fn a_wide_change_set_draws_only_the_file_rows_on_screen(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    seed(cx, &desktop, &many_files(120));
+
+    assert_eq!(
+        cx.update(|_, cx| desktop.app.read(cx).diff_file_list.item_count()),
+        120,
+        "the tree knows how many files the changeset has"
+    );
+    assert!(mounted(cx, "diff-file-0"), "the first file is on screen");
+    assert!(
+        !mounted(cx, "diff-file-100"),
+        "a file below the fold is not built at all"
+    );
+    let tree = cx.debug_bounds("diff-tree").expect("the file tree");
+    assert_eq!(
+        tree.size.height,
+        px(160.),
+        "the tree stops at its cap instead of growing with the change set"
+    );
+    assert!(
+        mounted(cx, "diff-hunk-0"),
+        "the body of the selected file still draws"
+    );
 }

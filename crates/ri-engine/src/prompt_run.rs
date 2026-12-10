@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use futures::{StreamExt, TryStreamExt};
+use futures::StreamExt;
 use ri_sdk::config::ModelConfig;
 use ri_sdk::content::ContentField;
 use ri_sdk::context::{TiktokenEstimator, TokenEstimator, WordCountEstimator};
@@ -13,7 +13,7 @@ use crate::{EngineEvent, PromptExecutionRequest};
 
 use crate::compaction::CompactionState;
 use crate::context::stream_payload;
-use crate::context::ExecutionContinuation;
+use crate::context::{ChecklistClaim, ExecutionContinuation};
 
 const MAX_CONTEXT_RECOVERIES: usize = 1;
 
@@ -25,6 +25,7 @@ pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
     pub model_config: &'a ModelConfig,
     pub http_client: &'a reqwest::Client,
+    pub(crate) transport: &'a dyn crate::chatgpt_impl::transport::ChatTransport,
 }
 
 impl EngineCtx<'_> {
@@ -42,7 +43,7 @@ impl EngineCtx<'_> {
         }
     }
 
-    pub async fn process_prompt(&self, request: PromptExecutionRequest) -> Result<String> {
+    pub async fn process_prompt(&self, request: PromptExecutionRequest<'_>) -> Result<String> {
         let PromptExecutionRequest {
             prompt,
             history,
@@ -98,11 +99,26 @@ impl EngineCtx<'_> {
 
         tool_context.provider_name = provider_override.clone();
 
+        let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
+        let usage_model = active_model.clone();
+        let usage_session_id = session_id.clone();
+        let mut tools = self.context().build_openai_tools();
+        log::info!("tools_offered={}", tools.len());
+        let reasoning_effort = thinking_level
+            .and_then(|level| level.reasoning_effort_for_model(&active_model))
+            .map(str::to_string);
+        let reasoning_passback = crate::context::ReasoningPassback::for_request(
+            &api_base,
+            reasoning_effort.is_some(),
+            !tools.is_empty(),
+        );
+
         let mut messages = self.context().build_initial_messages(
             system_prompt,
             compacted_summary.clone(),
             history,
             supports_vision,
+            reasoning_passback,
         );
         let mut compaction_state = CompactionState {
             summary: compacted_summary,
@@ -124,12 +140,6 @@ impl EngineCtx<'_> {
             reasoning_content: None,
         });
 
-        let mut tools = self.context().build_openai_tools();
-        log::info!("tools_offered={}", tools.len());
-        let client = self.http_client.clone();
-        let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
-        let usage_model = active_model.clone();
-        let usage_session_id = session_id.clone();
         let mut total_tokens = TokenUsage {
             prompt_tokens: 0,
             completion_tokens: 0,
@@ -162,6 +172,13 @@ impl EngineCtx<'_> {
         let final_content = loop {
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
 
+            reopen_turn_with_sters(
+                steer_rx.as_deref_mut(),
+                &mut messages,
+                &event_tx,
+                &mut execution_continuation,
+            );
+
             let mut cx = crate::compaction::CompactionCx {
                 messages: &mut messages,
                 state: &mut compaction_state,
@@ -175,9 +192,11 @@ impl EngineCtx<'_> {
             };
             crate::compaction::enforce_budget(&mut cx).await?;
 
+            let mut wire_messages = messages.clone();
+            reasoning_passback.apply(&mut wire_messages);
             let request_body = crate::api_types::ChatCompletionRequest {
                 model: active_model.clone(),
-                messages: messages.clone(),
+                messages: wire_messages,
                 tools: if tools.is_empty() {
                     None
                 } else {
@@ -191,22 +210,23 @@ impl EngineCtx<'_> {
                 parallel_tool_calls: if tools.is_empty() { None } else { Some(true) },
                 max_tokens: max_tokens_override.or(self.model_config.max_tokens),
                 temperature: self.model_config.temperature.map(|t| t as f64),
-                reasoning_effort: thinking_level
-                    .and_then(|l| l.reasoning_effort_for_model(&active_model))
-                    .map(|s| s.to_string()),
+                reasoning_effort: reasoning_effort.clone(),
                 stream: Some(true),
             };
 
-            let (chatgpt, response) = match crate::chatgpt_impl::request::send_chat_request(
-                &client,
-                api_base.as_str(),
-                api_key_for_request.as_deref(),
-                self.model_config.chatgpt_origin.as_deref(),
-                &request_body,
-                &event_tx,
-                &cancel_token,
-            )
-            .await
+            let reply = match self
+                .transport
+                .send(
+                    crate::chatgpt_impl::transport::ChatTarget {
+                        api_base: api_base.as_str(),
+                        api_key: api_key_for_request.as_deref(),
+                        chatgpt_origin: self.model_config.chatgpt_origin.as_deref(),
+                    },
+                    &request_body,
+                    &event_tx,
+                    &cancel_token,
+                )
+                .await
             {
                 Ok(sent) => sent,
                 Err(error) => {
@@ -247,6 +267,9 @@ impl EngineCtx<'_> {
                 }
             };
 
+            let chatgpt = reply.chatgpt;
+            let frames = reply.frames;
+
             let mut accumulated_content = String::new();
             let mut accumulated_reasoning = String::new();
             let mut tool_calls_buffer: Vec<crate::tool_call_buffer::ToolCallBuffer> = Vec::new();
@@ -263,8 +286,8 @@ impl EngineCtx<'_> {
             let stream_result: Result<()> = async {
                 log::debug!("Starting to stream response...");
                 let mut chunk_count = 0;
-                let stream = response.bytes_stream().map_err(std::io::Error::other);
-                let events = ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(stream));
+                let events =
+                    ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(frames));
                 futures::pin_mut!(events);
                 let mut codex_stream = crate::chatgpt_impl::chatgpt::CodexStream::new();
                 let mut prev_artifact_content_len: HashMap<usize, usize> = HashMap::new();
@@ -426,133 +449,116 @@ impl EngineCtx<'_> {
 
             tool_calls_buffer.retain(|call| !call.fn_name.trim().is_empty());
 
-            if !tool_calls_buffer.is_empty() {
-                let tool_call_wrappers = crate::context::push_assistant_tool_message(
-                    &mut messages,
-                    &tool_calls_buffer,
-                    &accumulated_content,
-                    &accumulated_reasoning,
-                    &event_tx,
-                );
-
-                let pending_tool_calls = crate::context::prepare_pending_tool_calls(
-                    &tool_calls_buffer,
-                    &tool_call_wrappers,
-                    &mut tools,
-                    &mut malformed_tool_attempts,
-                    &event_tx,
-                );
-
-                let tool_outputs = self
-                    .tools()
-                    .execute_tool_calls_with_prefetched(
-                        crate::tool_exec::ToolRunRequest {
-                            calls: &pending_tool_calls,
-                            event_tx: &event_tx,
-                            max_retries: MAX_TOOL_RETRIES,
-                            orchestrator_enabled,
-                            tool_context: &tool_context,
-                            cancel_token: &cancel_token,
-                        },
-                        prefetched_tool_results,
-                    )
-                    .await;
-
-                ensure_not_cancelled(&cancel_token, &event_tx, "")?;
-
-                for (call, result) in pending_tool_calls.iter().zip(&tool_outputs) {
-                    execution_continuation.observe(&call.tool_name, result.success, &result.output);
-                }
-
-                crate::context::push_tool_result_messages(
-                    &mut messages,
-                    &pending_tool_calls,
-                    &tool_outputs,
-                    supports_vision,
-                    estimator.as_ref(),
-                    context_config.message_ceiling(),
-                );
-
-                let completed =
-                    completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
-                if !completed.is_empty() {
-                    let estimate = token_cache.estimate_request(
-                        estimator.as_ref(),
-                        &messages,
-                        &tools,
-                        reserved_output,
+            let step = match response_step(
+                tool_calls_buffer.first(),
+                non_blank(&accumulated_content),
+                non_blank(&accumulated_reasoning),
+                empty_response_retries_remaining,
+            ) {
+                ResponseStep::ToolCalls => {
+                    let tool_call_wrappers = crate::context::push_assistant_tool_message(
+                        &mut messages,
+                        &tool_calls_buffer,
+                        &accumulated_content,
+                        &accumulated_reasoning,
+                        &event_tx,
                     );
-                    let mut cx = crate::compaction::CompactionCx {
-                        messages: &mut messages,
-                        state: &mut compaction_state,
-                        tools: &tools,
-                        config: &mut context_config,
-                        reserved_output,
-                        summarizer: summarizer.as_ref(),
-                        event_tx: &event_tx,
-                        estimator: estimator.as_ref(),
-                        cache: &mut token_cache,
-                    };
-                    fold_completed_step(&mut cx, &completed, estimate).await;
-                }
 
-                if let Some(rx) = &mut steer_rx {
-                    while let Ok(steer_content) = rx.try_recv() {
-                        execution_continuation.working = false;
-                        let _ = event_tx.send(EngineEvent::UserMessage {
-                            content: steer_content.clone(),
-                        });
-                        messages.push(crate::api_types::ChatMessage {
-                            role: MessageRole::User,
-                            content: ContentField::text(steer_content),
-                            tool_calls: None,
-                            tool_call_id: None,
-                            reasoning_content: None,
-                        });
+                    let pending_tool_calls = crate::context::prepare_pending_tool_calls(
+                        &tool_calls_buffer,
+                        &tool_call_wrappers,
+                        &mut tools,
+                        &mut malformed_tool_attempts,
+                        &event_tx,
+                    );
+
+                    let tool_outputs = self
+                        .tools()
+                        .execute_tool_calls_with_prefetched(
+                            crate::tool_exec::ToolRunRequest {
+                                calls: &pending_tool_calls,
+                                event_tx: &event_tx,
+                                max_retries: MAX_TOOL_RETRIES,
+                                orchestrator_enabled,
+                                tool_context: &tool_context,
+                                cancel_token: &cancel_token,
+                            },
+                            prefetched_tool_results,
+                        )
+                        .await;
+
+                    ensure_not_cancelled(&cancel_token, &event_tx, "")?;
+
+                    for (call, result) in pending_tool_calls.iter().zip(&tool_outputs) {
+                        execution_continuation.observe(
+                            &call.tool_name,
+                            result.success,
+                            &result.output,
+                        );
                     }
+
+                    crate::context::push_tool_result_messages(
+                        &mut messages,
+                        &pending_tool_calls,
+                        &tool_outputs,
+                        supports_vision,
+                        estimator.as_ref(),
+                        context_config.message_ceiling(),
+                    );
+
+                    let completed =
+                        completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
+                    if !completed.is_empty() {
+                        let estimate = token_cache.estimate_request(
+                            estimator.as_ref(),
+                            &messages,
+                            &tools,
+                            reserved_output,
+                        );
+                        let mut cx = crate::compaction::CompactionCx {
+                            messages: &mut messages,
+                            state: &mut compaction_state,
+                            tools: &tools,
+                            config: &mut context_config,
+                            reserved_output,
+                            summarizer: summarizer.as_ref(),
+                            event_tx: &event_tx,
+                            estimator: estimator.as_ref(),
+                            cache: &mut token_cache,
+                        };
+                        fold_completed_step(&mut cx, &completed, estimate).await;
+                    }
+
+                    TurnStep::AskAgain
                 }
+                ResponseStep::EmptyResponse => {
+                    empty_response_retries_remaining -= 1;
+                    messages.push(turn_message(
+                        MessageRole::System,
+                        NUDGE_EMPTY_TURN.trim_end(),
+                    ));
+                    TurnStep::AskAgain
+                }
+                ResponseStep::Answer => {
+                    crate::context::emit_final_assistant(
+                        &mut messages,
+                        &event_tx,
+                        &accumulated_content,
+                        &accumulated_reasoning,
+                    );
+                    step_after_text(
+                        &execution_continuation,
+                        steer_rx.as_deref_mut(),
+                        &mut messages,
+                        &event_tx,
+                    )
+                }
+            };
 
-                continue;
-            } else if accumulated_content.trim().is_empty()
-                && empty_response_retries_remaining > 0
-                && !accumulated_reasoning.trim().is_empty()
-            {
-                empty_response_retries_remaining -= 1;
-                messages.push(crate::api_types::ChatMessage {
-                    role: MessageRole::System,
-                    content: ContentField::text(NUDGE_EMPTY_TURN.trim_end()),
-                    tool_calls: None,
-                    tool_call_id: None,
-                    reasoning_content: None,
-                });
-                continue;
+            match step {
+                TurnStep::AskAgain => continue,
+                TurnStep::Finish => break accumulated_content,
             }
-
-            if execution_continuation.continue_after_text() {
-                crate::context::emit_final_assistant(
-                    &mut messages,
-                    &event_tx,
-                    &accumulated_content,
-                    &accumulated_reasoning,
-                );
-                messages.push(crate::api_types::ChatMessage {
-                    role: MessageRole::System,
-                    content: ContentField::text(NUDGE_CHECKLIST_CONTINUE.trim_end()),
-                    tool_calls: None,
-                    tool_call_id: None,
-                    reasoning_content: None,
-                });
-                continue;
-            }
-
-            crate::context::emit_final_assistant(
-                &mut messages,
-                &event_tx,
-                &accumulated_content,
-                &accumulated_reasoning,
-            );
-
-            break accumulated_content;
         };
 
         crate::context::emit_interaction_complete(
@@ -627,6 +633,110 @@ pub fn ensure_not_cancelled(
         anyhow::bail!("Prompt cancelled by user{context}");
     }
     Ok(())
+}
+
+fn take_sters(
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+) -> Option<Vec<crate::api_types::ChatMessage>> {
+    let steer_rx = steer_rx?;
+    let mut stered = Vec::new();
+    while let Ok(content) = steer_rx.try_recv() {
+        let _ = event_tx.send(EngineEvent::UserMessage {
+            content: content.clone(),
+        });
+        stered.push(turn_message(MessageRole::User, &content));
+    }
+    (!stered.is_empty()).then_some(stered)
+}
+
+fn reopen_turn_with_sters(
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    execution_continuation: &mut ExecutionContinuation,
+) {
+    if let Some(stered) = take_sters(steer_rx, event_tx) {
+        execution_continuation.supersede();
+        messages.extend(stered);
+    }
+}
+
+fn turn_message(role: MessageRole, content: &str) -> crate::api_types::ChatMessage {
+    crate::api_types::ChatMessage {
+        role,
+        content: ContentField::text(content),
+        tool_calls: None,
+        tool_call_id: None,
+        reasoning_content: None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResponseStep {
+    ToolCalls,
+    EmptyResponse,
+    Answer,
+}
+
+fn non_blank(text: &str) -> Option<&str> {
+    match text.trim() {
+        "" => None,
+        trimmed => Some(trimmed),
+    }
+}
+
+fn response_step(
+    tool_calls: Option<&crate::tool_call_buffer::ToolCallBuffer>,
+    content: Option<&str>,
+    reasoning: Option<&str>,
+    empty_retries: usize,
+) -> ResponseStep {
+    match tool_calls {
+        Some(_) => ResponseStep::ToolCalls,
+        None => step_for_text(content, reasoning, empty_retries),
+    }
+}
+
+fn step_for_text(
+    content: Option<&str>,
+    reasoning: Option<&str>,
+    empty_retries: usize,
+) -> ResponseStep {
+    match (content, reasoning) {
+        (None, Some(_)) if empty_retries > 0 => ResponseStep::EmptyResponse,
+        _ => ResponseStep::Answer,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TurnStep {
+    AskAgain,
+    Finish,
+}
+
+fn step_after_text(
+    execution_continuation: &ExecutionContinuation,
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+) -> TurnStep {
+    match execution_continuation.claim() {
+        ChecklistClaim::Working => {
+            messages.push(turn_message(
+                MessageRole::System,
+                NUDGE_CHECKLIST_CONTINUE.trim_end(),
+            ));
+            TurnStep::AskAgain
+        }
+        ChecklistClaim::Released => match take_sters(steer_rx, event_tx) {
+            None => TurnStep::Finish,
+            Some(stered) => {
+                messages.extend(stered);
+                TurnStep::AskAgain
+            }
+        },
+    }
 }
 
 pub fn context_estimator() -> Box<dyn TokenEstimator> {
@@ -903,6 +1013,229 @@ mod step_fold_tests {
         assert_eq!(
             step_fold(&messages, &state, estimate, &config, &estimator),
             StepFold::LiveRoundOnly
+        );
+    }
+}
+
+#[cfg(test)]
+mod ster_tests {
+    use super::*;
+    use crate::api_types::ChatMessage;
+    use tokio::sync::mpsc;
+
+    fn spoken(messages: &[ChatMessage]) -> Vec<String> {
+        messages
+            .iter()
+            .filter_map(|message| message.content.as_plain_text().map(str::to_string))
+            .collect()
+    }
+
+    fn plan(status: &str) -> String {
+        format!(
+            r#"{{"goal":"Search","summary":"Progress","status":"{status}","steps":[{{"title":"Validate","status":"pending"}}]}}"#
+        )
+    }
+
+    fn claiming_turn() -> ExecutionContinuation {
+        let mut continuation = ExecutionContinuation::default();
+        continuation.observe("execution_plan", true, &plan("working"));
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Working,
+            "the fixture must claim the turn"
+        );
+        continuation
+    }
+
+    #[test]
+    fn sters_come_back_as_user_messages_in_the_order_they_were_sent() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        tx.send("TELL-BETA".to_string()).unwrap();
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+
+        let Some(stered) = take_sters(Some(&mut rx), &event_tx) else {
+            panic!("both sters must come back as messages");
+        };
+        assert_eq!(
+            spoken(&stered),
+            vec!["TELL-ALPHA".to_string(), "TELL-BETA".to_string()]
+        );
+        assert!(
+            take_sters(Some(&mut rx), &event_tx).is_none(),
+            "a drained ster never lands twice"
+        );
+        for expected in ["TELL-ALPHA", "TELL-BETA"] {
+            assert!(
+                matches!(
+                    events.try_recv(),
+                    Ok(EngineEvent::UserMessage { content }) if content == expected
+                ),
+                "{expected} must reach the desktop as a user message"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ster_releases_the_checklist_claim_on_the_turn() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let mut continuation = claiming_turn();
+
+        reopen_turn_with_sters(Some(&mut rx), &mut messages, &event_tx, &mut continuation);
+
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Released,
+            "the ster is the new instruction, not the old checklist"
+        );
+        assert_eq!(spoken(&messages), vec!["TELL-ALPHA".to_string()]);
+    }
+
+    #[test]
+    fn a_ster_after_a_text_turn_asks_the_provider_again() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA: take the other route".to_string())
+            .unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages = vec![turn_message(MessageRole::Assistant, "first answer")];
+
+        let step = step_after_text(
+            &ExecutionContinuation::default(),
+            Some(&mut rx),
+            &mut messages,
+            &event_tx,
+        );
+
+        assert_eq!(
+            step,
+            TurnStep::AskAgain,
+            "the turn cannot end on text the user stered over"
+        );
+        assert_eq!(
+            spoken(&messages),
+            vec![
+                "first answer".to_string(),
+                "TELL-ALPHA: take the other route".to_string()
+            ],
+            "the answer the user stered stays in the transcript"
+        );
+    }
+
+    #[test]
+    fn a_text_turn_with_nothing_outstanding_finishes() {
+        let (_tx, mut rx) = mpsc::unbounded_channel();
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+
+        assert_eq!(
+            step_after_text(
+                &ExecutionContinuation::default(),
+                Some(&mut rx),
+                &mut messages,
+                &event_tx
+            ),
+            TurnStep::Finish
+        );
+        assert!(messages.is_empty(), "an idle turn adds nothing");
+        assert!(events.try_recv().is_err(), "nothing is announced");
+    }
+
+    #[test]
+    fn a_working_checklist_nudges_and_leaves_the_ster_for_the_next_request() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        let (event_tx, _events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let continuation = claiming_turn();
+
+        assert_eq!(
+            step_after_text(&continuation, Some(&mut rx), &mut messages, &event_tx),
+            TurnStep::AskAgain
+        );
+        assert_eq!(
+            spoken(&messages),
+            vec![NUDGE_CHECKLIST_CONTINUE.trim_end().to_string()],
+            "the model owes steps, so the nudge goes out instead of the ster"
+        );
+        assert_eq!(
+            continuation.claim(),
+            ChecklistClaim::Working,
+            "the checklist keeps its claim"
+        );
+        assert!(
+            matches!(
+                take_sters(Some(&mut rx), &event_tx),
+                Some(stered) if spoken(&stered) == vec!["TELL-ALPHA".to_string()]
+            ),
+            "the ster waits for the top-of-loop drain instead of being swallowed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod response_step_tests {
+    use super::*;
+    use crate::tool_call_buffer::ToolCallBuffer;
+
+    fn a_call() -> ToolCallBuffer {
+        ToolCallBuffer {
+            fn_name: "bash".to_string(),
+            ..ToolCallBuffer::default()
+        }
+    }
+
+    #[test]
+    fn blank_text_reads_as_absent() {
+        assert_eq!(non_blank(""), None);
+        assert_eq!(non_blank("  \n\t"), None, "whitespace is not content");
+        assert_eq!(non_blank("  the answer  "), Some("the answer"));
+    }
+
+    #[test]
+    fn a_turn_with_tool_calls_runs_them_before_answering() {
+        let call = a_call();
+        assert_eq!(
+            response_step(Some(&call), None, None, 1),
+            ResponseStep::ToolCalls,
+            "a call the model asked for outranks whatever text came with it"
+        );
+        assert_eq!(
+            response_step(Some(&call), Some("working on it"), Some("thinking"), 0),
+            ResponseStep::ToolCalls,
+            "an empty-response retry never pre-empts a tool call"
+        );
+    }
+
+    #[test]
+    fn reasoning_without_an_answer_gets_one_retry() {
+        assert_eq!(
+            response_step(None, None, Some("thinking"), 1),
+            ResponseStep::EmptyResponse
+        );
+    }
+
+    #[test]
+    fn a_spent_retry_budget_turns_the_reasoning_only_turn_into_the_answer() {
+        assert_eq!(
+            response_step(None, None, Some("thinking"), 0),
+            ResponseStep::Answer,
+            "the retry is spent, so the turn ends rather than nudging forever"
+        );
+    }
+
+    #[test]
+    fn text_answers_and_an_empty_turn_with_no_reasoning_answers() {
+        assert_eq!(
+            response_step(None, Some("the answer"), Some("thinking"), 1),
+            ResponseStep::Answer
+        );
+        assert_eq!(
+            response_step(None, None, None, 1),
+            ResponseStep::Answer,
+            "there is no reasoning to retry against"
         );
     }
 }

@@ -1,4 +1,5 @@
 use futures::{StreamExt, TryStreamExt};
+use ri_sdk::config::ModelConfig;
 use ri_sdk::protocol::rpc::{FinishReason, Usage};
 use ri_sdk::{content::ContentField, message::MessageRole};
 use serde::Deserialize;
@@ -40,148 +41,156 @@ pub enum CompletionError {
     UsageRange,
 }
 
+pub async fn complete_with(
+    client: &reqwest::Client,
+    model_config: &ModelConfig,
+    request: CompletionRequest,
+    cancel: &CancellationToken,
+) -> Result<CompletionOutput, CompletionError> {
+    let messages = [
+        (MessageRole::System, request.system),
+        (MessageRole::User, request.user),
+    ]
+    .into_iter()
+    .map(|(role, text)| ChatMessage {
+        role,
+        content: ContentField::text(text),
+        tool_calls: None,
+        tool_call_id: None,
+        reasoning_content: None,
+    })
+    .collect();
+    let body = ChatCompletionRequest {
+        model: model_config.model.clone(),
+        messages,
+        tools: None,
+        tool_choice: None,
+        parallel_tool_calls: None,
+        max_tokens: request.max_output_tokens.or(model_config.max_tokens),
+        temperature: model_config.temperature.map(f64::from),
+        reasoning_effort: request
+            .thinking
+            .and_then(|level| level.reasoning_effort_for_model(&model_config.model))
+            .map(str::to_owned),
+        stream: Some(true),
+    };
+    let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let sent = crate::chatgpt_impl::request::send_chat_request(
+        client,
+        &model_config.api_url,
+        model_config.api_key.as_deref(),
+        model_config.chatgpt_origin.as_deref(),
+        &body,
+        &event_tx,
+        cancel,
+    );
+    let (chatgpt, response) = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(CompletionError::Cancelled),
+        result = sent => result.map_err(CompletionError::Provider)?,
+    };
+    let stream = response.bytes_stream().map_err(std::io::Error::other);
+    let events = ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(stream));
+    futures::pin_mut!(events);
+    let mut codex = crate::chatgpt_impl::CodexStream::new();
+    let mut text = String::new();
+    let mut usage = None;
+    let mut finish = None;
+    loop {
+        let next = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(CompletionError::Cancelled),
+            next = events.next() => next,
+        };
+        let Some(event) = next else { break };
+        let event = event.map_err(|error| CompletionError::Provider(error.into()))?;
+        if chatgpt.is_some() {
+            let envelope: CodexEnvelope = serde_json::from_str(&event)
+                .map_err(|error| CompletionError::Provider(error.into()))?;
+            match envelope.kind.as_str() {
+                "response.completed" | "response.incomplete" => {
+                    let response = envelope.response.ok_or(CompletionError::IncompleteStream)?;
+                    finish = Some(match response.status.as_deref() {
+                        Some("completed") => FinishReason::Stop,
+                        Some("incomplete") => match response
+                            .incomplete_details
+                            .as_ref()
+                            .map(|d| d.reason.as_str())
+                        {
+                            Some("max_output_tokens") => FinishReason::Length,
+                            Some("content_filter") => FinishReason::ContentFilter,
+                            Some(other) => FinishReason::Other(other.to_string()),
+                            None => return Err(CompletionError::IncompleteStream),
+                        },
+                        _ => return Err(CompletionError::IncompleteStream),
+                    });
+                    if let Some(tokens) = response.usage {
+                        usage = Some(tokens.usage()?);
+                    }
+                }
+                "response.failed" | "error" => {
+                    return Err(CompletionError::Provider(anyhow::anyhow!(
+                        "Provider reported a failed response"
+                    )))
+                }
+                _ => {}
+            }
+        }
+        let data = if chatgpt.is_some() {
+            codex.push(&event)
+        } else {
+            Some(event)
+        };
+        let Some(data) = data else { continue };
+        let chunk: CompletionChunk =
+            serde_json::from_str(&data).map_err(|error| CompletionError::Provider(error.into()))?;
+        if let Some(tokens) = chunk.usage {
+            usage = Some(usage_from_chat(tokens)?);
+        }
+        if let Some(choice) = chunk
+            .choices
+            .into_iter()
+            .find(|choice| choice.index.unwrap_or(0) == 0)
+        {
+            if choice.delta.tool_calls.is_some() {
+                return Err(CompletionError::Provider(anyhow::anyhow!(
+                    "Tool calls are not allowed in a completion"
+                )));
+            }
+            if let Some(content) = choice.delta.content {
+                if text.len().saturating_add(content.len()) > OUTPUT_LIMIT {
+                    return Err(CompletionError::OutputLimit);
+                }
+                text.push_str(&content);
+            }
+            if let Some(reason) = choice.finish_reason {
+                finish = Some(match reason.as_str() {
+                    "stop" => FinishReason::Stop,
+                    "length" => FinishReason::Length,
+                    "content_filter" => FinishReason::ContentFilter,
+                    _ => FinishReason::Other(reason),
+                });
+            }
+        }
+    }
+    let finish_reason = finish.ok_or(CompletionError::IncompleteStream)?;
+    if text.trim().is_empty() && finish_reason == FinishReason::Stop {
+        return Err(CompletionError::Empty);
+    }
+    Ok(CompletionOutput {
+        text,
+        usage,
+        finish_reason,
+    })
+}
+
 impl Engine {
     pub async fn complete(
         &self,
         request: CompletionRequest,
         cancel: &CancellationToken,
     ) -> Result<CompletionOutput, CompletionError> {
-        let messages = [
-            (MessageRole::System, request.system),
-            (MessageRole::User, request.user),
-        ]
-        .into_iter()
-        .map(|(role, text)| ChatMessage {
-            role,
-            content: ContentField::text(text),
-            tool_calls: None,
-            tool_call_id: None,
-            reasoning_content: None,
-        })
-        .collect();
-        let body = ChatCompletionRequest {
-            model: self.model_config.model.clone(),
-            messages,
-            tools: None,
-            tool_choice: None,
-            parallel_tool_calls: None,
-            max_tokens: request.max_output_tokens.or(self.model_config.max_tokens),
-            temperature: self.model_config.temperature.map(f64::from),
-            reasoning_effort: request
-                .thinking
-                .and_then(|level| level.reasoning_effort_for_model(&self.model_config.model))
-                .map(str::to_owned),
-            stream: Some(true),
-        };
-        let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
-        let sent = crate::chatgpt_impl::request::send_chat_request(
-            &self.http_client,
-            &self.model_config.api_url,
-            self.model_config.api_key.as_deref(),
-            self.model_config.chatgpt_origin.as_deref(),
-            &body,
-            &event_tx,
-            cancel,
-        );
-        let (chatgpt, response) = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(CompletionError::Cancelled),
-            result = sent => result.map_err(CompletionError::Provider)?,
-        };
-        let stream = response.bytes_stream().map_err(std::io::Error::other);
-        let events = ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(stream));
-        futures::pin_mut!(events);
-        let mut codex = crate::chatgpt_impl::CodexStream::new();
-        let mut text = String::new();
-        let mut usage = None;
-        let mut finish = None;
-        loop {
-            let next = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return Err(CompletionError::Cancelled),
-                next = events.next() => next,
-            };
-            let Some(event) = next else { break };
-            let event = event.map_err(|error| CompletionError::Provider(error.into()))?;
-            if chatgpt.is_some() {
-                let envelope: CodexEnvelope = serde_json::from_str(&event)
-                    .map_err(|error| CompletionError::Provider(error.into()))?;
-                match envelope.kind.as_str() {
-                    "response.completed" | "response.incomplete" => {
-                        let response =
-                            envelope.response.ok_or(CompletionError::IncompleteStream)?;
-                        finish = Some(match response.status.as_deref() {
-                            Some("completed") => FinishReason::Stop,
-                            Some("incomplete") => match response
-                                .incomplete_details
-                                .as_ref()
-                                .map(|d| d.reason.as_str())
-                            {
-                                Some("max_output_tokens") => FinishReason::Length,
-                                Some("content_filter") => FinishReason::ContentFilter,
-                                Some(other) => FinishReason::Other(other.to_string()),
-                                None => return Err(CompletionError::IncompleteStream),
-                            },
-                            _ => return Err(CompletionError::IncompleteStream),
-                        });
-                        if let Some(tokens) = response.usage {
-                            usage = Some(tokens.usage()?);
-                        }
-                    }
-                    "response.failed" | "error" => {
-                        return Err(CompletionError::Provider(anyhow::anyhow!(
-                            "Provider reported a failed response"
-                        )))
-                    }
-                    _ => {}
-                }
-            }
-            let data = if chatgpt.is_some() {
-                codex.push(&event)
-            } else {
-                Some(event)
-            };
-            let Some(data) = data else { continue };
-            let chunk: CompletionChunk = serde_json::from_str(&data)
-                .map_err(|error| CompletionError::Provider(error.into()))?;
-            if let Some(tokens) = chunk.usage {
-                usage = Some(usage_from_chat(tokens)?);
-            }
-            if let Some(choice) = chunk
-                .choices
-                .into_iter()
-                .find(|choice| choice.index.unwrap_or(0) == 0)
-            {
-                if choice.delta.tool_calls.is_some() {
-                    return Err(CompletionError::Provider(anyhow::anyhow!(
-                        "Tool calls are not allowed in a completion"
-                    )));
-                }
-                if let Some(content) = choice.delta.content {
-                    if text.len().saturating_add(content.len()) > OUTPUT_LIMIT {
-                        return Err(CompletionError::OutputLimit);
-                    }
-                    text.push_str(&content);
-                }
-                if let Some(reason) = choice.finish_reason {
-                    finish = Some(match reason.as_str() {
-                        "stop" => FinishReason::Stop,
-                        "length" => FinishReason::Length,
-                        "content_filter" => FinishReason::ContentFilter,
-                        _ => FinishReason::Other(reason),
-                    });
-                }
-            }
-        }
-        let finish_reason = finish.ok_or(CompletionError::IncompleteStream)?;
-        if text.trim().is_empty() && finish_reason == FinishReason::Stop {
-            return Err(CompletionError::Empty);
-        }
-        Ok(CompletionOutput {
-            text,
-            usage,
-            finish_reason,
-        })
+        complete_with(&self.http_client, &self.model_config, request, cancel).await
     }
 }
 

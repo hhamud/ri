@@ -49,12 +49,14 @@ impl Engine {
         compacted_summary: Option<String>,
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
         supports_vision: bool,
+        reasoning_passback: crate::context::ReasoningPassback,
     ) -> Vec<crate::api_types::ChatMessage> {
         self.context_ctx().build_initial_messages(
             system_prompt,
             compacted_summary,
             history,
             supports_vision,
+            reasoning_passback,
         )
     }
 
@@ -121,7 +123,7 @@ impl Engine {
         crate::context::sanitize_tool_history(history)
     }
 
-    pub async fn process_prompt(&self, request: PromptExecutionRequest) -> Result<String> {
+    pub async fn process_prompt(&self, request: PromptExecutionRequest<'_>) -> Result<String> {
         self.run_ctx().process_prompt(request).await
     }
 
@@ -959,7 +961,7 @@ mod loop_regression_tests {
 
 #[cfg(test)]
 mod execution_continuation_tests {
-    use crate::context::ExecutionContinuation;
+    use crate::context::{ChecklistClaim, ExecutionContinuation};
     fn plan(status: &str) -> String {
         format!(
             r#"{{"goal":"Search","summary":"Progress","status":"{status}","steps":[{{"title":"Validate","status":"pending"}}]}}"#
@@ -969,19 +971,19 @@ mod execution_continuation_tests {
     fn ordinary_answers_do_not_opt_into_continuation() {
         let mut guard = ExecutionContinuation::default();
         guard.observe("bash", true, &plan("working"));
-        assert!(!guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Released);
         guard.observe("execution_plan", false, &plan("working"));
-        assert!(!guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Released);
     }
     #[test]
     fn unfinished_work_has_no_artificial_continuation_limit() {
         let mut guard = ExecutionContinuation::default();
         guard.observe("execution_plan", true, &plan("working"));
         for _ in 0..10_000 {
-            assert!(guard.continue_after_text());
+            assert_eq!(guard.claim(), ChecklistClaim::Working);
         }
         guard.observe("execution_plan", true, &plan("working"));
-        assert!(guard.continue_after_text());
+        assert_eq!(guard.claim(), ChecklistClaim::Working);
     }
     #[test]
     fn clarification_blockers_and_completion_allow_turn_to_end() {
@@ -994,7 +996,7 @@ mod execution_continuation_tests {
                 plan(status)
             };
             guard.observe("execution_plan", true, &output);
-            assert!(!guard.continue_after_text(), "{status}");
+            assert_eq!(guard.claim(), ChecklistClaim::Released, "{status}");
         }
     }
 }
@@ -1486,13 +1488,19 @@ mod compaction_tests {
         )
     }
 
-    fn sse_content(content: &str) -> String {
+    fn se_body(content: &str) -> String {
         format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n\
-             data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{}}},\"finish_reason\":null}}]}}\r\n\r\n\
+            "data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{}}},\"finish_reason\":null}}]}}\r\n\r\n\
              data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\r\n\r\n\
              data: [DONE]\r\n\r\n",
             serde_json::to_string(content).unwrap()
+        )
+    }
+
+    fn sse_content(content: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{}",
+            se_body(content)
         )
     }
 
@@ -2114,5 +2122,134 @@ mod compaction_tests {
             "the model window stays unknown until a provider states it"
         );
         assert_eq!(state.compactions, 1, "the refused request is folded anyway");
+    }
+
+    struct ScriptedProvider {
+        seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>>,
+        ster: mpsc::UnboundedSender<String>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::chatgpt_impl::transport::ChatTransport for ScriptedProvider {
+        async fn send(
+            &self,
+            _target: crate::chatgpt_impl::transport::ChatTarget<'_>,
+            body: &crate::api_types::ChatCompletionRequest,
+            _event_tx: &mpsc::UnboundedSender<EngineEvent>,
+            _cancel_token: &CancellationToken,
+        ) -> Result<crate::chatgpt_impl::transport::ProviderReply> {
+            let index = {
+                let mut seen = self.seen.lock().await;
+                seen.push(body.clone());
+                seen.len()
+            };
+            let content = match index {
+                1 => {
+                    self.ster
+                        .send("TELL-ALPHA: take the other route".to_string())
+                        .unwrap();
+                    "first answer"
+                }
+                _ => "second answer",
+            };
+            Ok(crate::chatgpt_impl::transport::ProviderReply {
+                chatgpt: None,
+                frames: Box::pin(futures::stream::once(async move {
+                    Ok(bytes::Bytes::from(se_body(content)))
+                })),
+            })
+        }
+    }
+
+    async fn run_with_scripted_provider(
+        seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>>,
+        ster: mpsc::UnboundedSender<String>,
+        steer_rx: &mut mpsc::UnboundedReceiver<String>,
+    ) -> (Result<String>, Vec<EngineEvent>) {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let engine = Engine::with_transport(
+            ToolRegistry::new(),
+            ModelConfig {
+                api_url: "http://127.0.0.1:1/v1".to_string(),
+                model: "mock-model".to_string(),
+                ..Default::default()
+            },
+            Arc::new(ScriptedProvider { seen, ster }),
+        );
+        let (event_tx, mut rx) = mpsc::unbounded_channel();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            engine.process_prompt(PromptExecutionRequest {
+                prompt: "hi".to_string(),
+                history: Vec::new(),
+                compacted_summary: None,
+                summarizer_override: None,
+                context_override: None,
+                api_key: None,
+                model_override: None,
+                provider_override: None,
+                persona_prompt: None,
+                api_url_override: None,
+                api_key_override: None,
+                max_tokens_override: None,
+                attachments: None,
+                supports_vision: false,
+                session_id: None,
+                thinking_level: None,
+                working_dir: workspace.path().to_path_buf(),
+                event_tx,
+                cancel_token: CancellationToken::new(),
+                steer_rx: Some(steer_rx),
+            }),
+        )
+        .await
+        .expect("a ster must not dead-end the turn");
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        (result, events)
+    }
+
+    #[tokio::test]
+    async fn a_ster_landing_on_a_text_turn_asks_the_provider_again() {
+        let (ster_tx, mut steer_rx) = mpsc::unbounded_channel();
+        let seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>> =
+            Arc::new(Mutex::new(Vec::new()));
+
+        let (result, events) =
+            run_with_scripted_provider(seen.clone(), ster_tx, &mut steer_rx).await;
+
+        assert_eq!(
+            result.as_deref().ok(),
+            Some("second answer"),
+            "the stered turn must be the one that answers: {result:?}"
+        );
+        let seen = seen.lock().await;
+        assert_eq!(
+            seen.len(),
+            2,
+            "a ster that lands on a text turn must ask the provider again"
+        );
+        let second = seen[1].messages.last().expect("the ster is the message");
+        assert_eq!(
+            second.content.as_plain_text(),
+            Some("TELL-ALPHA: take the other route"),
+            "the second request must carry the ster"
+        );
+        assert!(
+            seen[1].messages.iter().any(|message| message
+                .content
+                .as_plain_text()
+                .is_some_and(|text| text == "first answer")),
+            "the turn the user stered stays in the transcript"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                EngineEvent::UserMessage { content } if content == "TELL-ALPHA: take the other route"
+            )),
+            "the ster must reach the desktop as a user message: {events:?}"
+        );
     }
 }

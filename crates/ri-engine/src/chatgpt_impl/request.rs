@@ -72,16 +72,19 @@ struct ProviderBody<'a> {
     thinking: Option<ThinkingToggle>,
 }
 
+pub fn uses_depseek_thinking_contract(api_base: &str) -> bool {
+    reqwest::Url::parse(api_base)
+        .ok()
+        .is_some_and(|url| url.host_str() == Some("api.deepseek.com"))
+}
+
 fn provider_body<'a>(
     api_base: &str,
     request: &'a crate::api_types::ChatCompletionRequest,
 ) -> ProviderBody<'a> {
-    let deepseek = reqwest::Url::parse(api_base)
-        .ok()
-        .is_some_and(|url| url.host_str() == Some("api.deepseek.com"));
     ProviderBody {
         request,
-        thinking: deepseek.then(|| ThinkingToggle {
+        thinking: uses_depseek_thinking_contract(api_base).then(|| ThinkingToggle {
             toggle: if request.reasoning_effort.is_some() {
                 "enabled"
             } else {

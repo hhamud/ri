@@ -17,6 +17,62 @@ use crate::{Attachment, EngineEvent};
 use super::messages::{copy_attachments_into_workspace, validate_image_support};
 use super::vision::{default_instruction, describe_image};
 
+pub const MISSING_REASONING: &str = "[reasoning not recorded]";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReasoningPassback {
+    NotRequired,
+    Required,
+}
+
+impl ReasoningPassback {
+    pub fn for_request(api_base: &str, thinking_enabled: bool, has_tools: bool) -> Self {
+        let required = thinking_enabled
+            && has_tools
+            && crate::chatgpt_impl::request::uses_depseek_thinking_contract(api_base);
+        if required {
+            Self::Required
+        } else {
+            Self::NotRequired
+        }
+    }
+
+    pub fn apply(self, messages: &mut [crate::api_types::ChatMessage]) {
+        if self != Self::Required {
+            return;
+        }
+        for message in messages {
+            let missing = message
+                .reasoning_content
+                .as_deref()
+                .is_none_or(|reasoning| reasoning.is_empty());
+            if message.role == ri_sdk::message::MessageRole::Assistant && missing {
+                message.reasoning_content = Some(MISSING_REASONING.to_string());
+            }
+        }
+    }
+}
+
+fn is_empty_assistant(message: &ri_sdk::session::ChatMessageWrapper) -> bool {
+    message.role == ri_sdk::message::MessageRole::Assistant
+        && !message
+            .content
+            .as_deref()
+            .is_some_and(|content| !content.trim().is_empty())
+        && !message
+            .content_blocks
+            .as_ref()
+            .is_some_and(|blocks| !blocks.is_empty())
+        && !message
+            .tool_calls
+            .as_ref()
+            .is_some_and(|calls| !calls.is_empty())
+        && !message
+            .reasoning
+            .as_deref()
+            .is_some_and(|reasoning| !reasoning.trim().is_empty())
+}
+
 pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
     pub model_config: &'a ModelConfig,
@@ -116,6 +172,7 @@ impl EngineCtx<'_> {
         compacted_summary: Option<String>,
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
         supports_vision: bool,
+        reasoning_passback: ReasoningPassback,
     ) -> Vec<crate::api_types::ChatMessage> {
         let mut messages: Vec<crate::api_types::ChatMessage> =
             vec![crate::api_types::ChatMessage {
@@ -174,6 +231,7 @@ impl EngineCtx<'_> {
                 reasoning_content: msg.reasoning.as_ref().filter(|r| !r.is_empty()).cloned(),
             });
         }
+        reasoning_passback.apply(&mut messages);
         messages
     }
 
@@ -368,7 +426,7 @@ pub fn sanitize_tool_history(
     while index < history.len() {
         let message = &history[index];
 
-        if message.role == MessageRole::Tool {
+        if is_empty_assistant(message) || message.role == MessageRole::Tool {
             index += 1;
             continue;
         }
@@ -430,4 +488,202 @@ pub fn extract_artifact_content(args: &str) -> Option<String> {
         .ok()
         .and_then(|args| args.content)
         .filter(|content| !content.is_empty())
+}
+
+#[cfg(test)]
+mod reasoning_passback_tests {
+    use super::*;
+    use ri_sdk::config::ModelConfig;
+    use ri_sdk::message::MessageRole;
+    use ri_sdk::registry::ToolRegistry;
+    use ri_sdk::session::ChatMessageWrapper;
+
+    fn context_messages(
+        history: Vec<ChatMessageWrapper>,
+        passback: ReasoningPassback,
+    ) -> Vec<crate::api_types::ChatMessage> {
+        let registry = ToolRegistry::new();
+        let config = ModelConfig::default();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test http client");
+        let ctx = EngineCtx {
+            tool_registry: &registry,
+            model_config: &config,
+            http_client: &client,
+        };
+        ctx.build_initial_messages("persona".to_string(), None, history, false, passback)
+    }
+
+    fn mixed_history() -> Vec<ChatMessageWrapper> {
+        vec![
+            ChatMessageWrapper::user("first"),
+            ChatMessageWrapper::assistant("looked it up"),
+            ChatMessageWrapper::user("second"),
+        ]
+    }
+
+    #[test]
+    fn only_a_tooled_thinking_request_on_the_deepseek_host_needs_passback() {
+        let deepseek = "https://api.deepseek.com/v1";
+        assert_eq!(
+            ReasoningPassback::for_request(deepseek, true, true),
+            ReasoningPassback::Required
+        );
+        assert_eq!(
+            ReasoningPassback::for_request(deepseek, false, true),
+            ReasoningPassback::NotRequired
+        );
+        assert_eq!(
+            ReasoningPassback::for_request(deepseek, true, false),
+            ReasoningPassback::NotRequired
+        );
+        assert_eq!(
+            ReasoningPassback::for_request("https://api.deepseek.com.example/v1", true, true),
+            ReasoningPassback::NotRequired
+        );
+        assert_eq!(
+            ReasoningPassback::for_request("https://api.openai.com/v1", true, true),
+            ReasoningPassback::NotRequired
+        );
+    }
+
+    #[test]
+    fn a_reasoning_less_assistant_turn_is_backfilled_when_passback_is_required() {
+        let messages = context_messages(mixed_history(), ReasoningPassback::Required);
+        let assistant = messages
+            .iter()
+            .find(|message| message.role == MessageRole::Assistant)
+            .expect("the assistant turn must survive replay");
+        assert_eq!(
+            assistant.reasoning_content.as_deref(),
+            Some(MISSING_REASONING)
+        );
+        let wire = serde_json::to_string(assistant).expect("assistant message serializes");
+        assert!(
+            wire.contains(r#""reasoning_content":"[reasoning not recorded]""#),
+            "{wire}"
+        );
+    }
+
+    #[test]
+    fn reasoning_is_not_invented_when_the_request_does_not_require_it() {
+        let messages = context_messages(mixed_history(), ReasoningPassback::NotRequired);
+        let assistant = messages
+            .iter()
+            .find(|message| message.role == MessageRole::Assistant)
+            .expect("the assistant turn must survive replay");
+        assert_eq!(assistant.reasoning_content, None);
+        let wire = serde_json::to_string(assistant).expect("assistant message serializes");
+        assert!(!wire.contains("reasoning_content"), "{wire}");
+    }
+
+    #[test]
+    fn recorded_reasoning_is_replayed_instead_of_the_placeholder() {
+        let history = vec![
+            ChatMessageWrapper::user("first"),
+            ChatMessageWrapper::assistant_with_reasoning("done", "weighed the options"),
+        ];
+        let messages = context_messages(history, ReasoningPassback::Required);
+        let assistant = messages
+            .iter()
+            .find(|message| message.role == MessageRole::Assistant)
+            .expect("the assistant turn must survive replay");
+        assert_eq!(
+            assistant.reasoning_content.as_deref(),
+            Some("weighed the options")
+        );
+    }
+
+    #[test]
+    fn an_assistant_turn_with_nothing_in_it_is_left_out_of_the_model_context() {
+        let history = vec![
+            ChatMessageWrapper::user("first"),
+            ChatMessageWrapper::assistant(""),
+            ChatMessageWrapper::user("second"),
+        ];
+        let messages = context_messages(history, ReasoningPassback::Required);
+        assert!(
+            messages
+                .iter()
+                .all(|message| message.role != MessageRole::Assistant),
+            "{messages:?}"
+        );
+    }
+
+    #[test]
+    fn an_assistant_turn_holding_only_reasoning_is_kept() {
+        let history = vec![
+            ChatMessageWrapper::user("first"),
+            ChatMessageWrapper::assistant_with_reasoning("", "thought better of it"),
+        ];
+        let messages = context_messages(history, ReasoningPassback::Required);
+        let assistant = messages
+            .iter()
+            .find(|message| message.role == MessageRole::Assistant)
+            .expect("a reasoning-only turn is not empty");
+        assert_eq!(
+            assistant.reasoning_content.as_deref(),
+            Some("thought better of it")
+        );
+    }
+
+    #[test]
+    fn the_rule_also_covers_an_assistant_turn_built_during_the_same_turn() {
+        let mut messages = vec![
+            crate::api_types::ChatMessage {
+                role: MessageRole::User,
+                content: ContentField::text("run it"),
+                tool_calls: None,
+                tool_call_id: None,
+                reasoning_content: None,
+            },
+            crate::api_types::ChatMessage {
+                role: MessageRole::Assistant,
+                content: ContentField::text(""),
+                tool_calls: Some(vec![crate::api_types::ToolCall {
+                    id: "call-1".into(),
+                    call_type: "function".into(),
+                    function: crate::api_types::FunctionCall {
+                        name: "bash".into(),
+                        arguments: "{}".into(),
+                    },
+                }]),
+                tool_call_id: None,
+                reasoning_content: None,
+            },
+            crate::api_types::ChatMessage {
+                role: MessageRole::Tool,
+                content: ContentField::text("ok"),
+                tool_calls: None,
+                tool_call_id: Some("call-1".into()),
+                reasoning_content: None,
+            },
+        ];
+
+        ReasoningPassback::Required.apply(&mut messages);
+
+        assert_eq!(
+            messages[1].reasoning_content.as_deref(),
+            Some(MISSING_REASONING)
+        );
+        assert_eq!(messages[0].reasoning_content, None);
+        assert_eq!(messages[2].reasoning_content, None);
+    }
+
+    #[test]
+    fn a_message_that_already_carries_reasoning_is_not_rewritten() {
+        let mut messages = vec![crate::api_types::ChatMessage {
+            role: MessageRole::Assistant,
+            content: ContentField::text("done"),
+            tool_calls: None,
+            tool_call_id: None,
+            reasoning_content: Some("weighed it".into()),
+        }];
+
+        ReasoningPassback::Required.apply(&mut messages);
+
+        assert_eq!(messages[0].reasoning_content.as_deref(), Some("weighed it"));
+    }
 }

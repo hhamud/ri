@@ -9,6 +9,7 @@ pub mod request;
 pub mod streaming_types;
 pub mod summarizer;
 pub mod text;
+pub mod title;
 pub mod tool_args;
 pub mod tool_call_buffer;
 pub mod tool_exec;
@@ -42,6 +43,7 @@ pub struct Engine {
     tool_registry: Arc<ToolRegistry>,
     model_config: ModelConfig,
     http_client: reqwest::Client,
+    transport: Arc<dyn crate::chatgpt_impl::transport::ChatTransport>,
 }
 
 impl Engine {
@@ -54,7 +56,10 @@ impl Engine {
         Self {
             tool_registry: Arc::new(tool_registry),
             model_config,
-            http_client,
+            http_client: http_client.clone(),
+            transport: Arc::new(crate::chatgpt_impl::transport::HttpTransport {
+                client: http_client,
+            }),
         }
     }
 
@@ -66,7 +71,28 @@ impl Engine {
         Self {
             tool_registry,
             model_config,
+            http_client: http_client.clone(),
+            transport: Arc::new(crate::chatgpt_impl::transport::HttpTransport {
+                client: http_client,
+            }),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_transport(
+        tool_registry: ToolRegistry,
+        model_config: ModelConfig,
+        transport: Arc<dyn crate::chatgpt_impl::transport::ChatTransport>,
+    ) -> Self {
+        let http_client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client");
+        Self {
+            tool_registry: Arc::new(tool_registry),
+            model_config,
             http_client,
+            transport,
         }
     }
 
@@ -137,6 +163,7 @@ impl Engine {
             tool_registry: &self.tool_registry,
             model_config: &self.model_config,
             http_client: &self.http_client,
+            transport: self.transport.as_ref(),
         }
     }
 
