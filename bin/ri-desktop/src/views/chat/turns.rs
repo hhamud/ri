@@ -459,7 +459,7 @@ pub(in crate::views::chat) fn annotation_row(
                 .size(px(20.))
                 .rounded_md()
                 .bg(theme.surface_chrome(frost))
-                .child(icon_at(Icon::Wand2, ICON_SM).text_color(theme.muted_foreground)),
+                .child(icon_at(Icon::Wand2, ICON_SM, theme.muted_foreground)),
         )
         .child(
             div()
@@ -515,11 +515,7 @@ pub(in crate::views::chat) fn compaction_row(
                 .bg(theme.surface_chrome(frost))
                 .px(px(9.))
                 .py(px(4.))
-                .child(
-                    icon_at(Icon::Archive, ICON_SM)
-                        .text_color(theme.muted_foreground)
-                        .flex_shrink_0(),
-                )
+                .child(icon_at(Icon::Archive, ICON_SM, theme.muted_foreground).flex_shrink_0())
                 .child(div().flex_shrink_0().child(micro_label(theme, "Context")))
                 .child(
                     div()

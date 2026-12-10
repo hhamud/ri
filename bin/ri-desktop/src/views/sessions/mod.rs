@@ -1,4 +1,6 @@
-use crate::callbacks::{ClickHandler, DragMoveHandler, OutsidePress, RailMoveHandler, StrHandler};
+use crate::callbacks::{
+    ClickHandler, DragMoveHandler, OutsidePress, RailMoveHandler, RailPreviewHandler, StrHandler,
+};
 use crate::components::{EmptyAction, empty_state};
 use std::collections::BTreeMap;
 
@@ -54,6 +56,7 @@ pub struct DrawerHandlers {
     pub on_ssh: ClickHandler,
     pub on_manage: ClickHandler,
     pub on_rail_move: RailMoveHandler,
+    pub on_rail_preview: RailPreviewHandler,
     pub on_drawer_drag: DragMoveHandler<DrawerResizeDrag>,
     pub on_clear_search: ClickHandler,
     pub on_delete_all: ClickHandler,
@@ -198,7 +201,6 @@ pub fn session_drawer(
                 .flex()
                 .child(workspace_rail(
                     theme,
-                    frost,
                     state,
                     RailHandlers {
                         on_new_workspace: handlers.on_new_workspace.clone(),
@@ -206,6 +208,7 @@ pub fn session_drawer(
                         on_choose: handlers.on_choose.clone(),
                         on_show_all: handlers.on_show_all.clone(),
                         on_move: handlers.on_rail_move.clone(),
+                        on_preview: handlers.on_rail_preview.clone(),
                     },
                 ))
                 .child(

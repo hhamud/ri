@@ -673,3 +673,105 @@ fn dragging_the_drawer_edge_sets_its_width(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(mounted(cx, "workspace-rail"), "the rail survives the drag");
 }
+
+fn same_rect(quad: &gpui::Quad, target: &gpui::Bounds<gpui::Pixels>, scale: f32) -> bool {
+    let near = |scaled: f32, logical: f32| (scaled / scale - logical).abs() < 0.5;
+    near(quad.bounds.origin.x.as_f32(), f32::from(target.origin.x))
+        && near(quad.bounds.origin.y.as_f32(), f32::from(target.origin.y))
+        && near(
+            quad.bounds.size.width.as_f32(),
+            f32::from(target.size.width),
+        )
+        && near(
+            quad.bounds.size.height.as_f32(),
+            f32::from(target.size.height),
+        )
+}
+
+fn overlaps(quad: &gpui::Quad, target: &gpui::Bounds<gpui::Pixels>, scale: f32) -> bool {
+    let quad_left = quad.bounds.origin.x.as_f32() / scale;
+    let quad_top = quad.bounds.origin.y.as_f32() / scale;
+    let quad_right = quad_left + quad.bounds.size.width.as_f32() / scale;
+    let quad_bottom = quad_top + quad.bounds.size.height.as_f32() / scale;
+    quad_left < right(target)
+        && quad_right > left(target)
+        && quad_top < bottom(target)
+        && quad_bottom > top_of(target)
+}
+
+#[gpui::test]
+fn a_hovered_badge_lifts_its_tooltip_off_the_column(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    assert!(
+        !mounted(cx, "rail-tooltip-proj-a"),
+        "a badge at rest carries no tooltip"
+    );
+
+    let badge = bounds(cx, "rail-proj-a");
+    cx.simulate_mouse_move(badge.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_entity(&desktop.app, |app, _| app.state.rail_preview.clone()),
+        Some("proj-a".into()),
+        "the badge under the pointer is the one previewed"
+    );
+    let tooltip = bounds(cx, "rail-tooltip-proj-a");
+    assert!(
+        left(&tooltip) >= right(&badge) && right(&tooltip) > right(&badge),
+        "the tooltip opens beside its badge, over the column: {tooltip:?} against {badge:?}"
+    );
+    assert!(
+        !mounted(cx, "rail-tooltip-proj-b"),
+        "the badges the pointer left carry no tooltip"
+    );
+
+    let scale = cx.update(|window, _| window.scale_factor());
+    cx.update(|window, _| {
+        let quads = window.painted_quads();
+        let own: Vec<usize> = quads
+            .iter()
+            .enumerate()
+            .filter(|(_, quad)| same_rect(quad, &tooltip, scale))
+            .map(|(index, _)| index)
+            .collect();
+        let first = *own.first().expect("the tooltip paints its own box");
+        let covered = quads
+            .iter()
+            .enumerate()
+            .filter(|(index, quad)| *index < first && overlaps(quad, &tooltip, scale))
+            .count();
+        let over = quads
+            .iter()
+            .enumerate()
+            .filter(|(index, quad)| {
+                *index > first
+                    && !same_rect(quad, &tooltip, scale)
+                    && overlaps(quad, &tooltip, scale)
+            })
+            .count();
+        assert_eq!(
+            over, 0,
+            "nothing paints over the tooltip; {covered} quads sit under it and {over} above"
+        );
+        assert!(
+            own.iter().any(|index| quads[*index]
+                .background
+                .as_solid()
+                .is_some_and(|color| color.a == 1.0)),
+            "the tooltip's box is opaque"
+        );
+    });
+
+    let away = bounds(cx, "sess-a");
+    cx.simulate_mouse_move(away.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        !mounted(cx, "rail-tooltip-proj-a"),
+        "leaving the badge takes the tooltip with it"
+    );
+    assert_eq!(
+        cx.read_entity(&desktop.app, |app, _| app.state.rail_preview.clone()),
+        None::<String>
+    );
+}

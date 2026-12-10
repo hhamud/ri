@@ -265,17 +265,15 @@ pub fn execution_checklist_with_plan(
             .hover(|style| style.bg(theme.accent).text_color(theme.foreground))
             .on_click(move |e, w, cx| on_toggle(e, w, cx))
             .child(label)
-            .child(
-                icon_at(
-                    if folded {
-                        Icon::ChevronRight
-                    } else {
-                        Icon::ChevronDown
-                    },
-                    ICON_XS,
-                )
-                .text_color(theme.muted_foreground),
-            )
+            .child(icon_at(
+                if folded {
+                    Icon::ChevronRight
+                } else {
+                    Icon::ChevronDown
+                },
+                ICON_XS,
+                theme.muted_foreground,
+            ))
             .child(
                 div()
                     .px(px(3.))

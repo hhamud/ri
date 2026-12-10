@@ -86,7 +86,7 @@ pub(super) fn access_chip(
                     el.child(div().size(px(5.)).rounded_full().bg(color))
                 })
                 .child(label)
-                .child(icon_at(Icon::ChevronDown, ICON_XS).text_color(fg)),
+                .child(icon_at(Icon::ChevronDown, ICON_XS, fg)),
         )
         .when(state.access_menu_open, |el| {
             el.child(gpui::deferred(access_popover(theme, state, handlers)))

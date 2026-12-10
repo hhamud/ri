@@ -147,17 +147,15 @@ pub(in crate::views::chat) fn worklog_bar(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(
-                    icon_at(
-                        if open {
-                            Icon::ChevronDown
-                        } else {
-                            Icon::ChevronRight
-                        },
-                        ICON_XS,
-                    )
-                    .text_color(theme.muted_foreground),
-                )
+                .child(icon_at(
+                    if open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    ICON_XS,
+                    theme.muted_foreground,
+                ))
                 .child(
                     div()
                         .flex_shrink_0()

@@ -126,7 +126,7 @@ fn header(theme: Theme, state: &AppState, now: i64, handlers: &LimitsHandlers) -
                     let cb = handlers.on_back.clone();
                     move |e, w, cx| cb(e, w, cx)
                 })
-                .child(icon_at(Icon::ArrowLeft, ICON_MD).text_color(theme.muted_foreground)),
+                .child(icon_at(Icon::ArrowLeft, ICON_MD, theme.muted_foreground)),
         )
         .child(
             div()
@@ -168,7 +168,7 @@ fn header(theme: Theme, state: &AppState, now: i64, handlers: &LimitsHandlers) -
                             let cb = handlers.on_refresh.clone();
                             move |e, w, cx| cb(e, w, cx)
                         })
-                        .child(icon_at(Icon::RefreshCw, ICON_XS).text_color(theme.muted_foreground))
+                        .child(icon_at(Icon::RefreshCw, ICON_XS, theme.muted_foreground))
                         .child(
                             div()
                                 .font_family(FONT_SANS)

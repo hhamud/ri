@@ -322,17 +322,15 @@ fn hunk_header(
         .focusable()
         .hover(|style| style.bg(theme.info.opacity(0.16)))
         .on_click(move |event, window, cx| handler(file.clone(), index, event, window, cx))
-        .child(
-            icon_at(
-                if folded {
-                    Icon::ChevronRight
-                } else {
-                    Icon::ChevronDown
-                },
-                ICON_XS,
-            )
-            .text_color(theme.info),
-        )
+        .child(icon_at(
+            if folded {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            },
+            ICON_XS,
+            theme.info,
+        ))
         .child(
             div()
                 .flex_1()
@@ -640,7 +638,7 @@ pub fn git_diff_panel(
         .py_2()
         .border_b_1()
         .border_color(theme.border)
-        .child(icon_at(Icon::FileText, ICON_MD).text_color(theme.info))
+        .child(icon_at(Icon::FileText, ICON_MD, theme.info))
         .child(
             div()
                 .flex_1()
@@ -677,7 +675,7 @@ pub fn git_diff_panel(
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.accent))
                     .on_click(move |e, w, cx| on_select_file(selected - 1, e, w, cx))
-                    .child(icon_at(Icon::ChevronLeft, ICON_MD).text_color(theme.muted_foreground)),
+                    .child(icon_at(Icon::ChevronLeft, ICON_MD, theme.muted_foreground)),
             )
         })
         .when(total > 1 && selected + 1 < total, |el| {
@@ -691,7 +689,7 @@ pub fn git_diff_panel(
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.accent))
                     .on_click(move |e, w, cx| on_select_file(selected + 1, e, w, cx))
-                    .child(icon_at(Icon::ChevronRight, ICON_MD).text_color(theme.muted_foreground)),
+                    .child(icon_at(Icon::ChevronRight, ICON_MD, theme.muted_foreground)),
             )
         })
         .child(
@@ -705,7 +703,7 @@ pub fn git_diff_panel(
                     let cb = on_close.clone();
                     move |e, w, cx| cb(e, w, cx)
                 })
-                .child(icon_at(Icon::X, ICON_MD).text_color(theme.muted_foreground)),
+                .child(icon_at(Icon::X, ICON_MD, theme.muted_foreground)),
         );
 
     // Which patch is on screen, and what the working tree has to say about
@@ -1094,8 +1092,8 @@ fn undo_history_section(
                             Icon::ChevronRight
                         },
                         ICON_XS,
-                    )
-                    .text_color(theme.muted_foreground),
+                        theme.muted_foreground,
+                    ),
                 )
                 .child(
                     div()
@@ -1190,8 +1188,8 @@ fn undo_history_section(
                                                         Icon::ChevronRight
                                                     },
                                                     ICON_XS,
-                                                )
-                                                .text_color(theme.muted_foreground),
+                                                    theme.muted_foreground,
+                                                ),
                                             )
                                             .child(
                                                 div()

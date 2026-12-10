@@ -126,7 +126,7 @@ pub fn settings_page(
                             let cb = handlers.on_back.clone();
                             move |e, w, cx| cb(e, w, cx)
                         })
-                        .child(icon_at(Icon::ArrowLeft, ICON_MD).text_color(theme.muted_foreground)),
+                        .child(icon_at(Icon::ArrowLeft, ICON_MD, theme.muted_foreground)),
                 )
                 .child(heading(theme, "Settings")),
         )

@@ -465,10 +465,7 @@ impl RiApp {
                                             cx,
                                         )
                                     }))
-                                    .child(
-                                        icon_at(Icon::X, ICON_MD)
-                                            .text_color(theme.muted_foreground),
-                                    ),
+                                    .child(icon_at(Icon::X, ICON_MD, theme.muted_foreground)),
                             ),
                     )
                     .child(
@@ -509,10 +506,7 @@ impl RiApp {
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.navigate_dir_picker(parent.clone(), cx)
                                 }))
-                                .child(
-                                    icon_at(Icon::ChevronLeft, ICON_MD)
-                                        .text_color(theme.muted_foreground),
-                                )
+                                .child(icon_at(Icon::ChevronLeft, ICON_MD, theme.muted_foreground))
                                 .child("Parent directory"),
                         )
                     })
@@ -649,8 +643,7 @@ impl RiApp {
                                         )
                                     }))
                                     .child(
-                                        icon_at(Icon::X, ICON_MD)
-                                            .text_color(theme.muted_foreground),
+                                        icon_at(Icon::X, ICON_MD, theme.muted_foreground),
                                     ),
                             ),
                     )
@@ -708,8 +701,7 @@ impl RiApp {
                                         this.navigate_ssh_picker(parent.clone(), cx)
                                     }))
                                     .child(
-                                        icon_at(Icon::ChevronLeft, ICON_MD)
-                                            .text_color(theme.muted_foreground),
+                                        icon_at(Icon::ChevronLeft, ICON_MD, theme.muted_foreground)
                                     )
                                     .child("Parent directory"),
                             )
@@ -1063,7 +1055,7 @@ impl RiApp {
                         div()
                             .flex_shrink_0()
                             .text_color(tint)
-                            .child(icon_at(icon, ICON_SM).text_color(tint)),
+                            .child(icon_at(icon, ICON_SM, tint)),
                     )
                     .child(
                         div()
@@ -1095,7 +1087,7 @@ impl RiApp {
                                 cx.stop_propagation();
                                 dismiss(id.clone(), event, window, cx);
                             })
-                            .child(icon_at(Icon::X, ICON_XS).text_color(theme.muted_foreground)),
+                            .child(icon_at(Icon::X, ICON_XS, theme.muted_foreground)),
                     )
             }))
             .when(extra > 0, |el| {

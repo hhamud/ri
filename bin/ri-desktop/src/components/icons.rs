@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui::{AssetSource, SharedString, Styled, Svg, px, svg};
+use gpui::{AssetSource, Hsla, SharedString, Styled, Svg, px, svg};
 
 pub const ICON_SM: f32 = 12.0;
 pub const ICON_XS: f32 = 14.0;
@@ -104,10 +104,11 @@ impl AssetSource for IconAssets {
     }
 }
 
-pub fn icon_at(kind: Icon, size: f32) -> Svg {
+pub fn icon_at(kind: Icon, size: f32, color: impl Into<Hsla>) -> Svg {
     svg()
         .path(SharedString::new_static(kind.asset_path()))
         .size(px(size))
+        .text_color(color)
 }
 
 #[cfg(test)]

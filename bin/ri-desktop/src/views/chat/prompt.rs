@@ -119,7 +119,11 @@ fn prompt_menu(
                     let menu_key = menu_key.clone();
                     move |event, window, cx| toggle(menu_key.clone(), event, window, cx)
                 })
-                .child(icon_at(Icon::MoreHorizontal, ICON_SM).text_color(theme.muted_foreground)),
+                .child(icon_at(
+                    Icon::MoreHorizontal,
+                    ICON_SM,
+                    theme.muted_foreground,
+                )),
         )
         .when(open, |el| {
             let entry_id = entry_id.clone();
@@ -234,13 +238,15 @@ fn attachment_chip(theme: Theme, name: &str, unavailable: bool) -> impl IntoElem
                 } else {
                     theme.brand
                 })
-                .child(
-                    icon_at(Icon::FileImage, ICON_SM).text_color(if unavailable {
+                .child(icon_at(
+                    Icon::FileImage,
+                    ICON_SM,
+                    if unavailable {
                         theme.destructive
                     } else {
                         theme.brand
-                    }),
-                ),
+                    },
+                )),
         )
         .child(
             div()
