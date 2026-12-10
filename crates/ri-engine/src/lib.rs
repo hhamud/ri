@@ -42,6 +42,7 @@ pub struct Engine {
     tool_registry: Arc<ToolRegistry>,
     model_config: ModelConfig,
     http_client: reqwest::Client,
+    transport: Arc<dyn crate::chatgpt_impl::transport::ChatTransport>,
 }
 
 impl Engine {
@@ -54,7 +55,10 @@ impl Engine {
         Self {
             tool_registry: Arc::new(tool_registry),
             model_config,
-            http_client,
+            http_client: http_client.clone(),
+            transport: Arc::new(crate::chatgpt_impl::transport::HttpTransport {
+                client: http_client,
+            }),
         }
     }
 
@@ -66,7 +70,28 @@ impl Engine {
         Self {
             tool_registry,
             model_config,
+            http_client: http_client.clone(),
+            transport: Arc::new(crate::chatgpt_impl::transport::HttpTransport {
+                client: http_client,
+            }),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_transport(
+        tool_registry: ToolRegistry,
+        model_config: ModelConfig,
+        transport: Arc<dyn crate::chatgpt_impl::transport::ChatTransport>,
+    ) -> Self {
+        let http_client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client");
+        Self {
+            tool_registry: Arc::new(tool_registry),
+            model_config,
             http_client,
+            transport,
         }
     }
 
@@ -137,6 +162,7 @@ impl Engine {
             tool_registry: &self.tool_registry,
             model_config: &self.model_config,
             http_client: &self.http_client,
+            transport: self.transport.as_ref(),
         }
     }
 

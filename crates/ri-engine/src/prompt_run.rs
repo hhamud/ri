@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use futures::{StreamExt, TryStreamExt};
+use futures::StreamExt;
 use ri_sdk::config::ModelConfig;
 use ri_sdk::content::ContentField;
 use ri_sdk::context::{TiktokenEstimator, TokenEstimator, WordCountEstimator};
@@ -25,6 +25,7 @@ pub struct EngineCtx<'a> {
     pub tool_registry: &'a ToolRegistry,
     pub model_config: &'a ModelConfig,
     pub http_client: &'a reqwest::Client,
+    pub(crate) transport: &'a dyn crate::chatgpt_impl::transport::ChatTransport,
 }
 
 impl EngineCtx<'_> {
@@ -124,7 +125,6 @@ impl EngineCtx<'_> {
 
         let mut tools = self.context().build_openai_tools();
         log::info!("tools_offered={}", tools.len());
-        let client = self.http_client.clone();
         let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
         let usage_model = active_model.clone();
         let usage_session_id = session_id.clone();
@@ -202,16 +202,19 @@ impl EngineCtx<'_> {
                 stream: Some(true),
             };
 
-            let (chatgpt, response) = match crate::chatgpt_impl::request::send_chat_request(
-                &client,
-                api_base.as_str(),
-                api_key_for_request.as_deref(),
-                self.model_config.chatgpt_origin.as_deref(),
-                &request_body,
-                &event_tx,
-                &cancel_token,
-            )
-            .await
+            let reply = match self
+                .transport
+                .send(
+                    crate::chatgpt_impl::transport::ChatTarget {
+                        api_base: api_base.as_str(),
+                        api_key: api_key_for_request.as_deref(),
+                        chatgpt_origin: self.model_config.chatgpt_origin.as_deref(),
+                    },
+                    &request_body,
+                    &event_tx,
+                    &cancel_token,
+                )
+                .await
             {
                 Ok(sent) => sent,
                 Err(error) => {
@@ -251,6 +254,9 @@ impl EngineCtx<'_> {
                 }
             };
 
+            let chatgpt = reply.chatgpt;
+            let frames = reply.frames;
+
             let mut accumulated_content = String::new();
             let mut accumulated_reasoning = String::new();
             let mut tool_calls_buffer: Vec<crate::tool_call_buffer::ToolCallBuffer> = Vec::new();
@@ -267,8 +273,8 @@ impl EngineCtx<'_> {
             let stream_result: Result<()> = async {
                 log::debug!("Starting to stream response...");
                 let mut chunk_count = 0;
-                let stream = response.bytes_stream().map_err(std::io::Error::other);
-                let events = ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(stream));
+                let events =
+                    ri_sdk::api::sse::decode(tokio_util::io::StreamReader::new(frames));
                 futures::pin_mut!(events);
                 let mut codex_stream = crate::chatgpt_impl::chatgpt::CodexStream::new();
                 let mut prev_artifact_content_len: HashMap<usize, usize> = HashMap::new();

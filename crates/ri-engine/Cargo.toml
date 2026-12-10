@@ -13,6 +13,7 @@ workspace = true
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = "0.22"
+bytes = "1"
 chrono = { workspace = true, features = ["serde"] }
 futures = { workspace = true }
 jsonwebtoken = { workspace = true }

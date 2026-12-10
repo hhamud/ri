@@ -1466,13 +1466,19 @@ mod compaction_tests {
         )
     }
 
-    fn sse_content(content: &str) -> String {
+    fn se_body(content: &str) -> String {
         format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n\
-             data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{}}},\"finish_reason\":null}}]}}\r\n\r\n\
+            "data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{}}},\"finish_reason\":null}}]}}\r\n\r\n\
              data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"mock\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\r\n\r\n\
              data: [DONE]\r\n\r\n",
             serde_json::to_string(content).unwrap()
+        )
+    }
+
+    fn sse_content(content: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n{}",
+            se_body(content)
         )
     }
 
@@ -1616,54 +1622,6 @@ mod compaction_tests {
         )
         .await
         .expect("the turn must terminate: the tool loop kept auto-continuing");
-        let mut events = Vec::new();
-        while let Ok(event) = rx.try_recv() {
-            events.push(event);
-        }
-        (result, events)
-    }
-
-    async fn run_prompt_with_ster(
-        api_url: &str,
-        steer_rx: &mut mpsc::UnboundedReceiver<String>,
-    ) -> (Result<String>, Vec<EngineEvent>) {
-        let workspace = tempfile::tempdir().expect("workspace");
-        let engine = Engine::new(
-            ToolRegistry::new(),
-            ModelConfig {
-                api_url: api_url.to_string(),
-                model: "mock-model".to_string(),
-                ..Default::default()
-            },
-        );
-        let (event_tx, mut rx) = mpsc::unbounded_channel();
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            engine.process_prompt(PromptExecutionRequest {
-                prompt: "hi".to_string(),
-                history: Vec::new(),
-                compacted_summary: None,
-                summarizer_override: None,
-                context_override: None,
-                api_key: None,
-                model_override: None,
-                provider_override: None,
-                persona_prompt: None,
-                api_url_override: None,
-                api_key_override: None,
-                max_tokens_override: None,
-                attachments: None,
-                supports_vision: false,
-                session_id: None,
-                thinking_level: None,
-                working_dir: workspace.path().to_path_buf(),
-                event_tx,
-                cancel_token: CancellationToken::new(),
-                steer_rx: Some(steer_rx),
-            }),
-        )
-        .await
-        .expect("a ster must not dead-end the turn");
         let mut events = Vec::new();
         while let Ok(event) = rx.try_recv() {
             events.push(event);
@@ -2137,44 +2095,125 @@ mod compaction_tests {
         assert_eq!(state.compactions, 1, "the refused request is folded anyway");
     }
 
+    struct ScriptedProvider {
+        seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>>,
+        ster: mpsc::UnboundedSender<String>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::chatgpt_impl::transport::ChatTransport for ScriptedProvider {
+        async fn send(
+            &self,
+            _target: crate::chatgpt_impl::transport::ChatTarget<'_>,
+            body: &crate::api_types::ChatCompletionRequest,
+            _event_tx: &mpsc::UnboundedSender<EngineEvent>,
+            _cancel_token: &CancellationToken,
+        ) -> Result<crate::chatgpt_impl::transport::ProviderReply> {
+            let index = {
+                let mut seen = self.seen.lock().await;
+                seen.push(body.clone());
+                seen.len()
+            };
+            let content = match index {
+                1 => {
+                    self.ster
+                        .send("TELL-ALPHA: take the other route".to_string())
+                        .unwrap();
+                    "first answer"
+                }
+                _ => "second answer",
+            };
+            Ok(crate::chatgpt_impl::transport::ProviderReply {
+                chatgpt: None,
+                frames: Box::pin(futures::stream::once(async move {
+                    Ok(bytes::Bytes::from(se_body(content)))
+                })),
+            })
+        }
+    }
+
+    async fn run_with_scripted_provider(
+        seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>>,
+        ster: mpsc::UnboundedSender<String>,
+        steer_rx: &mut mpsc::UnboundedReceiver<String>,
+    ) -> (Result<String>, Vec<EngineEvent>) {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let engine = Engine::with_transport(
+            ToolRegistry::new(),
+            ModelConfig {
+                api_url: "http://127.0.0.1:1/v1".to_string(),
+                model: "mock-model".to_string(),
+                ..Default::default()
+            },
+            Arc::new(ScriptedProvider { seen, ster }),
+        );
+        let (event_tx, mut rx) = mpsc::unbounded_channel();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            engine.process_prompt(PromptExecutionRequest {
+                prompt: "hi".to_string(),
+                history: Vec::new(),
+                compacted_summary: None,
+                summarizer_override: None,
+                context_override: None,
+                api_key: None,
+                model_override: None,
+                provider_override: None,
+                persona_prompt: None,
+                api_url_override: None,
+                api_key_override: None,
+                max_tokens_override: None,
+                attachments: None,
+                supports_vision: false,
+                session_id: None,
+                thinking_level: None,
+                working_dir: workspace.path().to_path_buf(),
+                event_tx,
+                cancel_token: CancellationToken::new(),
+                steer_rx: Some(steer_rx),
+            }),
+        )
+        .await
+        .expect("a ster must not dead-end the turn");
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        (result, events)
+    }
+
     #[tokio::test]
     async fn a_ster_landing_on_a_text_turn_asks_the_provider_again() {
-        if !require_loopback("a_ster_landing_on_a_text_turn_asks_the_provider_again") {
-            return;
-        }
         let (ster_tx, mut steer_rx) = mpsc::unbounded_channel();
-        let (url, bodies) = spawn_llm(move |index| {
-            if index == 1 {
-                let _ = ster_tx.send("TELL-ALPHA: take the other route".to_string());
-                sse_content("first answer")
-            } else {
-                sse_content("second answer")
-            }
-        })
-        .await;
+        let seen: Arc<Mutex<Vec<crate::api_types::ChatCompletionRequest>>> =
+            Arc::new(Mutex::new(Vec::new()));
 
-        let (result, events) = run_prompt_with_ster(&url, &mut steer_rx).await;
+        let (result, events) =
+            run_with_scripted_provider(seen.clone(), ster_tx, &mut steer_rx).await;
 
         assert_eq!(
             result.as_deref().ok(),
             Some("second answer"),
             "the stered turn must be the one that answers: {result:?}"
         );
-        let bodies = bodies.lock().await;
+        let seen = seen.lock().await;
         assert_eq!(
-            bodies.len(),
+            seen.len(),
             2,
             "a ster that lands on a text turn must ask the provider again"
         );
-        assert!(
-            bodies[1].contains("TELL-ALPHA"),
-            "the second request must carry the ster: {}",
-            bodies[1]
+        let second = seen[1].messages.last().expect("the ster is the message");
+        assert_eq!(
+            second.content.as_plain_text(),
+            Some("TELL-ALPHA: take the other route"),
+            "the second request must carry the ster"
         );
         assert!(
-            bodies[1].contains("first answer"),
-            "the turn the user stered stays in the transcript: {}",
-            bodies[1]
+            seen[1].messages.iter().any(|message| message
+                .content
+                .as_plain_text()
+                .is_some_and(|text| text == "first answer")),
+            "the turn the user stered stays in the transcript"
         );
         assert!(
             events.iter().any(|event| matches!(

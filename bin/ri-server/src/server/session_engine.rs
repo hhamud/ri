@@ -1511,6 +1511,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_ster_reaches_the_turn_that_is_running() {
+        let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
+        let (actor_tx, mut actor_rx) = mpsc::unbounded_channel();
+        let routed = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
+        let active_steer = Arc::new(tokio::sync::Mutex::new(None));
+        let _router = spawn_router(
+            prompt_rx,
+            actor_tx,
+            routed.clone(),
+            Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            active_steer.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let (ster_tx, mut ster_rx) = mpsc::unbounded_channel();
+        *active_steer.lock().await = Some(ster_tx);
+
+        prompt_tx
+            .send(stered_request("take the other route"))
+            .expect("router alive");
+
+        let delivered = tokio::time::timeout(std::time::Duration::from_secs(5), ster_rx.recv())
+            .await
+            .expect("a ster must reach the running turn")
+            .expect("ster channel open");
+        assert_eq!(delivered, "take the other route");
+        assert!(
+            actor_rx.try_recv().is_err(),
+            "a delivered ster never becomes a second turn"
+        );
+        assert!(contents(&*routed.lock().await).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_ster_after_the_door_closes_leaves_the_channel_empty() {
+        let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
+        let (actor_tx, mut actor_rx) = mpsc::unbounded_channel();
+        let (ster_tx, mut ster_rx) = mpsc::unbounded_channel();
+        let active_steer = Arc::new(tokio::sync::Mutex::new(Some(ster_tx)));
+        let _router = spawn_router(
+            prompt_rx,
+            actor_tx,
+            Arc::new(tokio::sync::Mutex::new(VecDeque::new())),
+            Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            active_steer.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+
+        *active_steer.lock().await = None;
+        prompt_tx
+            .send(stered_request("after the door"))
+            .expect("router alive");
+
+        let forwarded = tokio::time::timeout(std::time::Duration::from_secs(5), actor_rx.recv())
+            .await
+            .expect("a closed door must not swallow the ster")
+            .expect("actor channel open");
+        assert_eq!(forwarded.content, "after the door");
+        assert!(
+            ster_rx.try_recv().is_err(),
+            "the turn that finished drains nothing"
+        );
+    }
+
+    #[tokio::test]
     async fn a_routed_follow_up_wakes_the_engine() {
         let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
         let (actor_tx, mut actor_rx) = mpsc::unbounded_channel();
