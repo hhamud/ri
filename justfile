@@ -125,12 +125,12 @@ test-all:
     cargo test -p ri-sdk -p ri-session -p ri-engine -p ri-cage-abi -p ri-cage-worker
     cargo test -p ri-cage {{cage_features}} --lib
     cargo test -p ri-server {{server_features}} --lib
-    {{desktop_cargo}} test -p ri-desktop --lib
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} test -p ri-desktop --lib
 
 # Run ri-desktop unit tests and type-check all desktop targets
 desktop-check:
-    {{desktop_cargo}} test -p ri-desktop --lib
-    {{desktop_cargo}} check -p ri-desktop --all-targets
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} test -p ri-desktop --lib
+    CARGO_TARGET_DIR=target/desktop-check {{desktop_cargo}} check -p ri-desktop --all-targets
     CARGO_TARGET_DIR=target/desktop-clippy {{desktop_cargo}} clippy --locked -p ri-desktop --all-targets -- -D warnings
 
 # Format all workspace Rust crates with rustfmt
