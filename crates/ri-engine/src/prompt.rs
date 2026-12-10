@@ -50,12 +50,14 @@ impl Engine {
         compacted_summary: Option<String>,
         history: Vec<ri_sdk::session::ChatMessageWrapper>,
         supports_vision: bool,
+        reasoning_passback: crate::context::ReasoningPassback,
     ) -> Vec<crate::api_types::ChatMessage> {
         self.context_ctx().build_initial_messages(
             system_prompt,
             compacted_summary,
             history,
             supports_vision,
+            reasoning_passback,
         )
     }
 

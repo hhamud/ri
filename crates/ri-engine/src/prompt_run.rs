@@ -96,11 +96,26 @@ impl EngineCtx<'_> {
 
         tool_context.provider_name = provider_override.clone();
 
+        let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
+        let usage_model = active_model.clone();
+        let usage_session_id = session_id.clone();
+        let mut tools = self.context().build_openai_tools();
+        log::info!("tools_offered={}", tools.len());
+        let reasoning_effort = thinking_level
+            .and_then(|level| level.reasoning_effort_for_model(&active_model))
+            .map(str::to_string);
+        let reasoning_passback = crate::context::ReasoningPassback::for_request(
+            &api_base,
+            reasoning_effort.is_some(),
+            !tools.is_empty(),
+        );
+
         let mut messages = self.context().build_initial_messages(
             system_prompt,
             compacted_summary.clone(),
             history,
             supports_vision,
+            reasoning_passback,
         );
         let mut compaction_state = CompactionState {
             summary: compacted_summary,
@@ -122,12 +137,7 @@ impl EngineCtx<'_> {
             reasoning_content: None,
         });
 
-        let mut tools = self.context().build_openai_tools();
-        log::info!("tools_offered={}", tools.len());
         let client = self.http_client.clone();
-        let active_model = model_override.unwrap_or_else(|| self.model_config.model.clone());
-        let usage_model = active_model.clone();
-        let usage_session_id = session_id.clone();
         let mut total_tokens = TokenUsage {
             prompt_tokens: 0,
             completion_tokens: 0,
@@ -173,9 +183,11 @@ impl EngineCtx<'_> {
             )
             .await?;
 
+            let mut wire_messages = messages.clone();
+            reasoning_passback.apply(&mut wire_messages);
             let request_body = crate::api_types::ChatCompletionRequest {
                 model: active_model.clone(),
-                messages: messages.clone(),
+                messages: wire_messages,
                 tools: if tools.is_empty() {
                     None
                 } else {
@@ -189,9 +201,7 @@ impl EngineCtx<'_> {
                 parallel_tool_calls: if tools.is_empty() { None } else { Some(true) },
                 max_tokens: max_tokens_override.or(self.model_config.max_tokens),
                 temperature: self.model_config.temperature.map(|t| t as f64),
-                reasoning_effort: thinking_level
-                    .and_then(|l| l.reasoning_effort_for_model(&active_model))
-                    .map(|s| s.to_string()),
+                reasoning_effort: reasoning_effort.clone(),
                 stream: Some(true),
             };
 
