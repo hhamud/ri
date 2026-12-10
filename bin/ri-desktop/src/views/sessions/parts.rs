@@ -2,12 +2,6 @@ use super::*;
 use crate::callbacks::ClickHandler;
 use chrono::Timelike;
 
-pub(super) struct WorkspaceGroup {
-    pub(super) name: String,
-    pub(super) path: String,
-    pub(super) sessions: Vec<SessionGroup>,
-}
-
 #[derive(Clone)]
 pub(super) struct SessionGroup {
     pub(super) parent: SessionSummaryData,
@@ -32,14 +26,6 @@ impl SessionGroup {
             n => format!("{n} running"),
         };
         format!("{total} {noun} · {activity}")
-    }
-
-    fn matches(&self, workspace: Option<&str>, query: &str) -> bool {
-        matches_query(&self.parent, workspace, query)
-            || self
-                .children
-                .iter()
-                .any(|child| matches_query(child, workspace, query))
     }
 }
 
@@ -93,71 +79,6 @@ pub(super) fn nest_sessions(sessions: &[SessionSummaryData]) -> Vec<SessionGroup
                 .unwrap_or_default(),
         })
         .collect()
-}
-
-pub(super) fn group_sessions_at(
-    state: &AppState,
-    sessions: &[SessionGroup],
-    query: &str,
-    now: DateTime<chrono::FixedOffset>,
-) -> Vec<(String, WorkspaceGroup)> {
-    let workspace_by_id: std::collections::HashMap<&str, &WorkspaceSummary> = state
-        .workspaces
-        .iter()
-        .map(|w| (w.id.as_str(), w))
-        .collect();
-    let mut grouped: BTreeMap<String, WorkspaceGroup> = BTreeMap::new();
-    for s in sessions {
-        let wid_str = if s.parent.workspace_id.is_empty() {
-            GENERAL_WORKSPACE
-        } else {
-            s.parent.workspace_id.as_str()
-        };
-        let ws = workspace_by_id.get(wid_str).copied();
-        let name = ws.map(|w| w.name.as_str()).unwrap_or_else(|| {
-            if wid_str == GENERAL_WORKSPACE {
-                "General"
-            } else {
-                wid_str
-            }
-        });
-        if !query.is_empty() && !s.matches(Some(name), query) {
-            continue;
-        }
-        grouped
-            .entry(wid_str.to_string())
-            .or_insert_with(|| WorkspaceGroup {
-                name: name.to_string(),
-                path: ws.map(|w| w.root_dir.clone()).unwrap_or_default(),
-                sessions: Vec::new(),
-            })
-            .sessions
-            .push(s.clone());
-    }
-    for w in &state.workspaces {
-        if !query.is_empty()
-            && !w.name.to_lowercase().contains(query)
-            && !w.root_dir.to_lowercase().contains(query)
-            && !grouped.contains_key(&w.id)
-        {
-            continue;
-        }
-        grouped
-            .entry(w.id.clone())
-            .or_insert_with(|| WorkspaceGroup {
-                name: w.name.clone(),
-                path: w.root_dir.clone(),
-                sessions: Vec::new(),
-            });
-    }
-    let offset = *now.offset();
-    let mut groups: Vec<(String, WorkspaceGroup)> = grouped.into_iter().collect();
-    for (_, group) in &mut groups {
-        group.sessions.sort_by_cached_key(|session| {
-            std::cmp::Reverse(parse_ts_with_offset(&session.parent.created_at, offset))
-        });
-    }
-    groups
 }
 
 #[cfg(test)]
@@ -221,18 +142,34 @@ pub(super) fn session_in_active_list(
         && chosen_workspace.is_none_or(|id| session_in_workspace(&session.workspace_id, id))
 }
 
-pub(super) fn is_folder(id: &str, path: &str) -> bool {
-    id != GENERAL_WORKSPACE && !path.trim().is_empty()
+pub(super) fn same_workspace(a: &str, b: &str) -> bool {
+    session_in_workspace(a, b) && session_in_workspace(b, a)
 }
 
-pub(super) fn kicker(theme: Theme, text: &'static str) -> impl IntoElement {
-    div()
-        .mt(px(8.))
-        .mb(px(4.))
-        .px(px(18.))
-        .text_size(px(SECTION_LABEL))
-        .text_color(theme.faint)
-        .child(text)
+pub(super) fn workspace_entries(state: &AppState) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = state
+        .workspaces
+        .iter()
+        .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+        .collect();
+    if !entries
+        .iter()
+        .any(|(id, _)| id.is_empty() || id == GENERAL_WORKSPACE)
+    {
+        entries.push((GENERAL_WORKSPACE.to_string(), "General".to_string()));
+    }
+    entries
+}
+
+pub(super) fn workspace_running(sessions: &[SessionSummaryData], workspace_id: &str) -> usize {
+    sessions
+        .iter()
+        .filter(|session| {
+            !session.is_archived
+                && session.run_state.is_running()
+                && session_in_workspace(&session.workspace_id, workspace_id)
+        })
+        .count()
 }
 
 pub(super) fn day_label(theme: Theme, text: String) -> impl IntoElement {
@@ -303,33 +240,6 @@ pub(super) fn header_hit(
         .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
         .on_click(move |e, w, cx| on_click(e, w, cx))
         .child(icon)
-}
-
-pub(super) fn hover_hit(
-    id: String,
-    theme: Theme,
-    on_click: ClickHandler,
-    label: &'static str,
-) -> impl IntoElement {
-    div()
-        .id(id.clone())
-        .debug_selector({
-            let selector = id.clone();
-            move || selector
-        })
-        .h(px(16.))
-        .px(px(4.))
-        .flex_shrink_0()
-        .rounded(px(4.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(SECTION_LABEL))
-        .text_color(theme.muted_foreground)
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
-        .on_click(move |e, w, cx| on_click(e, w, cx))
-        .child(label)
 }
 
 pub(super) fn workspace_name(

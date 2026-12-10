@@ -313,22 +313,17 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             model_highlight: 0,
             thinking_menu_open: false,
             header_menu_open: false,
+            new_menu_open: false,
             access_menu_open: false,
             file_sort_menu_open: false,
             file_menu: None,
             session_menu: None,
             ..state
         },
-        ChatAction::ToggleWorkspaceCollapsed { workspace_id } => {
-            let mut collapsed_workspaces = state.collapsed_workspaces;
-            if !collapsed_workspaces.remove(&workspace_id) {
-                collapsed_workspaces.insert(workspace_id);
-            }
-            AppState {
-                collapsed_workspaces,
-                ..state
-            }
-        }
+        ChatAction::ToggleNewMenu => AppState {
+            new_menu_open: !state.new_menu_open,
+            ..state
+        },
         ChatAction::ToggleSubagentsCollapsed { parent_id } => {
             let mut collapsed_subagents = state.collapsed_subagents;
             if !collapsed_subagents.remove(&parent_id) {
@@ -691,9 +686,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
 }
 
 pub(super) fn adopt_workspace(mut state: AppState, workspace_id: String) -> AppState {
-    state
-        .collapsed_workspaces
-        .remove(crate::state::PROJECTS_LIST_KEY);
     let keep = state
         .active_session_id
         .as_ref()

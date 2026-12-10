@@ -607,7 +607,7 @@ pub struct AppState {
     pub model_highlight: usize,
     pub thinking_menu_open: bool,
     pub header_menu_open: bool,
-    pub collapsed_workspaces: HashSet<String>,
+    pub new_menu_open: bool,
     pub collapsed_subagents: HashSet<String>,
     pub wrap_diffs: bool,
     pub diff_whitespace: bool,
@@ -784,8 +784,6 @@ impl SettingsSection {
     }
 }
 
-pub const PROJECTS_LIST_KEY: &str = "\u{0}all-projects";
-
 pub fn session_in_workspace(session_workspace_id: &str, chosen: &str) -> bool {
     let general = |id: &str| id.is_empty() || id == "general";
     if general(chosen) {
@@ -868,7 +866,7 @@ impl Default for AppState {
             model_highlight: 0,
             thinking_menu_open: false,
             header_menu_open: false,
-            collapsed_workspaces: HashSet::new(),
+            new_menu_open: false,
             collapsed_subagents: HashSet::new(),
             wrap_diffs: false,
             diff_whitespace: false,

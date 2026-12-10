@@ -49,7 +49,7 @@ fn p1_titlebar_controls_clear_the_window_buttons(cx: &mut TestAppContext) {
                 &[
                     "close-drawer",
                     "previous-session",
-                    "new-session",
+                    "new-menu",
                     "go-chat",
                     "open-files",
                     "theme",

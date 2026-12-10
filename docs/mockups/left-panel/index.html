@@ -32,13 +32,13 @@
 
   <div class="cards">
     <a class="card" href="variant-a.html">
-      <span class="tagline">Recommended</span>
+      <span class="tagline">Alternative</span>
       <h3>A · Live sections</h3>
       <p>One list, grouped by workspace, always. The two modes disappear: scoping to a workspace is a picker, not a hidden sentinel. Sections with a running session open themselves, collapsed headers keep a green dot, and a "2 running" pill filters to live work.</p>
       <span class="meta"><span>~1 redraw of the drawer</span><span>removes PROJECTS_LIST_KEY</span></span>
     </a>
     <a class="card" href="variant-b.html">
-      <span class="tagline">Most visible tracking</span>
+      <span class="tagline">Chosen</span>
       <h3>B · Workspace rail</h3>
       <p>A 46px rail of workspace badges sits left of the session column, so every workspace and its activity is on screen at all times. The column underneath shows one workspace, day-grouped, exactly as today.</p>
       <span class="meta"><span>costs 46px of width</span><span>rail needs its own badge alphabet</span></span>
@@ -53,13 +53,13 @@
 
   <div class="notes">
     <div>
-      <h2>What the panel does today</h2>
+      <h2>What the panel did before variant B</h2>
       <ul>
-        <li>It draws one of two layouts, never both: the day-grouped view of the active workspace, or "All projects". The choice is a sentinel key stored in <code>collapsed_workspaces</code> (<code>state/model.rs:787</code>, read at <code>views/sessions/mod.rs:91</code>).</li>
-        <li>In the workspace view, <code>session_in_active_list</code> (<code>parts.rs:216</code>) drops every session outside the current workspace, so a run started in <code>acme-web</code> is invisible while you work in <code>ri</code>.</li>
-        <li>A workspace row shows one number — the total (<code>rows.rs:356</code>). It never says how many of those are running, and it looks identical whether or not work is happening inside.</li>
-        <li>Creating things costs five full-width rows: New session, New Full Computer session, New workspace, Add over SSH, Add repository (<code>rows.rs:467–583</code>). Three of them begin with a bare <code>+</code>.</li>
-        <li>A session row only names its workspace when it is archived (<code>rows/session.rs:48</code>), and the drawer is handed a search field it never renders: <code>let query = String::new()</code> at <code>mod.rs:81</code>.</li>
+        <li>It draws one of two layouts, never both: the day-grouped view of the active workspace, or "All projects". The choice is a sentinel key stored in <code>collapsed_workspaces</code>, read by the drawer before it decides which layout to build.</li>
+        <li>In the workspace view, <code>session_in_active_list</code> drops every session outside the current workspace, so a run started in <code>acme-web</code> is invisible while you work in <code>ri</code>.</li>
+        <li>A workspace row shows one number — the total. It never says how many of those are running, and it looks identical whether or not work is happening inside.</li>
+        <li>Creating things costs five full-width rows: New session, New Full Computer session, New workspace, Add over SSH, Add repository. Three of them begin with a bare <code>+</code>.</li>
+        <li>A session row only names its workspace when it is archived, and the drawer is handed a search field it never renders: <code>let query = String::new()</code>.</li>
       </ul>
     </div>
     <div>
@@ -68,15 +68,15 @@
         <li><code>SessionSummaryData</code> already carries what the running signals need: <code>run_state</code>, <code>workspace_id</code>, <code>is_pinned</code>, <code>parent_session_id</code>.</li>
         <li>The <code>ready</code> marker in A and C needs one new field: the time a run finished (<code>finished_at</code>) or the last time the user opened the session. Without it "finished while you were away" cannot be told from "idle for a week".</li>
         <li><code>WorkspaceSummary</code> has <code>session_count</code>, <code>open_todo_count</code> and <code>due_todo_count</code> but no order and no pin: a reorderable rail needs <code>position</code> on the workspace record.</li>
-        <li>The workspace picker in A wants the workspace kind (folder, chat-only, SSH, GitHub) to draw the right badge; today that is inferred from <code>is_folder(id, path)</code> (<code>parts.rs:224</code>) and <code>ssh_command</code>.</li>
+        <li>The workspace picker in A wants the workspace kind (folder, chat-only, SSH, GitHub) to draw the right badge; today that is inferred from <code>is_folder(id, path)</code> and <code>ssh_command</code>. B's rail does not need it, so the helper went with this change.</li>
       </ul>
     </div>
     <div>
-      <h2>Where I would land</h2>
+      <h2>Where this landed</h2>
       <ul>
-        <li><strong>A</strong>, then borrow B's rail only if the workspace count stays above roughly six — at four, sections already fit without scrolling.</li>
-        <li>A is also the direction that deletes code: no mode switch, no sentinel key, no five-row creation block, no duplicate workspace-name plumbing for archived rows.</li>
-        <li>Both A and C need the same three primitives first: a creation menu, a running count per workspace, and a scope value that is a real <code>Option&lt;WorkspaceId&gt;</code> instead of a magic string.</li>
+        <li><strong>B shipped</strong>: the rail answers "what else is running" without a mode, and the column keeps the day headers that A gives up in the all-workspaces view.</li>
+        <li>A's live sections stay the alternative if the workspace count drops back to four or so, where the rail's 46px costs more than it saves.</li>
+        <li>Both A and C wanted a scope value that is a real <code>Option&lt;WorkspaceId&gt;</code> instead of a magic string. B got that: <code>active_workspace_id</code> is the scope, and <code>None</code> is every workspace.</li>
       </ul>
     </div>
     <div>

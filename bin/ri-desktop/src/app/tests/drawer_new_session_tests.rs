@@ -5,7 +5,7 @@ use ri_sdk::protocol::{
 
 use super::super::{RiApp, bind_app_keys};
 use crate::platform::config::BootstrapConfig;
-use crate::state::{AppPage, ChatAction, ConnectionStatus, MessageRole, PROJECTS_LIST_KEY};
+use crate::state::{AppPage, ChatAction, ConnectionStatus, MessageRole};
 use crate::transport::{TransportEvent, TransportHandle};
 
 fn workspace(id: &str, name: &str) -> WorkspaceSummary {
@@ -76,15 +76,6 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
         .unwrap_or_else(|| panic!("missing rendered control {id}"));
     cx.simulate_mouse_move(bounds.center(), None, Modifiers::default());
     cx.simulate_click(bounds.center(), Modifiers::default());
-    cx.run_until_parked();
-}
-
-fn hover(cx: &mut VisualTestContext, id: &'static str) {
-    cx.run_until_parked();
-    let bounds = cx
-        .debug_bounds(id)
-        .unwrap_or_else(|| panic!("missing rendered control {id}"));
-    cx.simulate_mouse_move(bounds.center(), None, Modifiers::default());
     cx.run_until_parked();
 }
 
@@ -159,19 +150,9 @@ fn load(desktop: &Desktop, cx: &mut VisualTestContext) {
     );
 }
 
-fn open_projects(cx: &mut VisualTestContext) {
-    click(cx, "all-projects");
-}
-
-fn choose(cx: &mut VisualTestContext, id: &'static str) {
-    open_projects(cx);
-    click(cx, id);
-}
-
-fn collapsed(desktop: &Desktop, cx: &mut VisualTestContext) -> std::collections::HashSet<String> {
-    cx.read_entity(&desktop.app, |app, _| {
-        app.state.collapsed_workspaces.clone()
-    })
+fn create_from_menu(cx: &mut VisualTestContext) {
+    click(cx, "new-menu");
+    click(cx, "menu-new-session");
 }
 
 fn active_workspace(desktop: &Desktop, cx: &mut VisualTestContext) -> Option<String> {
@@ -180,6 +161,10 @@ fn active_workspace(desktop: &Desktop, cx: &mut VisualTestContext) -> Option<Str
 
 fn active_session(desktop: &Desktop, cx: &mut VisualTestContext) -> Option<String> {
     cx.read_entity(&desktop.app, |app, _| app.state.active_session_id.clone())
+}
+
+fn menu_open(desktop: &Desktop, cx: &mut VisualTestContext) -> bool {
+    cx.read_entity(&desktop.app, |app, _| app.state.new_menu_open)
 }
 
 fn top(cx: &mut VisualTestContext, id: &'static str) -> f32 {
@@ -204,44 +189,41 @@ fn ascending(cx: &mut VisualTestContext, ids: &[&'static str]) {
 }
 
 #[gpui::test]
-fn p1_placement_precedes_the_card_list_and_archived(cx: &mut TestAppContext) {
+fn p1_header_precedes_the_rail_and_the_list(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
 
-    assert!(!collapsed(&desktop, cx).contains(PROJECTS_LIST_KEY));
-    assert!(mounted(cx, "new-session-top"));
+    assert!(mounted(cx, "workspace-rail"));
+    assert!(mounted(cx, "rail-new-workspace"));
+    assert!(mounted(cx, "rail-proj-a"));
+    assert!(!mounted(cx, "new-session-in-proj-a"));
     ascending(
         cx,
-        &[
-            "new-session-top",
-            "all-projects",
-            "sess-g",
-            "archived-section",
-        ],
+        &["new-menu", "workspace-rail", "sess-a", "archived-section"],
     );
 
-    choose(cx, "choose-proj-b");
+    click(cx, "rail-proj-b");
     assert_eq!(active_workspace(&desktop, cx).as_deref(), Some("proj-b"));
-    assert!(mounted(cx, "new-session-top"));
+    assert!(mounted(cx, "new-session-in-proj-b"));
     ascending(
         cx,
         &[
-            "new-session-top",
-            "all-projects",
+            "new-menu",
+            "new-session-in-proj-b",
             "sess-b",
             "archived-section",
         ],
     );
 
-    choose(cx, "choose-proj-c");
-    assert!(mounted(cx, "new-session-top"));
+    click(cx, "rail-proj-c");
+    assert!(mounted(cx, "new-session-in-proj-c"));
     assert!(mounted(cx, "drawer-empty-active"));
     assert!(!mounted(cx, "sess-b"));
     ascending(
         cx,
         &[
-            "new-session-top",
-            "all-projects",
+            "new-menu",
+            "new-session-in-proj-c",
             "drawer-empty-active",
             "archived-section",
         ],
@@ -249,36 +231,43 @@ fn p1_placement_precedes_the_card_list_and_archived(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn p2_projects_list_has_no_new_session_row(cx: &mut TestAppContext) {
+fn p2_the_menu_is_the_only_creation_path(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    open_projects(cx);
 
-    assert!(collapsed(&desktop, cx).contains(PROJECTS_LIST_KEY));
-    assert!(!mounted(cx, "new-session-top"));
-    assert!(!mounted(cx, "new-session-in-proj-a"));
-    assert!(!mounted(cx, "new-session-in-proj-b"));
-    assert!(!mounted(cx, "new-session-in-proj-c"));
-    assert!(!mounted(cx, "new-session-in-general"));
+    assert!(!menu_open(&desktop, cx));
+    assert!(!mounted(cx, "creation-menu"));
+    assert!(!mounted(cx, "menu-new-session"));
+    assert!(!mounted(cx, "menu-new-workspace"));
+    assert!(!mounted(cx, "menu-new-github"));
+    assert!(!mounted(cx, "menu-new-ssh"));
 
-    hover(cx, "toggle-proj-b");
-    assert!(mounted(cx, "new-in-proj-b"));
-    assert!(!mounted(cx, "new-session-in-proj-b"));
+    click(cx, "new-menu");
+    assert!(menu_open(&desktop, cx));
+    assert!(mounted(cx, "creation-menu"));
+    assert!(mounted(cx, "menu-new-session"));
+    assert!(mounted(cx, "menu-new-workspace"));
+    assert!(mounted(cx, "menu-new-github"));
+    assert!(mounted(cx, "menu-new-ssh"));
 
-    click(cx, "toggle-proj-b");
-    assert!(!mounted(cx, "new-session-in-proj-b"));
-    assert!(!mounted(cx, "new-session-top"));
-
-    click(cx, "toggle-proj-b");
-    click(cx, "choose-proj-b");
-    assert!(mounted(cx, "new-session-top"));
+    desktop.transport.take_recorded();
+    click(cx, "menu-new-session");
+    assert_eq!(
+        create_commands(&desktop.transport),
+        vec![CreateTarget::General]
+    );
+    assert!(
+        !menu_open(&desktop, cx),
+        "the menu closes behind the choice it sent"
+    );
+    assert!(!mounted(cx, "creation-menu"));
 }
 
 #[gpui::test]
 fn p3_targets_the_workspace_the_card_names(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    choose(cx, "choose-proj-b");
+    click(cx, "rail-proj-b");
     dispatch(
         &desktop.app,
         cx,
@@ -293,10 +282,9 @@ fn p3_targets_the_workspace_the_card_names(cx: &mut TestAppContext) {
             page: AppPage::Settings,
         },
     );
-    let before = collapsed(&desktop, cx);
     desktop.transport.take_recorded();
 
-    click(cx, "new-session-top");
+    click(cx, "new-session-in-proj-b");
 
     assert_eq!(
         create_commands(&desktop.transport),
@@ -308,25 +296,22 @@ fn p3_targets_the_workspace_the_card_names(cx: &mut TestAppContext) {
         cx.read_entity(&desktop.app, |app, _| app.state.page),
         AppPage::Chat
     );
-    assert_eq!(
-        collapsed(&desktop, cx),
-        before,
-        "the click must not collapse or reopen anything"
-    );
 
-    choose(cx, "choose-proj-a");
+    click(cx, "rail-proj-a");
     desktop.transport.take_recorded();
-    click(cx, "new-session-top");
+    click(cx, "new-session-in-proj-a");
     assert_eq!(
         create_commands(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
     );
 
-    assert!(mounted(cx, "new-session"));
+    assert!(mounted(cx, "new-menu"));
     desktop.transport.take_recorded();
-    click(cx, "new-session");
-    let from_header = create_commands(&desktop.transport);
-    assert_eq!(from_header, vec![CreateTarget::Workspace("proj-a".into())]);
+    create_from_menu(cx);
+    assert_eq!(
+        create_commands(&desktop.transport),
+        vec![CreateTarget::Workspace("proj-a".into())]
+    );
 }
 
 #[gpui::test]
@@ -335,17 +320,22 @@ fn p4_unbound_views_issue_a_plain_new_session(cx: &mut TestAppContext) {
     load(&desktop, cx);
 
     assert_eq!(active_workspace(&desktop, cx), None);
+    assert!(!mounted(cx, "new-session-in-proj-a"));
+    assert!(!mounted(cx, "new-session-in-proj-b"));
+    assert!(!mounted(cx, "new-session-in-proj-c"));
+    assert!(!mounted(cx, "new-session-in-general"));
     desktop.transport.take_recorded();
-    click(cx, "new-session-top");
+    create_from_menu(cx);
     assert_eq!(
         create_commands(&desktop.transport),
         vec![CreateTarget::General]
     );
 
-    choose(cx, "choose-general");
+    click(cx, "rail-general");
     assert_eq!(active_workspace(&desktop, cx).as_deref(), Some("general"));
+    assert!(!mounted(cx, "new-session-in-general"));
     desktop.transport.take_recorded();
-    click(cx, "new-session-top");
+    create_from_menu(cx);
     assert_eq!(
         create_commands(&desktop.transport),
         vec![CreateTarget::General]
@@ -376,7 +366,7 @@ fn transcript(
 fn p5_reply_adopts_the_session_created_here(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    choose(cx, "choose-proj-b");
+    click(cx, "rail-proj-b");
     dispatch(
         &desktop.app,
         cx,
@@ -404,7 +394,7 @@ fn p5_reply_adopts_the_session_created_here(cx: &mut TestAppContext) {
     );
     desktop.transport.take_recorded();
 
-    click(cx, "new-session-top");
+    create_from_menu(cx);
     assert_eq!(
         create_commands(&desktop.transport),
         vec![CreateTarget::Workspace("proj-b".into())]
@@ -446,57 +436,89 @@ fn assert_px(actual: f32, expected: f32, what: &str) {
     );
 }
 
+fn left(bounds: &gpui::Bounds<gpui::Pixels>) -> f32 {
+    f32::from(bounds.origin.x)
+}
+
+fn right(bounds: &gpui::Bounds<gpui::Pixels>) -> f32 {
+    left(bounds) + f32::from(bounds.size.width)
+}
+
+fn top_of(bounds: &gpui::Bounds<gpui::Pixels>) -> f32 {
+    f32::from(bounds.origin.y)
+}
+
+fn bottom(bounds: &gpui::Bounds<gpui::Pixels>) -> f32 {
+    top_of(bounds) + f32::from(bounds.size.height)
+}
+
 #[gpui::test]
-fn p6_presents_as_the_drawers_action_row(cx: &mut TestAppContext) {
+fn p6_the_rail_frames_the_column_it_scopes(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-
-    open_projects(cx);
-    assert!(mounted(cx, "new-workspace"));
-    assert!(mounted(cx, "github-project"));
-    let siblings = [bounds(cx, "new-workspace"), bounds(cx, "github-project")];
-
-    click(cx, "all-projects");
-    assert!(mounted(cx, "new-session-top"));
+    click(cx, "rail-proj-b");
     assert!(mounted(cx, "sess-b"));
-    let row = bounds(cx, "new-session-top");
 
-    assert_px(f32::from(row.size.height), 32., "New session chip height");
-    let listed = bounds(cx, "sess-b");
+    let rail = bounds(cx, "workspace-rail");
+    let new_workspace = bounds(cx, "rail-new-workspace");
+    let badge = bounds(cx, "rail-proj-b");
+    let header_plus = bounds(cx, "new-menu");
+    let column_plus = bounds(cx, "new-session-in-proj-b");
+    let row = bounds(cx, "sess-b");
+
+    assert_px(f32::from(rail.size.width), 46., "workspace rail width");
+    assert_px(f32::from(badge.size.width), 32., "rail badge width");
+    assert_px(f32::from(badge.size.height), 32., "rail badge height");
     assert_px(
-        f32::from(row.origin.x),
-        f32::from(listed.origin.x),
-        "New session chip left edge against the session list's rows",
+        left(&new_workspace),
+        left(&badge),
+        "the new-workspace badge shares the rail's column",
     );
-    assert_px(
-        f32::from(row.size.width),
-        f32::from(listed.size.width),
-        "New session chip width against the session list's rows",
+    assert!(
+        left(&new_workspace) >= left(&rail) && right(&new_workspace) <= right(&rail),
+        "the new-workspace badge stays inside the rail: {new_workspace:?} in {rail:?}"
     );
 
-    for other in siblings {
-        assert_px(
-            f32::from(row.origin.x),
-            f32::from(other.origin.x),
-            "New session chip left edge against the projects list's action rows",
-        );
-        assert_px(
-            f32::from(row.size.width),
-            f32::from(other.size.width),
-            "New session chip width against the projects list's action rows",
-        );
-        assert_px(
-            f32::from(row.size.height),
-            f32::from(other.size.height),
-            "New session chip height against the projects list's action rows",
-        );
-    }
+    assert!(
+        right(&badge) <= left(&column_plus),
+        "the rail badge ends at {} and the column header starts at {}",
+        right(&badge),
+        left(&column_plus)
+    );
+    assert!(
+        right(&badge) <= left(&row),
+        "the rail badge ends at {} and the first session row starts at {}",
+        right(&badge),
+        left(&row)
+    );
 
-    let icon = bounds(cx, "new-session-top-icon");
-    let card = bounds(cx, "all-projects");
-    assert_px(
-        f32::from(icon.origin.x),
-        f32::from(card.origin.x),
-        "New session icon register against the workspace card's rows",
+    assert!(
+        bottom(&header_plus) <= top_of(&rail),
+        "the + control at {} sits in the header band above the rail at {}",
+        bottom(&header_plus),
+        top_of(&rail)
+    );
+    assert!(
+        bottom(&header_plus) <= top_of(&column_plus),
+        "the + control at {} sits above the column header at {}",
+        bottom(&header_plus),
+        top_of(&column_plus)
+    );
+    assert!(
+        left(&header_plus) >= right(&rail),
+        "the + control at {} is a header control, not a rail badge at {}",
+        left(&header_plus),
+        right(&rail)
+    );
+
+    assert!(
+        bottom(&column_plus) <= top_of(&row),
+        "the column header at {} sits above the first session row at {}",
+        bottom(&column_plus),
+        top_of(&row)
+    );
+    assert!(
+        left(&column_plus) >= left(&row) && right(&column_plus) <= right(&row),
+        "the column header sits over the rows it scopes: {column_plus:?} against {row:?}"
     );
 }

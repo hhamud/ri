@@ -116,6 +116,11 @@ fn set_command(desktop: &Desktop, cx: &mut VisualTestContext, text: &str) {
     cx.run_until_parked();
 }
 
+fn open_ssh(cx: &mut VisualTestContext) {
+    click(cx, "new-menu");
+    click(cx, "menu-new-ssh");
+}
+
 fn load(desktop: &Desktop, cx: &mut VisualTestContext) {
     dispatch(
         &desktop.app,
@@ -136,7 +141,6 @@ fn load(desktop: &Desktop, cx: &mut VisualTestContext) {
             page: AppPage::Chat,
         },
     );
-    click(cx, "all-projects");
     desktop.transport.take_recorded();
 }
 
@@ -162,8 +166,12 @@ fn p1_ssh_workspace_asks_for_the_command_then_lists_the_home_directory(cx: &mut 
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
     assert!(!mounted(cx, "ssh-picker"));
+    assert!(
+        !mounted(cx, "menu-new-ssh"),
+        "the SSH entry waits behind the creation menu"
+    );
 
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     assert!(
         mounted(cx, "ssh-picker"),
         "the modal opens on the command step"
@@ -204,7 +212,7 @@ fn p1_ssh_workspace_asks_for_the_command_then_lists_the_home_directory(cx: &mut 
 fn p2_folders_navigate_within_the_same_command(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     set_command(&desktop, cx, "ssh me@build-box");
     click(cx, "ssh-connect");
     connected(&desktop, cx);
@@ -254,7 +262,7 @@ fn p2_folders_navigate_within_the_same_command(cx: &mut TestAppContext) {
 fn p3_use_this_folder_registers_the_listed_path(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     set_command(&desktop, cx, "ssh me@build-box");
     click(cx, "ssh-connect");
     connected(&desktop, cx);
@@ -315,7 +323,7 @@ fn p3_use_this_folder_registers_the_listed_path(cx: &mut TestAppContext) {
 fn p3b_a_refused_registration_keeps_the_folder_and_shows_why(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     set_command(&desktop, cx, "ssh me@build-box");
     click(cx, "ssh-connect");
     connected(&desktop, cx);
@@ -342,7 +350,7 @@ fn p3b_a_refused_registration_keeps_the_folder_and_shows_why(cx: &mut TestAppCon
 fn p4_a_failed_connect_keeps_the_command_step(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     set_command(&desktop, cx, "ssh me@build-box");
     click(cx, "ssh-connect");
     push(
@@ -376,7 +384,7 @@ fn p4_a_failed_connect_keeps_the_command_step(cx: &mut TestAppContext) {
 fn p5_an_empty_command_never_reaches_the_server(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     click(cx, "ssh-connect");
     assert!(
         ssh_commands(&desktop.transport).is_empty(),
@@ -390,7 +398,7 @@ fn p5_an_empty_command_never_reaches_the_server(cx: &mut TestAppContext) {
 fn p6_back_returns_to_the_command_with_it_still_typed(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "ssh-workspace");
+    open_ssh(cx);
     set_command(&desktop, cx, "ssh me@build-box");
     click(cx, "ssh-connect");
     connected(&desktop, cx);

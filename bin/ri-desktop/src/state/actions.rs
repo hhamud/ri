@@ -235,9 +235,7 @@ pub enum ChatAction {
     ToggleThinkingMenu,
     ToggleHeaderMenu,
     CloseMenus,
-    ToggleWorkspaceCollapsed {
-        workspace_id: String,
-    },
+    ToggleNewMenu,
     ToggleSubagentsCollapsed {
         parent_id: String,
     },

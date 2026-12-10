@@ -23,14 +23,30 @@ impl RiApp {
                 let entity = entity.clone();
                 move |_, w, cx| {
                     entity
-                        .update(cx, |app, cx| app.new_session(&NewSession, w, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.new_session(&NewSession, w, cx)
+                        })
                         .ok();
                 }
             }),
             on_new_host: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.new_host_session(cx)).ok();
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.new_host_session(cx)
+                        })
+                        .ok();
+                }
+            }),
+            on_new_menu: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| app.dispatch(ChatAction::ToggleNewMenu, cx))
+                        .ok();
                 }
             }),
             on_close: Rc::new({
@@ -156,33 +172,28 @@ impl RiApp {
                 let entity = entity.clone();
                 move |_, window, cx| {
                     entity
-                        .update(cx, |app, cx| app.open_ssh_picker(window, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_ssh_picker(window, cx)
+                        })
                         .ok();
                 }
             }),
             on_new_workspace: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.open_dir_picker(cx)).ok();
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_dir_picker(cx)
+                        })
+                        .ok();
                 }
             }),
             on_agents: Rc::new({
                 let entity = entity.clone();
                 move |id, _, _, cx| {
                     entity.update(cx, |app, cx| app.edit_agents_md(id, cx)).ok();
-                }
-            }),
-            on_toggle_group: Rc::new({
-                let entity = entity.clone();
-                move |id, _, _, cx| {
-                    entity
-                        .update(cx, |app, cx| {
-                            app.dispatch(
-                                ChatAction::ToggleWorkspaceCollapsed { workspace_id: id },
-                                cx,
-                            )
-                        })
-                        .ok();
                 }
             }),
             on_toggle_subagents: Rc::new({
@@ -205,11 +216,24 @@ impl RiApp {
                         .ok();
                 }
             }),
+            on_show_all: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::SetActiveWorkspace { workspace_id: None }, cx)
+                        })
+                        .ok();
+                }
+            }),
             on_github: Rc::new({
                 let entity = entity.clone();
                 move |_, window, cx| {
                     entity
-                        .update(cx, |app, cx| app.open_github(window, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_github(window, cx)
+                        })
                         .ok();
                 }
             }),

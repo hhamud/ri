@@ -1,8 +1,8 @@
 # Left panel mockups
 
 Static HTML for redesigning ri's session drawer (`bin/ri-desktop/src/views/sessions`).
-No Rust is changed and nothing here is compiled; the pages exist so a direction can be
-chosen before the drawer is rewritten.
+Variant B was chosen and is implemented in the app; the pages stay as the design record and as
+the comparison for the two directions that were not taken.
 
 ## Open them
 
@@ -40,10 +40,36 @@ The running signals all read from what `SessionSummaryData` already carries (`ru
 2. `position` (and `pinned`) on the workspace record — a reorderable list or rail needs a
    stored order; `WorkspaceSummary` has counts and timestamps but no order.
 
-The workspace kind (folder, chat-only, SSH, GitHub) is currently inferred with
-`is_folder(id, path)` in `views/sessions/parts.rs`; the picker in A wants it named.
+The workspace kind (folder, chat-only, SSH, GitHub) used to be inferred with
+`is_folder(id, path)` in `views/sessions/parts.rs`; the rail does not need that distinction,
+so the helper is gone and the badge, name and path carry the same information.
 
-## If A is the pick, the shape of the change
+## What variant B became
+
+- `views/sessions/rows.rs` — `workspace_rail` and `rail_badge` replace `projects_button` and
+  the whole `workspace_block`; `workspace_card` is now a column header (badge, name, path,
+  count, hover `＋` for a session in that workspace); `drawer_header` grew the `＋`/caret
+  control and `creation_menu`.
+- `views/sessions/mod.rs` — the `projects_view` branch is gone, day grouping is unconditional,
+  and the drawer is rail + column inside a `click_away` so the menu dismisses.
+- `views/sessions/parts.rs` — `group_sessions_at`, `WorkspaceGroup`, `kicker`, `is_folder` and
+  `hover_hit` are deleted; `same_workspace`, `workspace_entries` and `workspace_running` carry
+  the rail's facts and are unit tested.
+- `state/` — `PROJECTS_LIST_KEY`, `AppState::collapsed_workspaces` and
+  `ChatAction::ToggleWorkspaceCollapsed` are gone; `AppState::new_menu_open` and
+  `ChatAction::ToggleNewMenu` replace them.
+
+The rail shows one badge per workspace and appends `General` when the catalog has no
+workspace for it. Badges are the first letter of the workspace name, so `acme-web` and
+`acme-api` both draw `A`; the tooltip and the accessible label carry the full name.
+
+The rail is also the only way out of a scope: clicking the badge that is already selected
+dispatches `ChooseWorkspace { workspace_id: None }`, and the column returns to every
+workspace, day-grouped — the view the old `PROJECTS_LIST_KEY` toggle gave you. `None` and
+`Some(id)` are the two meanings of the action, so no badge has to carry an "all" slot and no
+empty string stands in for one.
+
+## If A had been the pick, the shape of the change
 
 - `state/model.rs` — replace `PROJECTS_LIST_KEY` with `scope: Option<String>` on `AppState`
   (`None` = all workspaces). The day grouping then keys off `scope.is_some()` instead of a

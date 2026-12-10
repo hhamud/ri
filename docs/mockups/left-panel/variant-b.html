@@ -196,7 +196,7 @@
       <ul>
         <li><b>The drawer becomes rail + column.</b> <code>views/sessions/mod.rs</code> builds the header, then a row of rail and column, and the day buckets below the column's scope head.</li>
         <li><b>Day grouping is unconditional.</b> <code>group_by_day_at</code> stops being the <code>else</code> branch of the projects flag.</li>
-        <li><b>⌘1–⌘9 follow rail order.</b> The shortcuts read the reordered workspace list rather than catalog order.</li>
+        <li><b>⌘1–⌘9 could follow rail order.</b> Not built yet: the shortcuts still read the workspace catalog, not a stored order.</li>
         <li><b>The mode sentinel key disappears.</b> <code>PROJECTS_LIST_KEY</code>, the <code>"\u{0}all-projects"</code> string stored inside <code>collapsed_workspaces</code>, has no job left.</li>
       </ul>
     </div>
@@ -284,7 +284,7 @@
               <div class="dlist">
                 <div class="empty">
                   <div class="title">Every workspace, every session</div>
-                  <p>"All workspaces" stays a separate view reached from the header, not a slot in the rail. Pick a badge to see that workspace's sessions.</p>
+                  <p>Pick a badge to see that workspace's sessions; the badge already selected toggles back to every workspace. "All workspaces" gets no slot in the rail.</p>
                   <button class="cta"><span class="ic" data-ic="folder-open" data-size="12"></span>Open all workspaces</button>
                 </div>
               </div>

@@ -381,6 +381,26 @@ fn workspace_upsert_replaces_the_same_id_and_selects_it() {
     assert_eq!(state.active_workspace_id.as_deref(), Some("proj"));
 }
 
+#[test]
+fn the_rail_scopes_with_a_choice_and_clears_with_an_empty_scope() {
+    let scoped = apply_action(
+        AppState::default(),
+        ChatAction::ChooseWorkspace {
+            workspace_id: "proj".into(),
+        },
+    );
+    assert_eq!(scoped.active_workspace_id.as_deref(), Some("proj"));
+    let cleared = apply_action(
+        AppState {
+            active_session_id: Some("s-1".into()),
+            ..scoped
+        },
+        ChatAction::SetActiveWorkspace { workspace_id: None },
+    );
+    assert_eq!(cleared.active_workspace_id, None);
+    assert_eq!(cleared.active_session_id.as_deref(), Some("s-1"));
+}
+
 fn listed(id: &str, parent: Option<&str>, running: bool) -> ri_sdk::protocol::SessionSummaryData {
     ri_sdk::protocol::SessionSummaryData {
         session_id: id.into(),
