@@ -64,13 +64,6 @@ pub struct DailyUsage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolOutput {
-    pub success: bool,
-    pub output: String,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCallInfo {
     pub id: String,
     pub name: String,

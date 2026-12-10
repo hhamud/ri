@@ -10,7 +10,6 @@ description = "SQLite-backed session tree storage for ri"
 workspace = true
 
 [dependencies]
-anyhow = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 log = "0.4"
 ri-sdk = { workspace = true, features = ["sqlx"] }

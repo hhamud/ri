@@ -5,7 +5,7 @@ use ri_sdk::extension::{ToolArguments, ToolContext};
 use ri_sdk::protocol::{TaskEventKind, TaskEventPayload, TaskSnapshotPayload, TaskSummaryPayload};
 use ri_sdk::registry::ToolRegistry;
 use ri_sdk::tool::ToolPresentation;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -63,47 +63,38 @@ pub struct ToolExecutionRequest<'a> {
     pub cancel_token: &'a CancellationToken,
 }
 
+pub struct ToolRunRequest<'a> {
+    pub calls: &'a [PendingToolCall],
+    pub event_tx: &'a mpsc::UnboundedSender<EngineEvent>,
+    pub max_retries: usize,
+    pub orchestrator_enabled: bool,
+    pub tool_context: &'a ToolContext,
+    pub cancel_token: &'a CancellationToken,
+}
+
 pub struct ToolRunner<'a> {
     pub tool_registry: &'a ToolRegistry,
 }
 
 impl ToolRunner<'_> {
-    #[allow(clippy::too_many_arguments)]
-    pub async fn execute_tool_calls(
+    pub async fn execute_tool_calls(&self, request: ToolRunRequest<'_>) -> Vec<ToolExecOutcome> {
+        self.execute_tool_calls_with_prefetched(request, HashMap::new())
+            .await
+    }
+
+    pub async fn execute_tool_calls_with_prefetched(
         &self,
-        tool_calls: &[PendingToolCall],
-        legacy_tool_policy: Option<&BTreeSet<String>>,
-        event_tx: &mpsc::UnboundedSender<EngineEvent>,
-        max_retries: usize,
-        orchestrator_enabled: bool,
-        tool_context: &ToolContext,
-        cancel_token: &CancellationToken,
+        request: ToolRunRequest<'_>,
+        mut prefetched: HashMap<String, ri_sdk::extension::ToolResult>,
     ) -> Vec<ToolExecOutcome> {
-        self.execute_tool_calls_with_prefetched(
-            tool_calls,
-            legacy_tool_policy,
+        let ToolRunRequest {
+            calls: tool_calls,
             event_tx,
             max_retries,
             orchestrator_enabled,
             tool_context,
             cancel_token,
-            HashMap::new(),
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn execute_tool_calls_with_prefetched(
-        &self,
-        tool_calls: &[PendingToolCall],
-        _legacy_tool_policy: Option<&BTreeSet<String>>,
-        event_tx: &mpsc::UnboundedSender<EngineEvent>,
-        max_retries: usize,
-        orchestrator_enabled: bool,
-        tool_context: &ToolContext,
-        cancel_token: &CancellationToken,
-        mut prefetched: HashMap<String, ri_sdk::extension::ToolResult>,
-    ) -> Vec<ToolExecOutcome> {
+        } = request;
         let session_id = tool_context.session_id.clone();
 
         let session_ctx = ToolContext {

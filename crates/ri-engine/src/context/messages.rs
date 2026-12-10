@@ -49,7 +49,6 @@ pub fn validate_image_support(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn push_assistant_tool_message(
     messages: &mut Vec<crate::api_types::ChatMessage>,
     tool_calls_buffer: &[crate::tool_call_buffer::ToolCallBuffer],

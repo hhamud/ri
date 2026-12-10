@@ -9,4 +9,4 @@ mod aliases;
 #[cfg(target_os = "macos")]
 mod runner;
 #[cfg(target_os = "macos")]
-pub use runner::{available, run, ManagedWorkerProcess, Runner};
+pub use runner::{available, run, ManagedWorkerProcess, Runner, SandboxRun};

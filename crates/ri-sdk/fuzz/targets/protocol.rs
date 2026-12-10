@@ -1,6 +1,5 @@
 use ri_sdk::protocol::{
-    ClientMessage, HistoryEntry, ServerMessage, SessionSummaryData, TokenUsage, ToolOutput,
-    TreeNode,
+    ClientMessage, HistoryEntry, ServerMessage, SessionSummaryData, TokenUsage, TreeNode,
 };
 use ri_sdk::session::{ChatMessageWrapper, ToolCallWrapper};
 use ri_sdk::tool::ToolPresentation;
@@ -22,7 +21,6 @@ pub fn protocol(data: &[u8]) {
     let _ = serde_json::from_slice::<SessionSummaryData>(data);
     let _ = serde_json::from_slice::<TreeNode>(data);
     let _ = serde_json::from_slice::<TokenUsage>(data);
-    let _ = serde_json::from_slice::<ToolOutput>(data);
     let _ = serde_json::from_slice::<ChatMessageWrapper>(data);
     let _ = serde_json::from_slice::<Vec<ChatMessageWrapper>>(data);
     let _ = serde_json::from_slice::<ToolCallWrapper>(data);

@@ -37,7 +37,6 @@ sqlx = { workspace = true, optional = true }
 bytes = "1"
 criterion = { version = "0.5", features = ["async_tokio"] }
 proptest = { workspace = true }
-tempfile = "3"
 toml = "0.8"
 
 [[bench]]

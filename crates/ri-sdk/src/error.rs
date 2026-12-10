@@ -43,11 +43,13 @@ impl RetryConfig {
         }
     }
 
+    #[must_use]
     pub fn with_linear_backoff(mut self) -> Self {
         self.exponential_backoff = false;
         self
     }
 
+    #[must_use]
     pub fn with_initial_delay(mut self, delay: Duration) -> Self {
         self.initial_delay = delay;
         self

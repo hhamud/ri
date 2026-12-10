@@ -8,17 +8,29 @@ use crate::EngineEvent;
 use super::{bounded_transcript, chunk, digest, summary_message, CompactionState};
 use crate::summarizer::SliceSummarizer;
 
-#[allow(clippy::too_many_arguments)]
+pub struct CompactionCx<'a> {
+    pub messages: &'a mut Vec<ChatMessage>,
+    pub state: &'a mut CompactionState,
+    pub tools: &'a [crate::api_types::ToolDefinition],
+    pub config: &'a mut ContextConfig,
+    pub reserved_output: usize,
+    pub summarizer: &'a dyn SliceSummarizer,
+    pub event_tx: &'a tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    pub estimator: &'a dyn TokenEstimator,
+    pub cache: &'a mut crate::text::TokenEstimateCache,
+}
+
 pub async fn compact(
-    messages: &mut Vec<ChatMessage>,
-    state: &mut CompactionState,
+    cx: &mut CompactionCx<'_>,
     end: usize,
     reason: &str,
-    summarizer: &dyn SliceSummarizer,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    estimator: &dyn TokenEstimator,
     budget: FoldBudget,
 ) -> Option<String> {
+    let messages = &mut *cx.messages;
+    let state = &mut *cx.state;
+    let summarizer = cx.summarizer;
+    let event_tx = cx.event_tx;
+    let estimator = cx.estimator;
     let start = state.summary_slot();
     if end <= start || end > messages.len() {
         return None;
@@ -242,21 +254,14 @@ fn heaviest_messages(
 
 const MIN_RECOVERED_CEILING: usize = 2_000;
 
-#[allow(clippy::too_many_arguments)]
 pub async fn recover_from_overflow(
-    messages: &mut Vec<crate::api_types::ChatMessage>,
-    state: &mut CompactionState,
-    tools: &[crate::api_types::ToolDefinition],
-    config: &mut ContextConfig,
-    reserved_output: usize,
+    cx: &mut CompactionCx<'_>,
     rejection: ri_sdk::api::ContextLengthRejection,
-    summarizer: &dyn SliceSummarizer,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    estimator: &dyn TokenEstimator,
-    cache: &mut crate::text::TokenEstimateCache,
 ) -> Result<Option<usize>> {
-    let measured = cache.estimate_request(estimator, messages, tools, reserved_output);
-    let input_measured = measured.saturating_sub(reserved_output);
+    let measured =
+        cx.cache
+            .estimate_request(cx.estimator, cx.messages, cx.tools, cx.reserved_output);
+    let input_measured = measured.saturating_sub(cx.reserved_output);
     let learned = rejection.window.filter(|window| *window > 0);
     if let Some(window) = learned {
         let ceiling = match rejection
@@ -264,7 +269,7 @@ pub async fn recover_from_overflow(
             .filter(|requested| *requested > measured && measured > 0)
         {
             Some(requested) => {
-                let provider_input = window.saturating_sub(reserved_output);
+                let provider_input = window.saturating_sub(cx.reserved_output);
                 let scaled_input = if input_measured > 0 {
                     (((provider_input as u128).saturating_mul(input_measured as u128)
                         / (requested as u128)) as usize)
@@ -272,7 +277,7 @@ pub async fn recover_from_overflow(
                 } else {
                     MIN_RECOVERED_CEILING
                 };
-                reserved_output.saturating_add(scaled_input).min(window)
+                cx.reserved_output.saturating_add(scaled_input).min(window)
             }
             None => window,
         };
@@ -284,166 +289,142 @@ pub async fn recover_from_overflow(
                 .map(|requested| requested.to_string())
                 .unwrap_or_else(|| "an unstated count".to_string())
         );
-        config.context_window = ceiling;
+        cx.config.context_window = ceiling;
     }
-    elide_oversized_messages(messages, estimator, config.message_ceiling());
-    shrink_summary(messages, state, estimator, config.summary_ceiling());
-    cache.invalidate_messages();
-    let budget = config.fold_budget(reserved_output);
-    let slot = state.summary_slot();
-    let cut = crate::text::safe_tail_start(messages);
+    elide_oversized_messages(cx.messages, cx.estimator, cx.config.message_ceiling());
+    shrink_summary(
+        cx.messages,
+        cx.state,
+        cx.estimator,
+        cx.config.summary_ceiling(),
+    );
+    cx.cache.invalidate_messages();
+    let budget = cx.config.fold_budget(cx.reserved_output);
+    let slot = cx.state.summary_slot();
+    let cut = crate::text::safe_tail_start(cx.messages);
     let end = if cut > slot {
         Some(cut)
     } else {
-        crate::text::instruction_start(messages).filter(|cut| *cut > slot)
+        crate::text::instruction_start(cx.messages).filter(|cut| *cut > slot)
     };
     if let Some(end) = end {
-        compact(
-            messages,
-            state,
-            end,
-            "provider refused the request as too long",
-            summarizer,
-            event_tx,
-            estimator,
-            budget,
-        )
-        .await;
+        compact(cx, end, "provider refused the request as too long", budget).await;
     }
-    enforce_budget_cached(
-        messages,
-        state,
-        tools,
-        config,
-        reserved_output,
-        summarizer,
-        event_tx,
-        estimator,
-        cache,
-    )
-    .await?;
+    enforce_budget(cx).await?;
     Ok(learned)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn enforce_budget(
-    messages: &mut Vec<crate::api_types::ChatMessage>,
-    state: &mut CompactionState,
-    tools: &[crate::api_types::ToolDefinition],
-    config: &ContextConfig,
-    reserved_output: usize,
-    summarizer: &dyn SliceSummarizer,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    estimator: &dyn TokenEstimator,
-) -> Result<()> {
-    let mut cache = crate::text::TokenEstimateCache::default();
-    enforce_budget_cached(
-        messages,
-        state,
-        tools,
-        config,
-        reserved_output,
-        summarizer,
-        event_tx,
-        estimator,
-        &mut cache,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub async fn enforce_budget_cached(
-    messages: &mut Vec<crate::api_types::ChatMessage>,
-    state: &mut CompactionState,
-    tools: &[crate::api_types::ToolDefinition],
-    config: &ContextConfig,
-    reserved_output: usize,
-    summarizer: &dyn SliceSummarizer,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    estimator: &dyn TokenEstimator,
-    cache: &mut crate::text::TokenEstimateCache,
-) -> Result<()> {
-    let mut estimate = cache.estimate_request(estimator, messages, tools, reserved_output);
-    let ceiling = config.fold_ceiling();
+pub async fn enforce_budget(cx: &mut CompactionCx<'_>) -> Result<()> {
+    let mut estimate =
+        cx.cache
+            .estimate_request(cx.estimator, cx.messages, cx.tools, cx.reserved_output);
+    let ceiling = cx.config.fold_ceiling();
     if estimate <= ceiling {
         return Ok(());
     }
-    let budget = config.fold_budget(reserved_output);
+    let budget = cx.config.fold_budget(cx.reserved_output);
 
-    if elide_oversized_messages(messages, estimator, config.message_ceiling()) {
-        estimate = refresh(estimator, messages, tools, reserved_output, cache);
+    if elide_oversized_messages(cx.messages, cx.estimator, cx.config.message_ceiling()) {
+        estimate = refresh(
+            cx.estimator,
+            cx.messages,
+            cx.tools,
+            cx.reserved_output,
+            cx.cache,
+        );
     }
-    if estimate > ceiling && shrink_summary(messages, state, estimator, budget.summary_tokens) {
-        estimate = refresh(estimator, messages, tools, reserved_output, cache);
+    if estimate > ceiling
+        && shrink_summary(cx.messages, cx.state, cx.estimator, budget.summary_tokens)
+    {
+        estimate = refresh(
+            cx.estimator,
+            cx.messages,
+            cx.tools,
+            cx.reserved_output,
+            cx.cache,
+        );
     }
     if estimate > ceiling {
-        let cut = crate::text::safe_tail_start(messages);
-        if cut > state.summary_slot() {
-            compact(
-                messages,
-                state,
-                cut,
-                "context-window pressure",
-                summarizer,
-                event_tx,
-                estimator,
-                budget,
-            )
-            .await;
-            estimate = refresh(estimator, messages, tools, reserved_output, cache);
+        let cut = crate::text::safe_tail_start(cx.messages);
+        if cut > cx.state.summary_slot() {
+            compact(cx, cut, "context-window pressure", budget).await;
+            estimate = refresh(
+                cx.estimator,
+                cx.messages,
+                cx.tools,
+                cx.reserved_output,
+                cx.cache,
+            );
         }
     }
     if estimate > ceiling {
-        let hard_cut = crate::text::instruction_start(messages);
-        if let Some(cut) = hard_cut.filter(|cut| *cut > state.summary_slot()) {
+        let hard_cut = crate::text::instruction_start(cx.messages);
+        if let Some(cut) = hard_cut.filter(|cut| *cut > cx.state.summary_slot()) {
             compact(
-                messages,
-                state,
+                cx,
                 cut,
                 "context-window pressure (instruction kept)",
-                summarizer,
-                event_tx,
-                estimator,
                 budget,
             )
             .await;
-            estimate = refresh(estimator, messages, tools, reserved_output, cache);
+            estimate = refresh(
+                cx.estimator,
+                cx.messages,
+                cx.tools,
+                cx.reserved_output,
+                cx.cache,
+            );
         }
     }
-    if estimate > ceiling && elide_reobtainable_to_fit(messages, estimator, estimate - ceiling) {
-        estimate = refresh(estimator, messages, tools, reserved_output, cache);
+    if estimate > ceiling
+        && elide_reobtainable_to_fit(cx.messages, cx.estimator, estimate - ceiling)
+    {
+        estimate = refresh(
+            cx.estimator,
+            cx.messages,
+            cx.tools,
+            cx.reserved_output,
+            cx.cache,
+        );
     }
     if estimate > ceiling {
-        let current_summary = state
+        let current_summary = cx
+            .state
             .summary
             .as_deref()
-            .map(|text| estimator.count_tokens(text))
+            .map(|text| cx.estimator.count_tokens(text))
             .unwrap_or(0);
         let tighter = current_summary
             .saturating_sub(estimate - ceiling)
             .min(budget.summary_tokens);
-        if shrink_summary(messages, state, estimator, tighter) {
-            estimate = refresh(estimator, messages, tools, reserved_output, cache);
+        if shrink_summary(cx.messages, cx.state, cx.estimator, tighter) {
+            estimate = refresh(
+                cx.estimator,
+                cx.messages,
+                cx.tools,
+                cx.reserved_output,
+                cx.cache,
+            );
         }
     }
     if estimate > ceiling {
-        if !config.is_known() {
+        if !cx.config.is_known() {
             log::warn!(
                 "request still about {estimate} tokens after folding; the model window is unknown, \
                  so the provider decides"
             );
             return Ok(());
         }
-        let heaviest = heaviest_messages(estimator, messages, 5);
-        let _ = event_tx.send(EngineEvent::ContextOverflow {
+        let heaviest = heaviest_messages(cx.estimator, cx.messages, 5);
+        let _ = cx.event_tx.send(EngineEvent::ContextOverflow {
             estimated_tokens: estimate,
-            context_window: config.context_window,
+            context_window: cx.config.context_window,
             heaviest: heaviest.clone(),
         });
         log::error!(
             "request still about {estimate} tokens for a {}-token window after eliding and \
              folding; heaviest messages: {heaviest}",
-            config.context_window
+            cx.config.context_window
         );
         anyhow::bail!(
             concat!(
@@ -454,7 +435,7 @@ pub async fn enforce_budget_cached(
                 "larger-context model, or split the request into smaller turns."
             ),
             estimate = estimate,
-            window = config.context_window,
+            window = cx.config.context_window,
             heaviest = heaviest
         );
     }

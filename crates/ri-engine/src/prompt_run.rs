@@ -88,10 +88,12 @@ impl EngineCtx<'_> {
             &working_dir,
             attachments.as_deref(),
             &event_tx,
-            &api_base,
-            api_key_for_request.as_deref(),
-            model_override.as_deref(),
-            session_id.as_deref(),
+            crate::context::RequestTarget {
+                api_base: &api_base,
+                api_key: api_key_for_request.as_deref(),
+                model_override: model_override.as_deref(),
+                session_id: session_id.as_deref(),
+            },
         )?;
 
         tool_context.provider_name = provider_override.clone();
@@ -160,18 +162,18 @@ impl EngineCtx<'_> {
         let final_content = loop {
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
 
-            crate::compaction::enforce_budget_cached(
-                &mut messages,
-                &mut compaction_state,
-                &tools,
-                &context_config,
+            let mut cx = crate::compaction::CompactionCx {
+                messages: &mut messages,
+                state: &mut compaction_state,
+                tools: &tools,
+                config: &mut context_config,
                 reserved_output,
-                summarizer.as_ref(),
-                &event_tx,
-                estimator.as_ref(),
-                &mut token_cache,
-            )
-            .await?;
+                summarizer: summarizer.as_ref(),
+                event_tx: &event_tx,
+                estimator: estimator.as_ref(),
+                cache: &mut token_cache,
+            };
+            crate::compaction::enforce_budget(&mut cx).await?;
 
             let request_body = crate::api_types::ChatCompletionRequest {
                 model: active_model.clone(),
@@ -218,19 +220,20 @@ impl EngineCtx<'_> {
                     };
                     context_recoveries += 1;
                     let stated = rejection.window.filter(|window| *window > 0);
-                    let recovered = crate::compaction::recover_from_overflow(
-                        &mut messages,
-                        &mut compaction_state,
-                        &tools,
-                        &mut context_config,
-                        reserved_output,
-                        rejection,
-                        summarizer.as_ref(),
-                        &event_tx,
-                        estimator.as_ref(),
-                        &mut token_cache,
-                    )
-                    .await;
+                    let recovered = {
+                        let mut cx = crate::compaction::CompactionCx {
+                            messages: &mut messages,
+                            state: &mut compaction_state,
+                            tools: &tools,
+                            config: &mut context_config,
+                            reserved_output,
+                            summarizer: summarizer.as_ref(),
+                            event_tx: &event_tx,
+                            estimator: estimator.as_ref(),
+                            cache: &mut token_cache,
+                        };
+                        crate::compaction::recover_from_overflow(&mut cx, rejection).await
+                    };
                     if let Some(window) = stated {
                         let _ = event_tx.send(EngineEvent::ContextWindowLearned {
                             model: active_model.clone(),
@@ -443,13 +446,14 @@ impl EngineCtx<'_> {
                 let tool_outputs = self
                     .tools()
                     .execute_tool_calls_with_prefetched(
-                        &pending_tool_calls,
-                        None,
-                        &event_tx,
-                        MAX_TOOL_RETRIES,
-                        orchestrator_enabled,
-                        &tool_context,
-                        &cancel_token,
+                        crate::tool_exec::ToolRunRequest {
+                            calls: &pending_tool_calls,
+                            event_tx: &event_tx,
+                            max_retries: MAX_TOOL_RETRIES,
+                            orchestrator_enabled,
+                            tool_context: &tool_context,
+                            cancel_token: &cancel_token,
+                        },
                         prefetched_tool_results,
                     )
                     .await;
@@ -478,19 +482,18 @@ impl EngineCtx<'_> {
                         &tools,
                         reserved_output,
                     );
-                    fold_completed_step(
-                        &mut messages,
-                        &mut compaction_state,
-                        &completed,
-                        estimate,
-                        &context_config,
-                        summarizer.as_ref(),
-                        &event_tx,
-                        estimator.as_ref(),
+                    let mut cx = crate::compaction::CompactionCx {
+                        messages: &mut messages,
+                        state: &mut compaction_state,
+                        tools: &tools,
+                        config: &mut context_config,
                         reserved_output,
-                        &mut token_cache,
-                    )
-                    .await;
+                        summarizer: summarizer.as_ref(),
+                        event_tx: &event_tx,
+                        estimator: estimator.as_ref(),
+                        cache: &mut token_cache,
+                    };
+                    fold_completed_step(&mut cx, &completed, estimate).await;
                 }
 
                 if let Some(rx) = &mut steer_rx {
@@ -688,26 +691,18 @@ pub fn step_fold(
     StepFold::Fold(cut)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn fold_completed_step(
-    messages: &mut Vec<crate::api_types::ChatMessage>,
-    state: &mut CompactionState,
+    cx: &mut crate::compaction::CompactionCx<'_>,
     completed: &[String],
     estimate: usize,
-    config: &ri_sdk::context::ContextConfig,
-    summarizer: &dyn crate::compaction::SliceSummarizer,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
-    estimator: &dyn TokenEstimator,
-    reserved_output: usize,
-    cache: &mut crate::text::TokenEstimateCache,
 ) -> bool {
-    let end = match step_fold(messages, state, estimate, config, estimator) {
+    let end = match step_fold(cx.messages, cx.state, estimate, cx.config, cx.estimator) {
         StepFold::Fold(end) => end,
         StepFold::UnderFoldPoint => {
             log::debug!(
                 "checklist step(s) {completed:?} complete at about {estimate} tokens, under the \
                  {}-token fold point: the trail stays raw",
-                config.step_fold_point()
+                cx.config.step_fold_point()
             );
             return false;
         }
@@ -730,18 +725,15 @@ pub async fn fold_completed_step(
         "compacting after checklist step(s) {completed:?}: about {estimate} tokens, folding the \
          trail before message {end}"
     );
+    let budget = cx.config.fold_budget(cx.reserved_output);
     crate::compaction::compact(
-        messages,
-        state,
+        cx,
         end,
         &format!("completed: {}", completed.join(", ")),
-        summarizer,
-        event_tx,
-        estimator,
-        config.fold_budget(reserved_output),
+        budget,
     )
     .await;
-    cache.invalidate_messages();
+    cx.cache.invalidate_messages();
     true
 }
 

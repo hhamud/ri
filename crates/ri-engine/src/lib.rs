@@ -24,7 +24,7 @@ mod tests_chatgpt;
 pub use execution::{PendingToolCall, ToolExecOutcome};
 pub use request::{Attachment, PromptExecutionRequest};
 pub use ri_sdk::engine_event::EngineEvent;
-pub use tool_exec::{TaskEventUpdate, ToolExecutionRequest};
+pub use tool_exec::{TaskEventUpdate, ToolExecutionRequest, ToolRunRequest};
 
 pub mod completion;
 
@@ -256,15 +256,14 @@ mod tests {
             },
         ];
         let outputs = engine
-            .execute_tool_calls(
-                &calls,
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+            .execute_tool_calls(ToolRunRequest {
+                calls: &calls,
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
         assert_eq!(outputs.len(), 2);
         assert!(outputs.iter().all(|o| o.output.ends_with("-ok")));
@@ -314,15 +313,14 @@ mod tests {
         ];
 
         let outputs = engine
-            .execute_tool_calls(
-                &calls,
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+            .execute_tool_calls(ToolRunRequest {
+                calls: &calls,
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
         assert_eq!(outputs.len(), 2);
         assert!(outputs.iter().all(|o| o.output.ends_with("-ok")));
@@ -377,15 +375,14 @@ mod tests {
         ];
 
         let outputs = engine
-            .execute_tool_calls(
-                &calls,
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+            .execute_tool_calls(ToolRunRequest {
+                calls: &calls,
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
         assert_eq!(outputs.len(), 3);
         assert!(outputs.iter().all(|o| o.output.ends_with("-ok")));
@@ -420,15 +417,14 @@ mod tests {
         }];
 
         let outputs = engine
-            .execute_tool_calls(
-                &calls,
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+            .execute_tool_calls(ToolRunRequest {
+                calls: &calls,
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
 
         assert_eq!(outputs.len(), 1);
@@ -473,21 +469,20 @@ mod tests {
         let (event_tx, mut rx) = mpsc::unbounded_channel();
 
         let outputs = engine
-            .execute_tool_calls(
-                &[PendingToolCall {
+            .execute_tool_calls(ToolRunRequest {
+                calls: &[PendingToolCall {
                     call_id: "call-fetch".to_string(),
                     tool_name: "fetch_webpage".to_string(),
                     args: ri_sdk::extension::ToolArguments::new(
                         r#"{"url":"https://example.com/docs"}"#,
                     ),
                 }],
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
 
         assert!(outputs[0].success);
@@ -524,15 +519,14 @@ mod tests {
         }];
 
         let outputs = engine
-            .execute_tool_calls(
-                &calls,
-                None,
-                &event_tx,
-                0,
-                false,
-                &ToolContext::default(),
-                &CancellationToken::new(),
-            )
+            .execute_tool_calls(ToolRunRequest {
+                calls: &calls,
+                event_tx: &event_tx,
+                max_retries: 0,
+                orchestrator_enabled: false,
+                tool_context: &ToolContext::default(),
+                cancel_token: &CancellationToken::new(),
+            })
             .await;
 
         assert_eq!(outputs.len(), 1);
@@ -857,15 +851,14 @@ mod tests {
         let calls_len = calls.len();
         let handle = tokio::spawn(async move {
             engine
-                .execute_tool_calls(
-                    &calls,
-                    None,
-                    &event_tx,
-                    0,
-                    false,
-                    &ToolContext::default(),
-                    &exec_token,
-                )
+                .execute_tool_calls(ToolRunRequest {
+                    calls: &calls,
+                    event_tx: &event_tx,
+                    max_retries: 0,
+                    orchestrator_enabled: false,
+                    tool_context: &ToolContext::default(),
+                    cancel_token: &exec_token,
+                })
                 .await
         });
 
