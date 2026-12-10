@@ -430,105 +430,113 @@ impl EngineCtx<'_> {
 
             tool_calls_buffer.retain(|call| !call.fn_name.trim().is_empty());
 
-            if !tool_calls_buffer.is_empty() {
-                let tool_call_wrappers = crate::context::push_assistant_tool_message(
-                    &mut messages,
-                    &tool_calls_buffer,
-                    &accumulated_content,
-                    &accumulated_reasoning,
-                    &event_tx,
-                );
-
-                let pending_tool_calls = crate::context::prepare_pending_tool_calls(
-                    &tool_calls_buffer,
-                    &tool_call_wrappers,
-                    &mut tools,
-                    &mut malformed_tool_attempts,
-                    &event_tx,
-                );
-
-                let tool_outputs = self
-                    .tools()
-                    .execute_tool_calls_with_prefetched(
-                        &pending_tool_calls,
-                        None,
-                        &event_tx,
-                        MAX_TOOL_RETRIES,
-                        orchestrator_enabled,
-                        &tool_context,
-                        &cancel_token,
-                        prefetched_tool_results,
-                    )
-                    .await;
-
-                ensure_not_cancelled(&cancel_token, &event_tx, "")?;
-
-                for (call, result) in pending_tool_calls.iter().zip(&tool_outputs) {
-                    execution_continuation.observe(&call.tool_name, result.success, &result.output);
-                }
-
-                crate::context::push_tool_result_messages(
-                    &mut messages,
-                    &pending_tool_calls,
-                    &tool_outputs,
-                    supports_vision,
-                    estimator.as_ref(),
-                    context_config.message_ceiling(),
-                );
-
-                let completed =
-                    completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
-                if !completed.is_empty() {
-                    let estimate = token_cache.estimate_request(
-                        estimator.as_ref(),
-                        &messages,
-                        &tools,
-                        reserved_output,
-                    );
-                    fold_completed_step(
-                        &mut messages,
-                        &mut compaction_state,
-                        &completed,
-                        estimate,
-                        &context_config,
-                        summarizer.as_ref(),
-                        &event_tx,
-                        estimator.as_ref(),
-                        reserved_output,
-                        &mut token_cache,
-                    )
-                    .await;
-                }
-
-                continue;
-            } else if accumulated_content.trim().is_empty()
-                && empty_response_retries_remaining > 0
-                && !accumulated_reasoning.trim().is_empty()
-            {
-                empty_response_retries_remaining -= 1;
-                messages.push(crate::api_types::ChatMessage {
-                    role: MessageRole::System,
-                    content: ContentField::text(NUDGE_EMPTY_TURN.trim_end()),
-                    tool_calls: None,
-                    tool_call_id: None,
-                    reasoning_content: None,
-                });
-                continue;
-            }
-
-            crate::context::emit_final_assistant(
-                &mut messages,
-                &event_tx,
+            let step = match response_step(
+                !tool_calls_buffer.is_empty(),
                 &accumulated_content,
                 &accumulated_reasoning,
-            );
-
-            match step_after_text(
-                &execution_continuation,
-                steer_rx.as_deref_mut(),
-                &mut messages,
-                &event_tx,
+                empty_response_retries_remaining,
             ) {
+                ResponseStep::ToolCalls => {
+                    let tool_call_wrappers = crate::context::push_assistant_tool_message(
+                        &mut messages,
+                        &tool_calls_buffer,
+                        &accumulated_content,
+                        &accumulated_reasoning,
+                        &event_tx,
+                    );
+
+                    let pending_tool_calls = crate::context::prepare_pending_tool_calls(
+                        &tool_calls_buffer,
+                        &tool_call_wrappers,
+                        &mut tools,
+                        &mut malformed_tool_attempts,
+                        &event_tx,
+                    );
+
+                    let tool_outputs = self
+                        .tools()
+                        .execute_tool_calls_with_prefetched(
+                            &pending_tool_calls,
+                            None,
+                            &event_tx,
+                            MAX_TOOL_RETRIES,
+                            orchestrator_enabled,
+                            &tool_context,
+                            &cancel_token,
+                            prefetched_tool_results,
+                        )
+                        .await;
+
+                    ensure_not_cancelled(&cancel_token, &event_tx, "")?;
+
+                    for (call, result) in pending_tool_calls.iter().zip(&tool_outputs) {
+                        execution_continuation.observe(
+                            &call.tool_name,
+                            result.success,
+                            &result.output,
+                        );
+                    }
+
+                    crate::context::push_tool_result_messages(
+                        &mut messages,
+                        &pending_tool_calls,
+                        &tool_outputs,
+                        supports_vision,
+                        estimator.as_ref(),
+                        context_config.message_ceiling(),
+                    );
+
+                    let completed =
+                        completed_steps(&mut compaction_state, &pending_tool_calls, &tool_outputs);
+                    if !completed.is_empty() {
+                        let estimate = token_cache.estimate_request(
+                            estimator.as_ref(),
+                            &messages,
+                            &tools,
+                            reserved_output,
+                        );
+                        fold_completed_step(
+                            &mut messages,
+                            &mut compaction_state,
+                            &completed,
+                            estimate,
+                            &context_config,
+                            summarizer.as_ref(),
+                            &event_tx,
+                            estimator.as_ref(),
+                            reserved_output,
+                            &mut token_cache,
+                        )
+                        .await;
+                    }
+
+                    TurnStep::AskAgain
+                }
+                ResponseStep::EmptyResponse => {
+                    empty_response_retries_remaining -= 1;
+                    messages.push(turn_message(
+                        MessageRole::System,
+                        NUDGE_EMPTY_TURN.trim_end(),
+                    ));
+                    TurnStep::AskAgain
+                }
+                ResponseStep::Answer => {
+                    crate::context::emit_final_assistant(
+                        &mut messages,
+                        &event_tx,
+                        &accumulated_content,
+                        &accumulated_reasoning,
+                    );
+                    step_after_text(
+                        &execution_continuation,
+                        steer_rx.as_deref_mut(),
+                        &mut messages,
+                        &event_tx,
+                    )
+                }
+            };
+
+            match step {
                 TurnStep::AskAgain => continue,
                 TurnStep::Finish => break accumulated_content,
             }
@@ -643,6 +651,28 @@ fn turn_message(role: MessageRole, content: &str) -> crate::api_types::ChatMessa
         tool_call_id: None,
         reasoning_content: None,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResponseStep {
+    ToolCalls,
+    EmptyResponse,
+    Answer,
+}
+
+fn response_step(
+    has_tool_calls: bool,
+    content: &str,
+    reasoning: &str,
+    empty_retries: usize,
+) -> ResponseStep {
+    if has_tool_calls {
+        return ResponseStep::ToolCalls;
+    }
+    if content.trim().is_empty() && !reasoning.trim().is_empty() && empty_retries > 0 {
+        return ResponseStep::EmptyResponse;
+    }
+    ResponseStep::Answer
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1118,6 +1148,55 @@ mod ster_tests {
                 Some(stered) if spoken(&stered) == vec!["TELL-ALPHA".to_string()]
             ),
             "the ster waits for the top-of-loop drain instead of being swallowed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod response_step_tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_with_tool_calls_runs_them_before_answering() {
+        assert_eq!(
+            response_step(true, "", "thinking", 1),
+            ResponseStep::ToolCalls,
+            "a call the model asked for outranks whatever text came with it"
+        );
+        assert_eq!(
+            response_step(true, "working on it", "thinking", 0),
+            ResponseStep::ToolCalls,
+            "an empty-response retry never pre-empts a tool call"
+        );
+    }
+
+    #[test]
+    fn reasoning_without_an_answer_gets_one_retry() {
+        assert_eq!(
+            response_step(false, "", "thinking", 1),
+            ResponseStep::EmptyResponse
+        );
+    }
+
+    #[test]
+    fn a_spent_retry_budget_turns_the_reasoning_only_turn_into_the_answer() {
+        assert_eq!(
+            response_step(false, "", "thinking", 0),
+            ResponseStep::Answer,
+            "the retry is spent, so the turn ends rather than nudging forever"
+        );
+    }
+
+    #[test]
+    fn prose_answers_and_an_empty_turn_with_no_reasoning_answers() {
+        assert_eq!(
+            response_step(false, "the answer", "thinking", 1),
+            ResponseStep::Answer
+        );
+        assert_eq!(
+            response_step(false, "   ", "", 1),
+            ResponseStep::Answer,
+            "there is no reasoning to retry against"
         );
     }
 }
