@@ -193,6 +193,7 @@ body {
 .window {
   position: relative;
   display: flex;
+  flex: none;
   width: 1280px;
   height: 800px;
   border-radius: 12px;
@@ -564,15 +565,13 @@ body {
 }
 .row.is-sel .ttl { font-weight: 500; }
 .row .meta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   font-size: 11px;
   color: var(--muted-fg);
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-.row .meta .sep { color: var(--faint); }
+.row .meta .sep { color: var(--faint); margin: 0 4px; }
 .row .meta .when { color: var(--faint); }
 .row .meta .wstag { color: var(--faint); }
 
