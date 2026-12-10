@@ -7,7 +7,7 @@ use ri_sdk::protocol::ServerMessage;
 
 use super::super::{RiApp, bind_app_keys};
 use crate::platform::config::BootstrapConfig;
-use crate::state::{Message, MessageRole, SessionState, ToolStatus};
+use crate::state::{ExecutionPanelWidth, Message, MessageRole, SessionState, ToolStatus};
 use crate::theme::{EXECUTION_PANEL_MAX, EXECUTION_PANEL_MIN, EXECUTION_PANEL_WIDTH};
 use crate::transport::{TransportEvent, TransportHandle};
 
@@ -51,10 +51,7 @@ fn with_plan_message(desktop: &Desktop, cx: &mut VisualTestContext, message: Mes
     cx.update(|_, cx| {
         desktop.app.update(cx, |app, cx| {
             app.state.active_session_id = Some("s".into());
-            app.state
-                .session_states
-                .insert("s".into(), SessionState::default());
-            let session = app.state.session_states.get_mut("s").unwrap();
+            let session = app.state.session_states.entry("s".into()).or_default();
             session.messages.push(message);
             cx.notify();
         });
@@ -198,7 +195,12 @@ fn the_checklist_above_the_composer_collapses_to_its_header(cx: &mut TestAppCont
     assert!(
         (f32::from(list.size.height) - f32::from(row.size.height)).abs() < 0.5
             && list.bottom() == row.bottom(),
-        "the card above the composer leaves no blank block under its last step"
+        "the card above the composer leaves no blank block under its last step: \
+         list {:?}..{:?}, row {:?}..{:?}",
+        list.top(),
+        list.bottom(),
+        row.top(),
+        row.bottom()
     );
     let toggle = cx
         .debug_bounds("execution-collapse-toggle")
@@ -610,5 +612,84 @@ fn the_fold_is_remembered_per_session(cx: &mut TestAppContext) {
                 .is_some_and(|session| session.execution_checklist_collapsed)
         }),
         "the first session's fold did not follow the reader here"
+    );
+}
+
+fn squeeze_panel(desktop: &Desktop, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        desktop.app.update(cx, |app, cx| {
+            app.state.execution_panel_width = ExecutionPanelWidth::new(EXECUTION_PANEL_MIN);
+            let Some(session) = app.state.session_states.get_mut("s") else {
+                panic!("the fixture session is loaded");
+            };
+            session.is_processing = true;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_pause_button_stays_inside_a_tight_panel(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot_with_plan(cx);
+    squeeze_panel(&desktop, cx);
+
+    let panel = cx.debug_bounds("execution-panel").expect("the panel");
+    let card = cx.debug_bounds("execution-checklist").expect("the card");
+    let pause = cx
+        .debug_bounds("execution-pause")
+        .expect("a running plan offers its pause control");
+    assert!(
+        pause.left() >= card.left() && pause.right() <= card.right(),
+        "the pause control stays inside the card at the narrowest panel: \
+         button {}..{}, card {}..{}",
+        pause.left(),
+        pause.right(),
+        card.left(),
+        card.right()
+    );
+    assert!(
+        pause.right() <= panel.right(),
+        "the pause control never leaves the panel: button ends {}, panel ends {}",
+        pause.right(),
+        panel.right()
+    );
+}
+
+#[gpui::test]
+fn the_fold_control_stays_inside_a_tight_panel(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot_with_plan(cx);
+    cx.update(|_, cx| {
+        desktop.app.update(cx, |app, cx| {
+            if let Some(session) = app.state.session_states.get_mut("s") {
+                session.messages.push(plan_message_status(
+                    &["Answer the question"],
+                    ExecutionStatus::Clarifying,
+                ));
+            }
+            cx.notify();
+        });
+    });
+    squeeze_panel(&desktop, cx);
+
+    let panel = cx.debug_bounds("execution-panel").expect("the panel");
+    let card = cx.debug_bounds("execution-checklist").expect("the card");
+    let toggle = cx
+        .debug_bounds("execution-collapse-toggle")
+        .expect("the card keeps its fold");
+    assert!(
+        toggle.left() >= card.left() && toggle.right() <= card.right(),
+        "the status label gives way before the fold leaves the card: \
+         toggle {}..{}, card {}..{}",
+        toggle.left(),
+        toggle.right(),
+        card.left(),
+        card.right()
+    );
+    assert!(
+        toggle.right() <= panel.right(),
+        "the fold control never leaves the panel: toggle ends {}, panel ends {}",
+        toggle.right(),
+        panel.right()
     );
 }
