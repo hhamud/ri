@@ -65,7 +65,10 @@ pub(in crate::views::chat) fn composer_hint(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "element builder: chrome, app state, the already-built input element, the live draft with its scroll handle and the handler bundle are independent inputs of one render"
+)]
 pub fn composer_chrome(
     theme: Theme,
     state: &AppState,

@@ -756,8 +756,14 @@ async fn worktree_cage_git_policy() {
     {
         let mut config = config_for(&mock.socket, scratch.path());
         config.net_mode = "deny".into();
-        let mut native =
-            super::policy::macos_policy("one", &checkout, scratch.path(), &config).unwrap();
+        let mut native = super::policy::macos_policy_with_session_rules(
+            "one",
+            &checkout,
+            scratch.path(),
+            &config,
+            &[],
+        )
+        .unwrap();
         native.fs.extend(record.git_rules());
         for path in [original.join("secret"), sibling.join("secret")] {
             assert!(!native

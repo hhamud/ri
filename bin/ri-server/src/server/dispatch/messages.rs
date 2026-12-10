@@ -12,7 +12,11 @@ use ri_session::SessionManager;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "the dispatch handlers take the dispatch context plus the subscriber fan-out handle; the argument set is fixed by the message they answer"
+)]
 pub(crate) async fn handle_edit_message(
     ctx: &DispatchCtx<'_>,
     current_session: &Option<Arc<SessionManager>>,
@@ -502,7 +506,10 @@ pub(crate) async fn handle_edit_message(
     }
 }
 
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the subscriber map is the server's shared fan-out handle; a newtype would only rename the same type at every call site"
+)]
 pub(crate) async fn handle_remove_message(
     ctx: &DispatchCtx<'_>,
     current_session: &Option<Arc<SessionManager>>,

@@ -163,7 +163,7 @@ pub fn chat_header(
                         "header-undo-btn",
                         "Undo",
                         turn.file_count,
-                        state.undo_pending,
+                        state.undo_pending(),
                         handlers.on_undo_latest.clone(),
                     ))
                 })
@@ -173,7 +173,7 @@ pub fn chat_header(
                         "header-redo-btn",
                         "Redo",
                         0,
-                        state.undo_pending,
+                        state.undo_pending(),
                         handlers.on_redo_latest.clone(),
                     ))
                 })

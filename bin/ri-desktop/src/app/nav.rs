@@ -823,7 +823,7 @@ impl RiApp {
         let Some(session_id) = self.state.active_session_id.clone() else {
             return;
         };
-        if self.state.undo_pending {
+        if self.state.undo_pending() {
             return;
         }
         self.dispatch(
@@ -850,7 +850,7 @@ impl RiApp {
         let Some(session_id) = self.state.active_session_id.clone() else {
             return;
         };
-        if self.state.undo_pending {
+        if self.state.undo_pending() {
             return;
         }
         self.dispatch(
@@ -872,7 +872,7 @@ impl RiApp {
         let Some(session_id) = self.state.active_session_id.clone() else {
             return;
         };
-        if self.state.undo_pending {
+        if self.state.undo_pending() {
             return;
         }
         self.dispatch(
@@ -898,7 +898,7 @@ impl RiApp {
         let Some(session_id) = self.state.active_session_id.clone() else {
             return;
         };
-        if self.state.undo_pending {
+        if self.state.undo_pending() {
             return;
         }
         self.dispatch(

@@ -857,7 +857,7 @@ pub fn git_diff_panel(
             .when_some(selected_undo_turn_id.clone(), |el, turn_id| {
                 let rel_path = file.path.to_string();
                 let on_undo_file = on_undo_file.clone();
-                let pending = state.undo_pending;
+                let pending = state.undo_pending();
                 el.child(
                     div()
                         .id("diff-undo-selected-file")
@@ -1016,7 +1016,10 @@ fn undo_kind_meta(theme: Theme, kind: UndoChangeKind) -> (&'static str, gpui::Rg
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "element builder: the five undo callbacks sit beside the turns being rendered, the theme and the app state they read their open/pending flags from"
+)]
 fn undo_history_section(
     theme: Theme,
     state: &AppState,
@@ -1029,7 +1032,7 @@ fn undo_history_section(
     on_undo_file: UndoFileHandler,
 ) -> impl IntoElement {
     let open = state.undo_history_open;
-    let pending = state.undo_pending;
+    let pending = state.undo_pending();
     let active_turns = turns.iter().filter(|t| !t.undone).count();
     let count_label = if active_turns == turns.len() {
         format!(

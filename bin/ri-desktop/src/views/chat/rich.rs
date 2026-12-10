@@ -241,7 +241,6 @@ pub(in crate::views::chat) fn cached_markdown(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::views::chat) fn markdown_block_cached(
     theme: Theme,
     cached: &CachedMarkdown,
@@ -463,7 +462,6 @@ fn cached_table_block(
 
 const CODE_GUTTER_MIN_LINES: usize = 6;
 
-#[allow(clippy::too_many_arguments)]
 fn cached_code_block(
     theme: Theme,
     palette: SyntaxPalette,

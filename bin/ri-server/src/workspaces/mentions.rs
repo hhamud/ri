@@ -34,7 +34,6 @@ pub async fn resolve_mentions(
                     }
                 }
             }
-            MentionToken::Person(_) => {}
         }
     }
     out
@@ -43,7 +42,6 @@ pub async fn resolve_mentions(
 enum MentionToken {
     Workspace(String),
     Todo(String),
-    Person(#[allow(dead_code)] String),
 }
 
 fn tokenize_mentions(text: &str) -> Vec<MentionToken> {
@@ -51,7 +49,7 @@ fn tokenize_mentions(text: &str) -> Vec<MentionToken> {
     let mut rest = text;
     while let Some(pos) = rest
         .char_indices()
-        .find_map(|(i, ch)| matches!(ch, '#' | '!' | '@').then_some(i))
+        .find_map(|(i, ch)| matches!(ch, '#' | '!').then_some(i))
     {
         let marker = rest[pos..].chars().next().unwrap();
         let after = &rest[pos + marker.len_utf8()..];
@@ -59,11 +57,11 @@ fn tokenize_mentions(text: &str) -> Vec<MentionToken> {
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
             .collect();
-        if word.len() >= 2 {
+        if word.chars().count() >= 2 {
             match marker {
                 '#' => out.push(MentionToken::Workspace(word.clone())),
                 '!' => out.push(MentionToken::Todo(word.clone())),
-                _ => out.push(MentionToken::Person(word.clone())),
+                _ => {}
             }
         }
         let consumed = marker.len_utf8() + word.chars().count();
@@ -179,7 +177,7 @@ mod tests {
     #[test]
     fn tokenizes_mention_shapes() {
         let tokens = tokenize_mentions("#Acme !Fix-the-widget @alice.smith plain");
-        assert_eq!(tokens.len(), 3);
+        assert_eq!(tokens.len(), 2);
         match &tokens[0] {
             MentionToken::Workspace(w) => assert_eq!(w, "Acme"),
             _ => panic!("expected workspace"),
@@ -188,15 +186,15 @@ mod tests {
             MentionToken::Todo(t) => assert_eq!(t, "Fix-the-widget"),
             _ => panic!("expected todo"),
         }
-        match &tokens[2] {
-            MentionToken::Person(p) => assert_eq!(p, "alice.smith"),
-            _ => panic!("expected person"),
-        }
     }
 
     #[test]
     fn skips_short_and_non_mentions() {
         assert!(tokenize_mentions("a #b c @x !y").is_empty());
         assert!(tokenize_mentions("no mentions here").is_empty());
+        assert!(
+            tokenize_mentions("#\u{e9}").is_empty(),
+            "one two-byte character is one character, not two"
+        );
     }
 }

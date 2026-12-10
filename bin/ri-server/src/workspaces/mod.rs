@@ -9,7 +9,10 @@ pub mod remote;
 pub mod search;
 pub(crate) mod session_worktrees;
 pub mod todos;
-#[allow(clippy::module_inception)]
+#[expect(
+    clippy::module_inception,
+    reason = "the repository module is named after the domain it stores; renaming it would rewrite every workspaces path"
+)]
 pub mod workspaces;
 
 pub use context::{ContextService, CONTEXT_MAX_BYTES};

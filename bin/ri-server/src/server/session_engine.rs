@@ -106,11 +106,6 @@ const FULL_HOST_TEMPLATE: &str = include_str!("../../../../prompts/session-scope
 const CREDENTIAL_GUARD_ON: &str = include_str!("../../../../prompts/credential-guard-on.md");
 const CREDENTIAL_GUARD_OFF: &str = include_str!("../../../../prompts/credential-guard-off.md");
 
-#[allow(dead_code)]
-fn merged_system_prompt() -> String {
-    merged_system_prompt_with_context(String::new())
-}
-
 pub(crate) fn merged_system_prompt_with_context(workspace_context: String) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !workspace_context.trim().is_empty() {
@@ -1194,7 +1189,10 @@ impl SessionEngine {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the prompt pipeline entry point takes the state it threads through one run; splitting it would move the same arguments to a struct"
+)]
 pub(crate) async fn persist_compaction(
     session: &SessionManager,
     tx: &mpsc::UnboundedSender<ServerMessage>,
@@ -1666,7 +1664,10 @@ mod tests {
 
     #[test]
     fn merged_system_prompt_uses_base_when_context_empty() {
-        assert_eq!(merged_system_prompt(), BASE_SYSTEM_PROMPT);
+        assert_eq!(
+            merged_system_prompt_with_context(String::new()),
+            BASE_SYSTEM_PROMPT
+        );
         assert_eq!(
             merged_system_prompt_with_context("   ".to_string()),
             BASE_SYSTEM_PROMPT
@@ -1675,7 +1676,7 @@ mod tests {
 
     #[test]
     fn merged_system_prompt_does_not_include_agents_md() {
-        let merged = merged_system_prompt();
+        let merged = merged_system_prompt_with_context(String::new());
         assert!(!merged.contains("--- workspace agents.md ---"), "{merged}");
         assert_eq!(merged, BASE_SYSTEM_PROMPT);
     }
@@ -1693,7 +1694,7 @@ mod tests {
             merged.trim_end().ends_with(BASE_SYSTEM_PROMPT.trim_end()),
             "base prompt must come last"
         );
-        let no_ctx = merged_system_prompt();
+        let no_ctx = merged_system_prompt_with_context(String::new());
         assert!(!no_ctx.contains("--- workspace context.md ---"));
         let bare = merged_system_prompt_with_context(String::new());
         assert_eq!(bare, BASE_SYSTEM_PROMPT);

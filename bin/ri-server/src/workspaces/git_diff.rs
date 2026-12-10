@@ -790,7 +790,6 @@ mod tests {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn record_worktree(
         db: &Database,
         session_id: &str,

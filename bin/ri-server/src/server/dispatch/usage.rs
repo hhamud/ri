@@ -187,7 +187,10 @@ mod tests {
     use super::*;
     use crate::usage_tracking::UsageRecord;
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one handler per client message, taking the dispatch context plus the fields that message carries"
+    )]
     fn rec(
         model: &str,
         provider: &str,

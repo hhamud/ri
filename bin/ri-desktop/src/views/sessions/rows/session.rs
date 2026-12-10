@@ -17,7 +17,10 @@ pub(in crate::views::sessions) struct SessionRowHandlers {
 
 const SESSION_MENU_WIDTH: f32 = 188.;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "row builder: chrome, the session being drawn, its selected and menu-open flags, the render clock and the handler bundle are independent inputs of one row"
+)]
 pub(in crate::views::sessions) fn session_row(
     theme: Theme,
     frost: Frost,
@@ -374,7 +377,10 @@ pub(in crate::views::sessions) struct SessionGroupHandlers {
     pub(in crate::views::sessions) open_menu: Option<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "group builder: chrome, the session group being drawn, the active session, its collapsed flag, the render clock and the handler bundle are independent inputs of one group"
+)]
 pub(in crate::views::sessions) fn session_group(
     theme: Theme,
     frost: Frost,

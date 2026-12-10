@@ -218,7 +218,7 @@ async fn add_session(db: &Database, id: &str, workspace_id: &str, content: &str)
         name: None,
         entry_index: 0,
     };
-    db.append_message(id, 0, &message).await.unwrap();
+    db.append_message(id, &message).await.unwrap();
 }
 
 fn fresh_model(config: &ModelConfig) -> ActiveModelState {

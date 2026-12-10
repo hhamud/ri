@@ -208,7 +208,12 @@ mod tests {
             let bytes = image
                 .as_bytes(0)
                 .unwrap_or_else(|| panic!("{}: no frame", kind.slug()));
-            let covered = bytes.chunks_exact(4).filter(|pixel| pixel[3] > 0).count();
+            let covered = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[3] > 0)
+                .count();
             let total = bytes.len() / 4;
             let coverage = covered as f64 / total as f64;
 

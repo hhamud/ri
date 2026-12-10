@@ -127,7 +127,10 @@ impl SessionAlerts {
     }
 }
 
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the subscriber map is the server's shared fan-out handle; a newtype would only rename the same type at every call site"
+)]
 pub(crate) fn fanout(
     subscribers: &Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
     session_id: &str,

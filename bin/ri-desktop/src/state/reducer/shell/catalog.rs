@@ -88,7 +88,6 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
                 s.undo_turns = turns;
                 s
             });
-            next.undo_pending = false;
             let last_target = next.undo_last_request.take();
             if !result.ok && !result.conflicts.is_empty() {
                 let target = last_target.unwrap_or_else(|| {
@@ -632,7 +631,7 @@ mod cage_settings_tests {
                 target: Some(target.clone()),
             },
         );
-        assert!(state.undo_pending);
+        assert!(state.undo_pending());
         let actions = handle_server_message(
             &ServerMessage::UndoResult {
                 result: UndoActionResult {
@@ -654,7 +653,7 @@ mod cage_settings_tests {
         for action in actions {
             state = apply_action(state, action);
         }
-        assert!(!state.undo_pending);
+        assert!(!state.undo_pending());
         let conflict = state.undo_conflict.as_ref().expect("conflict prompt");
         assert_eq!(conflict.target, target);
         assert_eq!(conflict.conflicts.len(), 1);
@@ -683,7 +682,7 @@ mod cage_settings_tests {
         for action in actions {
             state = apply_action(state, action);
         }
-        assert!(!state.undo_pending);
+        assert!(!state.undo_pending());
         assert!(state.undo_conflict.is_none());
         assert!(state.session_states["s1"].undo_turns[0].undone);
         assert!(

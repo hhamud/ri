@@ -31,8 +31,6 @@ struct CageState {
 
 #[derive(Clone, Copy)]
 enum Backend {
-    #[allow(dead_code)]
-    Disabled,
     Socket,
     #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
     Macos,
@@ -47,37 +45,36 @@ struct BackendCapabilities {
 impl Backend {
     fn name(self) -> &'static str {
         match self {
-            Backend::Disabled => "disabled (enable linux-ebpf on Linux or macos-sandbox on macOS)",
             Backend::Socket => "Linux eBPF",
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
             Backend::Macos => "macOS Seatbelt (experimental)",
         }
     }
 
-    fn capabilities(self) -> Option<BackendCapabilities> {
+    fn capabilities(self) -> BackendCapabilities {
         match self {
-            Backend::Disabled => None,
-            Backend::Socket => Some(BackendCapabilities {
+            Backend::Socket => BackendCapabilities {
                 address_filter: true,
                 session_loopback: true,
-            }),
+            },
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-            Backend::Macos => Some(BackendCapabilities {
+            Backend::Macos => BackendCapabilities {
                 address_filter: false,
                 session_loopback: false,
-            }),
+            },
         }
     }
 
     fn enforces_session_loopback(self) -> bool {
-        self.capabilities().is_none_or(|caps| caps.session_loopback)
+        self.capabilities().session_loopback
     }
 }
 
+const DISABLED_BACKEND_NAME: &str =
+    "disabled (enable linux-ebpf on Linux or macos-sandbox on macOS)";
+
 fn narrow_to_capabilities(backend: Backend, config: &mut CageConfig) {
-    let Some(caps) = backend.capabilities() else {
-        return;
-    };
+    let caps = backend.capabilities();
     if !caps.address_filter {
         if config.net_mode == "allowlist" {
             log::warn!(
@@ -187,7 +184,7 @@ pub struct CageCoordinator {
     initialized_sessions: RwLock<HashSet<String>>,
     workers: super::worker::WorkerPool,
     undo: std::sync::OnceLock<Arc<super::undo::UndoTracker>>,
-    backend: Backend,
+    backend: Option<Backend>,
     #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
     native: ri_cage::macos::Runner,
     socket: PathBuf,
@@ -198,19 +195,21 @@ pub struct CageCoordinator {
 impl CageCoordinator {
     pub fn new(config: CageConfig) -> Self {
         let backend = if cfg!(all(target_os = "linux", feature = "linux-ebpf")) {
-            Backend::Socket
+            Some(Backend::Socket)
         } else {
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
             {
-                Backend::Macos
+                Some(Backend::Macos)
             }
             #[cfg(not(all(target_os = "macos", feature = "macos-sandbox")))]
             {
-                Backend::Disabled
+                None
             }
         };
         let mut config = config;
-        narrow_to_capabilities(backend, &mut config);
+        if let Some(backend) = backend {
+            narrow_to_capabilities(backend, &mut config);
+        }
         Self {
             worktree_rules: Default::default(),
             session_policies: Default::default(),
@@ -475,25 +474,25 @@ impl CageCoordinator {
 
     pub fn is_available(&self) -> bool {
         match self.backend {
-            Backend::Disabled => false,
-            Backend::Socket => super::client::cage_available_with(&self.socket),
+            None => false,
+            Some(Backend::Socket) => super::client::cage_available_with(&self.socket),
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-            Backend::Macos => ri_cage::macos::available(),
+            Some(Backend::Macos) => ri_cage::macos::available(),
         }
     }
 
     pub fn backend_name(&self) -> &'static str {
-        self.backend.name()
+        self.backend.map_or(DISABLED_BACKEND_NAME, Backend::name)
     }
 
     pub fn supports_session_loopback(&self) -> bool {
-        self.backend.enforces_session_loopback()
+        self.backend.is_none_or(Backend::enforces_session_loopback)
     }
 
     #[cfg(test)]
     pub(crate) fn test_socket(config: CageConfig) -> Self {
         Self {
-            backend: Backend::Socket,
+            backend: Some(Backend::Socket),
             config: RwLock::new(config.clone()),
             ..Self::new(config)
         }
@@ -502,19 +501,25 @@ impl CageCoordinator {
     pub async fn set_net_posture(&self, posture: &str, allowlist: Vec<String>) {
         let mut config = self.config.write().await;
         config.apply_net_posture(posture, allowlist);
-        narrow_to_capabilities(self.backend, &mut config);
+        if let Some(backend) = self.backend {
+            narrow_to_capabilities(backend, &mut config);
+        }
     }
 
     pub async fn set_cage_settings(&self, connect_loopback: bool) {
         let mut config = self.config.write().await;
         config.apply_cage_settings(connect_loopback);
-        narrow_to_capabilities(self.backend, &mut config);
+        if let Some(backend) = self.backend {
+            narrow_to_capabilities(backend, &mut config);
+        }
     }
 
     pub async fn set_cage_policy(&self, settings: &CagePolicySettings) {
         let mut config = self.config.write().await;
         config.apply_policy_settings(settings);
-        narrow_to_capabilities(self.backend, &mut config);
+        if let Some(backend) = self.backend {
+            narrow_to_capabilities(backend, &mut config);
+        }
         self.workers.invalidate_all();
     }
 
@@ -573,7 +578,7 @@ impl CageCoordinator {
     ) -> Result<ToolResult> {
         let before = self.snapshot_bash_before(workspace).await;
         let res = match self.backend {
-            Backend::Socket => {
+            Some(Backend::Socket) => {
                 run_caged_tool_inner_cancellable(
                     self,
                     session_id,
@@ -586,7 +591,7 @@ impl CageCoordinator {
                 .await
             }
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-            Backend::Macos => {
+            Some(Backend::Macos) => {
                 tokio::select! {
                     biased;
                     result = self.run_caged_tool(session_id, workspace, command, timeout_secs, "bash") => result,
@@ -595,7 +600,7 @@ impl CageCoordinator {
                     }
                 }
             }
-            Backend::Disabled => anyhow::bail!("cage backend unavailable"),
+            None => anyhow::bail!("cage backend unavailable"),
         };
         self.record_bash_after(session_id, command, before).await;
         self.mark_workspace_workers_dirty(workspace);
@@ -792,11 +797,11 @@ impl CageCoordinator {
         }
 
         let res = match self.backend {
-            Backend::Disabled => anyhow::bail!(
+            None => anyhow::bail!(
                 "no containment backend enabled for this platform; enable linux-ebpf on Linux or macos-sandbox on macOS"
             ),
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-            Backend::Macos => {
+            Some(Backend::Macos) => {
                 let extra_rules = session_extra_fs_rules(&access);
                 let worktree_grants = self.worktree_grants(session_id).await;
                 let policy = super::policy::macos_worker_policy(
@@ -846,17 +851,17 @@ impl CageCoordinator {
                     .await?;
                 Ok(render_archived_worker_response(tool_name, &resp))
             }
-            Backend::Socket => {
-                run_caged_worker_linux(
-                    self,
+            Some(Backend::Socket) => {
+                run_caged_worker_linux(CagedWorkerRun {
+                    coordinator: self,
                     session_id,
-                    &workspace,
-                    &worker_bin,
+                    workspace: &workspace,
+                    worker_bin: &worker_bin,
                     tool_name,
                     op,
                     timeout_secs,
                     cancel,
-                )
+                })
                 .await
             }
         };
@@ -876,10 +881,10 @@ impl CageCoordinator {
         tool: &str,
     ) -> Result<ToolResult> {
         match self.backend {
-            Backend::Disabled => anyhow::bail!("no containment backend enabled for this platform; enable linux-ebpf on Linux or macos-sandbox on macOS"),
-            Backend::Socket => run_caged_tool_inner(self, session_id, workspace, command, timeout_secs, tool).await,
+            None => anyhow::bail!("no containment backend enabled for this platform; enable linux-ebpf on Linux or macos-sandbox on macOS"),
+            Some(Backend::Socket) => run_caged_tool_inner(self, session_id, workspace, command, timeout_secs, tool).await,
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-            Backend::Macos => {
+            Some(Backend::Macos) => {
                 anyhow::ensure!(!session_id.is_empty() && session_id.len() <= 128
                     && session_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
                     "invalid macOS cage session id");
@@ -901,13 +906,15 @@ impl CageCoordinator {
                 match self
                     .native
                     .run_with_localhost(
-                        session_id,
-                        &policy,
+                        ri_cage::macos::SandboxRun {
+                            session: session_id,
+                            policy: &policy,
+                            cwd: &workspace,
+                            scratch: &scratch,
+                            command,
+                            timeout: timeout_secs,
+                        },
                         allow_localhost,
-                        &workspace,
-                        &scratch,
-                        command,
-                        timeout_secs,
                     )
                     .await?
                 {
@@ -925,7 +932,7 @@ impl CageCoordinator {
         self.session_policies.write().await.remove(session_id);
         self.initialized_sessions.write().await.remove(session_id);
         #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-        if matches!(self.backend, Backend::Macos) {
+        if matches!(self.backend, Some(Backend::Macos)) {
             self.native.kill_session(session_id);
             return;
         }
@@ -1130,17 +1137,28 @@ async fn ensure_linux_session_provisioned<'a>(
     Ok(Some(state))
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_caged_worker_linux(
-    coordinator: &CageCoordinator,
-    session_id: &str,
-    workspace: &std::path::Path,
-    worker_bin: &std::path::Path,
-    tool_name: &str,
+struct CagedWorkerRun<'a> {
+    coordinator: &'a CageCoordinator,
+    session_id: &'a str,
+    workspace: &'a std::path::Path,
+    worker_bin: &'a std::path::Path,
+    tool_name: &'a str,
     op: ri_cage_abi::worker::WorkerOp,
     timeout_secs: u64,
-    cancel: &tokio_util::sync::CancellationToken,
-) -> Result<ToolResult> {
+    cancel: &'a tokio_util::sync::CancellationToken,
+}
+
+async fn run_caged_worker_linux(run: CagedWorkerRun<'_>) -> Result<ToolResult> {
+    let CagedWorkerRun {
+        coordinator,
+        session_id,
+        workspace,
+        worker_bin,
+        tool_name,
+        op,
+        timeout_secs,
+        cancel,
+    } = run;
     let session = coordinator.session_handle(session_id).await;
     let worker_rule = ri_cage::policy::schema::FsRule {
         path: worker_bin.to_string_lossy().into_owned(),
@@ -1431,19 +1449,9 @@ async fn run_unix_unrestricted_cancellable(
     }
 }
 
-#[allow(dead_code)]
-pub fn cage_session_id(engine_session_id: &str) -> String {
-    engine_session_id.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cage_session_id_is_the_engine_session_id() {
-        assert_eq!(cage_session_id("abc-123"), "abc-123");
-    }
 
     #[tokio::test]
     async fn deprovision_unknown_session_is_a_noop() {
@@ -1537,11 +1545,12 @@ mod native_tests {
         let config = coordinator.config().await;
         assert_eq!(config.net_mode, "allow_public");
         let workspace = std::fs::canonicalize(&workspace).unwrap();
-        let policy = crate::cage::policy::macos_policy(
+        let policy = crate::cage::policy::macos_policy_with_session_rules(
             "native-test",
             &workspace,
             &config.scratch_dir.join("native-test"),
             &config,
+            &[],
         )
         .expect("macOS policy");
         assert_eq!(

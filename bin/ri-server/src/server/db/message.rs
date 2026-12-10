@@ -7,7 +7,6 @@ impl Database {
     pub async fn append_message(
         &self,
         session_id: &str,
-        _entry_index: i64,
         msg: &MessageRow,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
@@ -79,7 +78,6 @@ pub trait MessageRepository {
 
 #[derive(Debug, Clone, FromRow)]
 pub struct MessageRow {
-    #[allow(dead_code)]
     pub entry_id: String,
     pub parent_id: String,
     #[sqlx(rename = "entry_type")]
@@ -102,7 +100,6 @@ pub struct MessageRow {
     pub branch_session_id: Option<String>,
     pub message_count: Option<i64>,
     pub name: Option<String>,
-    #[allow(dead_code)]
     pub entry_index: i64,
 }
 
@@ -243,7 +240,7 @@ mod tests {
         let (db, _dir) = test_db().await;
         db.upsert_session("s1", "Hello").await.unwrap();
         let msg = test_msg("e1", "s1", ri_sdk::message::MessageRole::User, "hi", 0);
-        db.append_message("s1", 0, &msg).await.unwrap();
+        db.append_message("s1", &msg).await.unwrap();
         let msgs = db.build_session_context("s1").await.unwrap();
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].role, ri_sdk::message::MessageRole::User);
@@ -308,9 +305,9 @@ mod tests {
         let (db, _dir) = test_db().await;
         db.upsert_session("s-rep", "").await.unwrap();
         let msg1 = test_msg("e1", "s-rep", ri_sdk::message::MessageRole::User, "v1", 0);
-        db.append_message("s-rep", 0, &msg1).await.unwrap();
+        db.append_message("s-rep", &msg1).await.unwrap();
         let msg2 = test_msg("e1", "s-rep", ri_sdk::message::MessageRole::User, "v2", 0);
-        db.append_message("s-rep", 0, &msg2).await.unwrap();
+        db.append_message("s-rep", &msg2).await.unwrap();
         let ctx = db.build_session_context("s-rep").await.unwrap();
         assert_eq!(ctx.len(), 1);
         assert_eq!(ctx[0].content, "v2");
@@ -342,7 +339,7 @@ mod tests {
             name: None,
             entry_index: 0,
         };
-        db.append_message("s-tool", 0, &msg).await.unwrap();
+        db.append_message("s-tool", &msg).await.unwrap();
         let ctx = db.build_session_context("s-tool").await.unwrap();
         assert_eq!(ctx.len(), 1);
         assert_eq!(ctx[0].role, ri_sdk::message::MessageRole::Assistant);
@@ -361,7 +358,7 @@ mod tests {
             "data",
             0,
         );
-        db.append_message("s-cascade", 0, &msg).await.unwrap();
+        db.append_message("s-cascade", &msg).await.unwrap();
         assert!(!db
             .build_session_context("s-cascade")
             .await
@@ -395,7 +392,7 @@ mod tests {
                 &format!("msg{}", i),
                 i,
             );
-            db.append_message(sid, i, &msg).await.unwrap();
+            db.append_message(sid, &msg).await.unwrap();
         }
 
         let ctx = db.build_session_context(sid).await.unwrap();

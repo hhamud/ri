@@ -226,7 +226,10 @@ async fn load_session(server: &Server, id: &SessionId) -> Result<Arc<SessionMana
     Ok(sessions.entry(id.0.clone()).or_insert(session).clone())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the run event publisher threads the server, run, control and event through one call; a struct would be rebuilt per event"
+)]
 async fn execute(
     server: &Server,
     run: &RunId,

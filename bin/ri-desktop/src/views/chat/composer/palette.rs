@@ -11,7 +11,10 @@ use crate::views::chat::truncate;
 
 const LIST_MAX_H: f32 = 264.;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "element builder: the query and scroll the palette renders sit beside the five skill-row callbacks, and the callbacks already arrive as one composer handler bundle"
+)]
 pub(in crate::views::chat) fn skill_palette(
     theme: Theme,
     state: &AppState,

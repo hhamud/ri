@@ -223,11 +223,6 @@ struct CachedHandlers {
     execution_resume: crate::callbacks::ClickHandler,
 }
 
-#[cfg(feature = "visual-capture")]
-#[allow(dead_code)]
-static PREFERENCE_FILE_SEQUENCE: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
 impl RiApp {
     pub fn new(
         cx: &mut Context<Self>,
@@ -253,6 +248,8 @@ impl RiApp {
         transport: TransportHandle,
         bootstrap: BootstrapConfig,
     ) -> Self {
+        static PREFERENCE_FILE_SEQUENCE: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
         Self::assemble(
             cx,
             transport,

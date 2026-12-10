@@ -253,7 +253,10 @@ pub(in crate::views::sessions) struct WorkspaceHandlers {
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "row builder: chrome, the workspace group being drawn, its collapsed and active flags, the render clock and the handler bundle are independent inputs of one row"
+)]
 pub(super) fn workspace_block(
     theme: Theme,
     frost: Frost,

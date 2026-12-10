@@ -180,7 +180,10 @@ impl TodoRepository {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a fixed column set mirroring one INSERT; a parameter struct would be built and destructured at every call site"
+    )]
     pub async fn create(
         &self,
         workspace_id: &str,

@@ -1,4 +1,7 @@
-#![allow(clippy::disallowed_types)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "gpui's actions! macro derives every action through serde_json::Value; the type comes from the macro body, not from this file"
+)]
 
 use gpui::actions;
 

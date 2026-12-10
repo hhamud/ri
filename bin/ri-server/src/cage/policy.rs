@@ -738,17 +738,6 @@ pub fn credential_guard_denied_paths(config: &CageConfig) -> Vec<PathBuf> {
 }
 
 #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn macos_policy(
-    session_id: &str,
-    workspace: &std::path::Path,
-    scratch: &std::path::Path,
-    config: &CageConfig,
-) -> anyhow::Result<ri_cage::policy::schema::SessionPolicyDoc> {
-    macos_policy_with_session_rules(session_id, workspace, scratch, config, &[])
-}
-
-#[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
 pub(super) fn macos_policy_with_session_rules(
     session_id: &str,
     workspace: &std::path::Path,

@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 use ri_sdk::extension::{Extension, ToolContext};
 use ri_server::cage as server_cage;
 use ri_server::extensions::bash::BashExtension;

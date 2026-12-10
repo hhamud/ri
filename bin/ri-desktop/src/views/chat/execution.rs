@@ -69,7 +69,10 @@ pub fn execution_checklist(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "element builder: the session and plan being rendered, two pause/resume callbacks, the panel width, the collapsed flag and the fold toggle are independent inputs of one render"
+)]
 pub fn execution_checklist_with_plan(
     theme: Theme,
     session: Option<&SessionState>,
