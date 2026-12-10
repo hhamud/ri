@@ -22,6 +22,7 @@ Every prompt the agent runs is Markdown, compiled in with `include_str!`; edit i
 | `subagent.md` | `ri-server::extensions::subagents` | Role for a delegated child |
 | `compaction-summarizer.md` | `ri-engine::compaction` | Summarizer model instruction |
 | `compaction-summary.md` | `ri-engine::compaction` | Wraps a summary carried into a later request, `{summary}` |
+| `session-title.md` | `ri-engine::title` | Names a session from its first user message |
 | `vision-describe.md` | `ri-engine::context::vision` | Default image description instruction |
 | `nudge-empty-turn.md` | `ri-engine::prompt_run` | Retry nudge after a turn with no answer |
 | `nudge-checklist-continue.md` | `ri-engine::prompt_run` | Nudge while `execution_plan` is working |
