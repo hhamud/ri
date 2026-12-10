@@ -166,6 +166,9 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::SetActiveWorkspace { workspace_id } => AppState {
             active_workspace_id: workspace_id,
+            // The choice covers the session that is open now, so the next list
+            // refresh does not quietly adopt its workspace again.
+            rail_scope_followed: state.active_session_id.clone(),
             ..state
         },
         ChatAction::AgentsMdLoaded {
@@ -211,7 +214,9 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
                 })
                 .collect();
             let mut active_workspace_id = state.active_workspace_id.clone();
+            let mut rail_scope_followed = state.rail_scope_followed.clone();
             if let Some(active) = state.active_session_id.as_ref()
+                && state.rail_scope_followed.as_deref() != Some(active.as_str())
                 && let Some(found) = sessions.iter().find(|s| &s.session_id == active)
             {
                 active_workspace_id = if found.workspace_id.is_empty() {
@@ -219,11 +224,15 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
                 } else {
                     Some(found.workspace_id.clone())
                 };
+                rail_scope_followed = Some(active.clone());
             }
+            let ready_sessions = super::ready_after(&state, &sessions);
             AppState {
                 sessions,
                 sessions_loaded: true,
                 active_workspace_id,
+                rail_scope_followed,
+                ready_sessions,
                 ..state
             }
         }

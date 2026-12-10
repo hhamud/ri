@@ -12,8 +12,8 @@ use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
 use crate::skills::Skill;
 use crate::theme::{
     BROWSER_PANE_MAX, BROWSER_PANE_MIN, BROWSER_PANE_MIN_CHAT, BROWSER_PANE_WIDTH,
-    EXECUTION_PANEL_MAX, EXECUTION_PANEL_MIN, EXECUTION_PANEL_MIN_CHAT, EXECUTION_PANEL_WIDTH,
-    Frost, ThemeId,
+    DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH, EXECUTION_PANEL_MAX, EXECUTION_PANEL_MIN,
+    EXECUTION_PANEL_MIN_CHAT, EXECUTION_PANEL_WIDTH, Frost, SESSION_DRAWER_WIDTH, ThemeId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -503,6 +503,71 @@ impl Default for BrowserWidth {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawerWidth(f32);
+
+impl DrawerWidth {
+    pub fn new(width: f32) -> Self {
+        Self(width.clamp(DRAWER_MIN_WIDTH, DRAWER_MAX_WIDTH))
+    }
+    pub fn px(self) -> f32 {
+        self.0
+    }
+}
+
+impl Default for DrawerWidth {
+    fn default() -> Self {
+        Self::new(SESSION_DRAWER_WIDTH)
+    }
+}
+
+/// The workspace a session belongs to when it names none.
+pub const GENERAL_WORKSPACE_ID: &str = "general";
+
+impl AppState {
+    /// The rail's slots, in the order the user put them.
+    ///
+    /// `rail_order` only names the workspaces a drag has pinned. Anything the
+    /// catalog carries but the order does not falls in after it, so a workspace
+    /// added later still gets a slot without the order being rewritten.
+    pub fn rail_entries(&self) -> Vec<(String, String)> {
+        let mut entries: Vec<(String, String)> = self
+            .workspaces
+            .iter()
+            .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+            .collect();
+        if !entries
+            .iter()
+            .any(|(id, _)| id.is_empty() || id == GENERAL_WORKSPACE_ID)
+        {
+            entries.push((GENERAL_WORKSPACE_ID.to_string(), "General".to_string()));
+        }
+        let mut ordered: Vec<(String, String)> = Vec::with_capacity(entries.len());
+        for id in &self.rail_order {
+            if let Some(pos) = entries.iter().position(|(candidate, _)| candidate == id) {
+                ordered.push(entries.remove(pos));
+            }
+        }
+        ordered.extend(entries);
+        ordered
+    }
+
+    /// The whole order after dragging the slot at `from` onto `to`.
+    ///
+    /// The result names every slot, not just the moved one: the first drag has
+    /// to pin the slots it passes, or the order it implies would not survive the
+    /// next refresh of the catalog.
+    pub fn rail_move(&self, from: usize, to: usize) -> Vec<String> {
+        let mut ids: Vec<String> = self.rail_entries().into_iter().map(|(id, _)| id).collect();
+        if from >= ids.len() || to >= ids.len() || from == to {
+            return ids;
+        }
+        let moved = ids.remove(from);
+        ids.insert(to, moved);
+        ids
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SkillPalette {
     #[default]
@@ -608,6 +673,20 @@ pub struct AppState {
     pub thinking_menu_open: bool,
     pub header_menu_open: bool,
     pub new_menu_open: bool,
+    /// What the drawer's own search field holds. The search dialog keeps its
+    /// query in `session_query`; the two filter different lists.
+    pub drawer_query: String,
+    /// Sessions that finished while a different session was on screen, oldest
+    /// first. A session leaves the list when it is opened.
+    pub ready_sessions: Vec<String>,
+    /// The rail's order, by workspace id, once the user has dragged a badge.
+    /// Any workspace missing from it falls in after the ones it names.
+    pub rail_order: Vec<String>,
+    /// The session whose workspace the scope last followed, so a scope the user
+    /// cleared is not adopted again by the next refresh of the summaries.
+    pub rail_scope_followed: Option<String>,
+    pub workspace_manager_open: bool,
+    pub drawer_width: DrawerWidth,
     pub collapsed_subagents: HashSet<String>,
     pub wrap_diffs: bool,
     pub diff_whitespace: bool,
@@ -867,6 +946,12 @@ impl Default for AppState {
             thinking_menu_open: false,
             header_menu_open: false,
             new_menu_open: false,
+            drawer_query: String::new(),
+            ready_sessions: Vec::new(),
+            rail_order: Vec::new(),
+            rail_scope_followed: None,
+            workspace_manager_open: false,
+            drawer_width: DrawerWidth::default(),
             collapsed_subagents: HashSet::new(),
             wrap_diffs: false,
             diff_whitespace: false,

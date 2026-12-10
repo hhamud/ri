@@ -35,10 +35,13 @@ the system UI font if the browser refuses `file://` fonts.
 The running signals all read from what `SessionSummaryData` already carries (`run_state`,
 `workspace_id`, `is_pinned`, `parent_session_id`). Two additions are needed for the rest:
 
-1. `finished_at` (or last-viewed-at) per session — without it the `ready` ring in A and C
-   cannot distinguish "finished while you were elsewhere" from "idle since Tuesday".
-2. `position` (and `pinned`) on the workspace record — a reorderable list or rail needs a
-   stored order; `WorkspaceSummary` has counts and timestamps but no order.
+1. `finished_at` (or last-viewed-at) per session — variant B's `ready` chip does not wait for
+   it: the desktop watches `run_state` go from running to not-running on a session that is not
+   on screen, and clears the chip when you open it. A is still blocked, because it draws the
+   ring for every workspace at once.
+2. `position` (and `pinned`) on the workspace record — the rail keeps its own order in
+   `AppState::rail_order`, written by a drag, so a reorderable rail works today; what is
+   missing is persistence, because `preferences.json` has no field for it yet.
 
 The workspace kind (folder, chat-only, SSH, GitHub) used to be inferred with
 `is_folder(id, path)` in `views/sessions/parts.rs`; the rail does not need that distinction,
@@ -53,8 +56,9 @@ so the helper is gone and the badge, name and path carry the same information.
 - `views/sessions/mod.rs` — the `projects_view` branch is gone, day grouping is unconditional,
   and the drawer is rail + column inside a `click_away` so the menu dismisses.
 - `views/sessions/parts.rs` — `group_sessions_at`, `WorkspaceGroup`, `kicker`, `is_folder` and
-  `hover_hit` are deleted; `same_workspace`, `workspace_entries` and `workspace_running` carry
-  the rail's facts and are unit tested.
+  `hover_hit` are deleted; `same_workspace`, `row_workspace` and `workspace_running` carry the
+  rail's facts and are unit tested. The rail's slots come from `AppState::rail_entries`, which
+  merges the catalog with the dragged order.
 - `state/` — `PROJECTS_LIST_KEY`, `AppState::collapsed_workspaces` and
   `ChatAction::ToggleWorkspaceCollapsed` are gone; `AppState::new_menu_open` and
   `ChatAction::ToggleNewMenu` replace them.
@@ -69,7 +73,31 @@ The rail is also the only way out of a scope: clicking the badge that is already
 dispatches `SetActiveWorkspace { workspace_id: None }`, and the column returns to every
 workspace, day-grouped — the view the old `PROJECTS_LIST_KEY` toggle gave you. `None` and
 `Some(id)` are the two meanings of the action, so no badge has to carry an "all" slot and no
-empty string stands in for one.
+empty string stands in for one. A cleared column names each row's workspace, which is the one
+thing the merged list cannot say for itself, and the summaries no longer re-adopt the open
+session's workspace on the next refresh (`rail_scope_followed`).
+
+The rest of what the page draws is in as well:
+
+- **Search** — the column has its own field (`AppState::drawer_query`, `RiApp::drawer_search`),
+  separate from the ⌘K dialog's `session_query`. `session_drawer` used to take a `_search`
+  argument and hardcode `String::new()`; it now filters on what you type.
+- **The menu** — `MenuRow` carries an optional shortcut and there is a `menu_label`, so the
+  menu has its "New" / "Add a workspace" groups and shows `⌘N` and `⌘⇧N` only because
+  `bind_app_keys` binds them. It also carries **Manage workspaces…**, which opens the manager.
+- **The workspace manager** — `views/sessions/manager.rs`: one row per workspace with its path,
+  session count and running count; a row scopes to it and closes the panel, a press outside
+  dismisses it, and the scope head's caret opens the same panel.
+- **The scope head** — says how many sessions are running when any are, and opens the manager.
+- **The ready chip** — `ready_sessions` in the reducer marks sessions that finished off screen.
+- **The rail's foot** — a settings button, and every badge shows its name and path on hover.
+- **Drag to reorder** — a badge drags onto another slot (`ChatAction::MoveRailSlot`), and
+  `AppState::rail_move` pins every slot the drag passed.
+- **⌘1–⌘9 / ⌘⇧N** — nine `RailSlot` actions bound in `bind_app_keys`; the digit takes the slot
+  in the order the rail draws, and the slot you are already on clears the scope.
+- **A draggable edge** — `DrawerWidth` (208–420px, leaving 340px for the conversation) replaces
+  the `SESSION_DRAWER_WIDTH` constant in the shell; its drag payload is its own type, so a
+  browser or checklist drag cannot resize the drawer on the way past.
 
 ## If A had been the pick, the shape of the change
 

@@ -41,7 +41,7 @@
       <span class="tagline">Chosen</span>
       <h3>B · Workspace rail</h3>
       <p>A 46px rail of workspace badges sits left of the session column, so every workspace and its activity is on screen at all times. The column underneath shows one workspace, day-grouped, exactly as today.</p>
-      <span class="meta"><span>costs 46px of width</span><span>two-letter rail badges</span></span>
+      <span class="meta"><span>costs 46px of width</span><span>two-letter rail badges</span><span>search, manager, ⌘1–⌘9</span></span>
     </a>
     <a class="card" href="variant-c.html">
       <span class="tagline">Smallest diff</span>
@@ -66,7 +66,7 @@
       <h2>What the redesign reads from the server</h2>
       <ul>
         <li><code>SessionSummaryData</code> already carries what the running signals need: <code>run_state</code>, <code>workspace_id</code>, <code>is_pinned</code>, <code>parent_session_id</code>.</li>
-        <li>The <code>ready</code> marker in A and C needs one new field: the time a run finished (<code>finished_at</code>) or the last time the user opened the session. Without it "finished while you were away" cannot be told from "idle for a week".</li>
+        <li>The <code>ready</code> marker in A and C needs one new field: the time a run finished (<code>finished_at</code>) or the last time the user opened the session. B did not wait for it: the desktop notices <code>run_state</code> leaving running on a session that is not on screen.</li>
         <li><code>WorkspaceSummary</code> has <code>session_count</code>, <code>open_todo_count</code> and <code>due_todo_count</code> but no order and no pin: a reorderable rail needs <code>position</code> on the workspace record.</li>
         <li>The workspace picker in A wants the workspace kind (folder, chat-only, SSH, GitHub) to draw the right badge; today that is inferred from <code>is_folder(id, path)</code> and <code>ssh_command</code>. B's rail does not need it, so the helper went with this change.</li>
       </ul>
@@ -75,6 +75,8 @@
       <h2>Where this landed</h2>
       <ul>
         <li><strong>B shipped</strong>: the rail answers "what else is running" without a mode, and the column keeps the day headers that A gives up in the all-workspaces view.</li>
+        <li><strong>Everything the B page draws is in the app</strong>: an inline search field, grouped menu rows with real shortcuts, a workspace manager behind "Manage workspaces…", running counts in the scope head, hover names on rail badges, a ready chip on rows, drag-to-reorder for the rail, ⌘1–⌘9, and a draggable drawer edge.</li>
+        <li><strong>What is still open:</strong> the rail's order and the drawer's width live for the session only, because <code>preferences.json</code> has no field for either yet; deleting a workspace from the manager is not wired, though <code>delete_workspace</code> exists on the wire.</li>
         <li>A's live sections stay the alternative if the workspace count drops back to four or so, where the rail's 46px costs more than it saves.</li>
         <li>Both A and C wanted a scope value that is a real <code>Option&lt;WorkspaceId&gt;</code> instead of a magic string. B got that: <code>active_workspace_id</code> is the scope, and <code>None</code> is every workspace.</li>
       </ul>

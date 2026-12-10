@@ -46,6 +46,9 @@ pub struct MenuRow {
     pub label: String,
     pub tone: MenuRowTone,
     pub checked: bool,
+    /// Keys that do the same thing. Only ever set where the app binds them, so
+    /// the menu cannot advertise a shortcut that goes somewhere else.
+    pub shortcut: Option<&'static str>,
 }
 
 impl MenuRow {
@@ -56,7 +59,14 @@ impl MenuRow {
             label: label.into(),
             tone: MenuRowTone::Normal,
             checked: false,
+            shortcut: None,
         }
+    }
+
+    #[must_use]
+    pub fn shortcut(mut self, keys: &'static str) -> Self {
+        self.shortcut = Some(keys);
+        self
     }
 
     pub fn plain(id: impl Into<String>, label: impl Into<String>) -> Self {
@@ -88,6 +98,7 @@ pub fn menu_row(theme: Theme, row: MenuRow, on_click: ClickHandler) -> impl Into
         label,
         tone,
         checked,
+        shortcut,
     } = row;
     let selector = id.clone();
     let color = match tone {
@@ -133,4 +144,27 @@ pub fn menu_row(theme: Theme, row: MenuRow, on_click: ClickHandler) -> impl Into
         .when(checked, |el| {
             el.child(div().text_color(theme.brand).child("✓"))
         })
+        .when_some(shortcut, |el, keys| {
+            el.child(
+                div()
+                    .flex_shrink_0()
+                    .font_family(FONT_SANS)
+                    .text_size(px(11.))
+                    .text_color(theme.faint)
+                    .child(keys),
+            )
+        })
+}
+
+/// A heading inside a menu, saying what the rows under it are for.
+pub fn menu_label(theme: Theme, text: &'static str) -> impl IntoElement {
+    div()
+        .w_full()
+        .px(px(8.))
+        .pt(px(6.))
+        .pb(px(2.))
+        .font_family(FONT_SANS)
+        .text_size(px(10.))
+        .text_color(theme.faint)
+        .child(text)
 }

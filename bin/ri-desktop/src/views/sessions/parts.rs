@@ -146,21 +146,6 @@ pub(super) fn same_workspace(a: &str, b: &str) -> bool {
     session_in_workspace(a, b) && session_in_workspace(b, a)
 }
 
-pub(super) fn workspace_entries(state: &AppState) -> Vec<(String, String)> {
-    let mut entries: Vec<(String, String)> = state
-        .workspaces
-        .iter()
-        .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
-        .collect();
-    if !entries
-        .iter()
-        .any(|(id, _)| id.is_empty() || id == GENERAL_WORKSPACE)
-    {
-        entries.push((GENERAL_WORKSPACE.to_string(), "General".to_string()));
-    }
-    entries
-}
-
 pub(super) fn workspace_running(sessions: &[SessionSummaryData], workspace_id: &str) -> usize {
     sessions
         .iter()
@@ -270,6 +255,22 @@ pub(super) fn project_letter(name: &str) -> Option<char> {
     Some(ch.to_uppercase().next().unwrap_or(ch))
 }
 
+/// The workspace a cleared column names on each row.
+///
+/// A scoped column has no use for it: every row there belongs to the scope, so
+/// the label would repeat the head on every line.
+pub(super) fn row_workspace(
+    names: &BTreeMap<String, String>,
+    workspace_id: &str,
+    scoped: bool,
+) -> Option<String> {
+    if scoped {
+        None
+    } else {
+        workspace_name(names, workspace_id)
+    }
+}
+
 pub(super) fn rail_monogram(name: &str) -> String {
     let initials: String = name
         .split(|c: char| !c.is_alphanumeric())
@@ -369,6 +370,7 @@ pub(super) fn session_meta(
     count: usize,
     running: bool,
     workspace: Option<&str>,
+    ready: bool,
     now: DateTime<chrono::FixedOffset>,
 ) -> impl IntoElement {
     let lead = session_meta_lead(count, running, workspace);
@@ -379,6 +381,23 @@ pub(super) fn session_meta(
         .min_w_0()
         .text_size(px(11.))
         .text_color(theme.muted_foreground)
+        .when(ready, |el| {
+            el.child(
+                div()
+                    .flex_shrink_0()
+                    .mr(px(2.))
+                    .px(px(4.))
+                    .py(px(1.))
+                    .rounded(px(3.))
+                    .bg(theme.success.opacity(0.16))
+                    .border_1()
+                    .border_color(theme.success.opacity(0.45))
+                    .font_family(FONT_SANS)
+                    .text_size(px(9.))
+                    .text_color(theme.success)
+                    .child("ready"),
+            )
+        })
         .child(
             div()
                 .min_w_0()

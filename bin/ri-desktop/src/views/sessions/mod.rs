@@ -1,4 +1,4 @@
-use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
+use crate::callbacks::{ClickHandler, DragMoveHandler, OutsidePress, RailMoveHandler, StrHandler};
 use crate::components::{EmptyAction, empty_state};
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use chrono::Local;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone};
 use gpui::{
     FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, StatefulInteractiveElement,
-    Styled, div, prelude::*, px, rgb,
+    Styled, deferred, div, prelude::*, px, rgb,
 };
 use ri_sdk::protocol::SessionSummaryData;
 
@@ -15,15 +15,15 @@ use crate::components::{ICON_MD, ICON_SM, ICON_XS, Icon, icon_at};
 use crate::state::{AppState, session_in_workspace};
 use crate::theme::{FONT_MONO, FONT_SANS, TITLEBAR_HEIGHT, TRAFFIC_LIGHT_CLEARANCE, Theme};
 
-const GENERAL_WORKSPACE: &str = "general";
+const GENERAL_WORKSPACE: &str = crate::state::GENERAL_WORKSPACE_ID;
 
-const DRAWER_WIDTH: f32 = 242.0;
 const RAIL_WIDTH: f32 = 46.0;
 const SECTION_LABEL: f32 = 11.0;
 fn dot_idle() -> Rgba {
     rgb(0xb0b3b8)
 }
 
+mod manager;
 mod rows;
 use rows::*;
 
@@ -52,6 +52,9 @@ pub struct DrawerHandlers {
     pub on_show_all: ClickHandler,
     pub on_github: ClickHandler,
     pub on_ssh: ClickHandler,
+    pub on_manage: ClickHandler,
+    pub on_rail_move: RailMoveHandler,
+    pub on_drawer_drag: DragMoveHandler<DrawerResizeDrag>,
     pub on_clear_search: ClickHandler,
     pub on_delete_all: ClickHandler,
     pub on_confirm_delete_all: ClickHandler,
@@ -59,18 +62,58 @@ pub struct DrawerHandlers {
     pub on_press_away: OutsidePress,
 }
 
-pub(super) fn drawer_empty_state(querying: bool) -> (&'static str, &'static str) {
+pub(super) fn drawer_empty_state(scoped: bool, querying: bool) -> (&'static str, &'static str) {
     if querying {
         ("No sessions match this search.", "drawer-empty-active")
-    } else {
+    } else if scoped {
         ("No sessions in this workspace yet.", "drawer-empty-active")
+    } else {
+        ("Nothing here yet.", "drawer-empty-active")
+    }
+}
+
+/// The payload of a drawer-edge drag. Its own type, so a drag started anywhere
+/// else in the shell cannot resize the drawer on its way past.
+#[derive(Clone)]
+pub struct DrawerResizeDrag;
+
+/// The drawer's right edge, as something that can be dragged.
+pub(super) fn drawer_resize_handle(
+    theme: Theme,
+    on_drag_move: DragMoveHandler<DrawerResizeDrag>,
+) -> impl IntoElement {
+    div()
+        .id("drawer-resize-handle")
+        .debug_selector(|| "drawer-resize-handle".into())
+        .absolute()
+        .top_0()
+        .right(px(0.))
+        .w(px(5.))
+        .h_full()
+        .cursor(gpui::CursorStyle::ResizeLeftRight)
+        .hover(move |el| el.bg(theme.info))
+        .on_drag(DrawerResizeDrag, |_, _, _, cx| {
+            cx.new(|_| DrawerResizeGhost)
+        })
+        .on_drag_move(
+            move |event: &gpui::DragMoveEvent<DrawerResizeDrag>, window, cx| {
+                on_drag_move(event, window, cx)
+            },
+        )
+}
+
+struct DrawerResizeGhost;
+
+impl gpui::Render for DrawerResizeGhost {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        gpui::Empty
     }
 }
 
 pub fn session_drawer(
     theme: Theme,
     state: &AppState,
-    _search: impl IntoElement,
+    search: impl IntoElement,
     handlers: DrawerHandlers,
 ) -> impl IntoElement {
     if !state.drawer_open {
@@ -79,16 +122,16 @@ pub fn session_drawer(
     let frost = state.frost;
     let now = crate::views::chat::cached_local_now();
     let open_menu = state.session_menu.clone();
-    let query = String::new();
-    let workspace_names: BTreeMap<String, String> = if !query.is_empty() || state.archived_open {
-        state
-            .workspaces
-            .iter()
-            .map(|w| (w.id.clone(), w.name.clone()))
-            .collect()
-    } else {
-        BTreeMap::new()
-    };
+    let query = state.drawer_query.trim().to_lowercase();
+    let scoped = state.active_workspace_id.is_some();
+    let ready_sessions = state.ready_sessions.clone();
+    let ready_for_archived = ready_sessions.clone();
+    let workspace_names: BTreeMap<String, String> = state
+        .workspaces
+        .iter()
+        .map(|w| (w.id.clone(), w.name.clone()))
+        .collect();
+    let names_for_archived = workspace_names.clone();
     let chosen = state.active_workspace_id.as_deref();
     let sessions: Vec<SessionSummaryData> = state
         .sessions
@@ -122,7 +165,7 @@ pub fn session_drawer(
 
     div()
         .id("session-drawer")
-        .w(px(DRAWER_WIDTH))
+        .w(px(state.drawer_width.px()))
         .h_full()
         .flex()
         .flex_col()
@@ -144,6 +187,7 @@ pub fn session_drawer(
                 on_new_workspace: handlers.on_new_workspace.clone(),
                 on_github: handlers.on_github.clone(),
                 on_ssh: handlers.on_ssh.clone(),
+                on_manage: handlers.on_manage.clone(),
                 on_press_away: handlers.on_press_away.clone(),
             },
         ))
@@ -154,11 +198,14 @@ pub fn session_drawer(
                 .flex()
                 .child(workspace_rail(
                     theme,
+                    frost,
                     state,
                     RailHandlers {
                         on_new_workspace: handlers.on_new_workspace.clone(),
+                        on_settings: handlers.on_settings.clone(),
                         on_choose: handlers.on_choose.clone(),
                         on_show_all: handlers.on_show_all.clone(),
+                        on_move: handlers.on_rail_move.clone(),
                     },
                 ))
                 .child(
@@ -167,7 +214,13 @@ pub fn session_drawer(
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(workspace_card(theme, state, handlers.on_new_in.clone()))
+                        .child(div().px(px(8.)).pt(px(8.)).child(search))
+                        .child(workspace_card(
+                            theme,
+                            state,
+                            handlers.on_new_in.clone(),
+                            handlers.on_manage.clone(),
+                        ))
                         .child(
                             div()
                                 .id("session-list")
@@ -177,7 +230,7 @@ pub fn session_drawer(
                                 .px(px(8.))
                                 .pb(px(8.))
                                 .when(state.sessions_loaded && days.is_empty(), |el| {
-                                    let (text, id) = drawer_empty_state(!query.is_empty());
+                                    let (text, id) = drawer_empty_state(scoped, !query.is_empty());
                                     let action = if query.is_empty() {
                                         Some(EmptyAction {
                                             label: "New session",
@@ -236,16 +289,27 @@ pub fn session_drawer(
                                                 let collapsed_subagents =
                                                     collapsed_subagents.clone();
                                                 let open_menu = open_menu.clone();
+                                                let names = workspace_names.clone();
+                                                let ready_set = ready_sessions.clone();
                                                 div().child(day_label(theme, label)).children(
                                                     sessions.into_iter().map(move |nested| {
                                                         let collapsed = collapsed_subagents
                                                             .contains(&nested.parent.session_id);
+                                                        let workspace = row_workspace(
+                                                            &names,
+                                                            &nested.parent.workspace_id,
+                                                            scoped,
+                                                        );
+                                                        let ready = ready_set.iter().any(|id| {
+                                                            id == &nested.parent.session_id
+                                                        });
                                                         session_group(
                                                             theme,
                                                             frost,
                                                             nested,
-                                                            None,
+                                                            workspace,
                                                             active.clone(),
+                                                            ready,
                                                             collapsed,
                                                             now,
                                                             SessionGroupHandlers {
@@ -283,8 +347,9 @@ pub fn session_drawer(
                                     let on_toggle_subagents = handlers.on_toggle_subagents.clone();
                                     let on_press_away = handlers.on_press_away.clone();
                                     let active = state.active_session_id.clone();
-                                    let workspace_names = workspace_names.clone();
+                                    let workspace_names = names_for_archived.clone();
                                     let collapsed_subagents = state.collapsed_subagents.clone();
+                                    let ready_sessions = ready_for_archived.clone();
                                     let open = state.archived_open;
                                     let count = archived_count;
                                     let none = archived_count == 0;
@@ -303,12 +368,16 @@ pub fn session_drawer(
                                                         .unwrap_or_else(|| {
                                                             nested.parent.workspace_id.clone()
                                                         });
+                                                    let ready = ready_sessions
+                                                        .iter()
+                                                        .any(|id| id == &nested.parent.session_id);
                                                     session_group(
                                                         theme,
                                                         frost,
                                                         nested,
                                                         Some(workspace),
                                                         active.clone(),
+                                                        ready,
                                                         collapsed,
                                                         now,
                                                         SessionGroupHandlers {
@@ -348,6 +417,20 @@ pub fn session_drawer(
             handlers.on_delete_all,
             handlers.on_settings,
         ))
+        .child(drawer_resize_handle(theme, handlers.on_drawer_drag))
+        .when(state.workspace_manager_open, |el| {
+            el.child(deferred(manager::workspace_manager(
+                theme,
+                frost,
+                state,
+                manager::ManagerHandlers {
+                    on_choose: handlers.on_choose,
+                    on_new_workspace: handlers.on_new_workspace,
+                    on_close: handlers.on_manage,
+                    on_press_away: handlers.on_press_away,
+                },
+            )))
+        })
 }
 pub fn session_delete_modal(
     theme: Theme,
@@ -549,7 +632,7 @@ mod tests {
     use super::parts::{
         absolute_when_at, group_by_day, message_count_label, nest_sessions, rail_monogram,
         relative_when, same_workspace, session_in_active_list, session_meta_lead,
-        workspace_entries, workspace_running,
+        workspace_running,
     };
     use super::rows::display_root;
     use crate::state::AppState;
@@ -652,7 +735,7 @@ mod tests {
             ..AppState::default()
         };
         assert_eq!(
-            workspace_entries(&state),
+            state.rail_entries(),
             vec![
                 ("proj-a".to_string(), "alpha".to_string()),
                 ("proj-b".to_string(), "beta".to_string()),
@@ -660,9 +743,53 @@ mod tests {
             ]
         );
         state.workspaces.push(workspace("general", "General"));
-        let entries = workspace_entries(&state);
+        let entries = state.rail_entries();
         assert_eq!(entries.len(), 3);
         assert_eq!(entries.iter().filter(|(id, _)| id == "general").count(), 1);
+    }
+
+    #[test]
+    fn a_dragged_rail_order_pins_every_slot_it_names() {
+        let state = AppState {
+            workspaces: vec![
+                workspace("proj-a", "alpha"),
+                workspace("proj-b", "beta"),
+                workspace("proj-c", "gamma"),
+            ],
+            ..AppState::default()
+        };
+        // Drag the third badge to the top: the order names all four slots, so a
+        // later catalog refresh cannot reshuffle the ones the drag passed.
+        let order = state.rail_move(2, 0);
+        assert_eq!(
+            order,
+            vec!["proj-c", "proj-a", "proj-b", "general"]
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        );
+        let reordered = AppState {
+            rail_order: order,
+            ..state
+        };
+        let entries: Vec<String> = reordered
+            .rail_entries()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(entries, vec!["proj-c", "proj-a", "proj-b", "general"]);
+    }
+
+    #[test]
+    fn a_new_workspace_falls_in_after_the_pinned_order() {
+        let mut state = AppState {
+            workspaces: vec![workspace("proj-a", "alpha"), workspace("proj-b", "beta")],
+            rail_order: vec!["proj-b".into(), "proj-a".into()],
+            ..AppState::default()
+        };
+        state.workspaces.push(workspace("proj-c", "gamma"));
+        let entries: Vec<String> = state.rail_entries().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(entries, vec!["proj-b", "proj-a", "proj-c", "general"]);
     }
 
     #[test]
@@ -684,12 +811,17 @@ mod tests {
     fn empty_drawer_notes_are_list_specific() {
         use super::drawer_empty_state;
         assert_eq!(
-            drawer_empty_state(false),
+            drawer_empty_state(true, false),
             ("No sessions in this workspace yet.", "drawer-empty-active")
         );
         assert_eq!(
-            drawer_empty_state(true),
+            drawer_empty_state(true, true),
             ("No sessions match this search.", "drawer-empty-active")
+        );
+        // Cleared scope: there is no "this workspace" to name.
+        assert_eq!(
+            drawer_empty_state(false, false),
+            ("Nothing here yet.", "drawer-empty-active")
         );
     }
 

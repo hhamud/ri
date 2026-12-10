@@ -1065,3 +1065,35 @@ mod tests {
         ));
     }
 }
+
+impl RiApp {
+    /// ⌘⇧N starts the same flow as the menu's "New workspace…" row.
+    pub(super) fn new_workspace_from_keys(&mut self, cx: &mut Context<Self>) {
+        self.dispatch(ChatAction::CloseMenus, cx);
+        self.open_dir_picker(cx);
+    }
+
+    /// ⌘1–⌘9 take the badge in that slot.
+    ///
+    /// The keyboard gets both meanings a click has: a slot that is already the
+    /// scope clears it, and any other slot scopes the column to it.
+    pub(super) fn select_rail_slot(&mut self, slot: usize, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.state.rail_entries().get(slot).cloned() else {
+            return;
+        };
+        let selected = self
+            .state
+            .active_workspace_id
+            .as_deref()
+            .is_some_and(|current| {
+                crate::state::session_in_workspace(current, &id)
+                    && crate::state::session_in_workspace(&id, current)
+            });
+        let action = if selected {
+            ChatAction::SetActiveWorkspace { workspace_id: None }
+        } else {
+            ChatAction::ChooseWorkspace { workspace_id: id }
+        };
+        self.dispatch(action, cx);
+    }
+}

@@ -27,6 +27,16 @@ actions!(
         ToggleChecklist,
         OpenSearch,
         SaveSettings,
+        NewWorkspace,
+        RailSlot1,
+        RailSlot2,
+        RailSlot3,
+        RailSlot4,
+        RailSlot5,
+        RailSlot6,
+        RailSlot7,
+        RailSlot8,
+        RailSlot9,
     ]
 );
 

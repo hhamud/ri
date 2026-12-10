@@ -14,9 +14,11 @@ use ri_sdk::protocol::{
 };
 
 use crate::actions::{
-    ClosePanel, CycleFrost, ExportSession, InsertNewline, Interrupt, NewSession, OpenFiles,
-    OpenLimits, OpenSettings, OpenUsage, QueueFollowUp, Quit, RefreshSkills, SaveSettings,
-    SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf, ToggleSessions, ToggleTheme,
+    ClosePanel, CycleFrost, ExportSession, InsertNewline, Interrupt, NewSession, NewWorkspace,
+    OpenFiles, OpenLimits, OpenSettings, OpenUsage, QueueFollowUp, Quit, RailSlot1, RailSlot2,
+    RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7, RailSlot8, RailSlot9, RefreshSkills,
+    SaveSettings, SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf, ToggleSessions,
+    ToggleTheme,
 };
 use crate::components::{ICON_MD, ProseHost, ProseSelection, TextInput, bind_input_keys};
 use crate::platform::config::{BootstrapConfig, resolved_backend};
@@ -28,8 +30,7 @@ use crate::state::{
     ToastTone, apply_action, handle_server_message,
 };
 use crate::theme::{
-    EXECUTION_PANEL_RESIZE_HANDLE, FILES_COLUMN_WIDTH, FONT_SANS, NARROW_SHELL,
-    SESSION_DRAWER_WIDTH, Theme,
+    EXECUTION_PANEL_RESIZE_HANDLE, FILES_COLUMN_WIDTH, FONT_SANS, NARROW_SHELL, Theme,
 };
 use crate::transport::{TransportEvent, TransportHandle};
 use crate::views::artifact::artifact_workspace;
@@ -67,6 +68,9 @@ pub struct RiApp {
     browser_location: Option<(String, String)>,
     prose: Entity<ProseSelection>,
     search: Entity<TextInput>,
+    /// The drawer's own filter field. Separate from `search`, which belongs to
+    /// the session search dialog: they filter different lists.
+    drawer_search: Entity<TextInput>,
     model_filter: Entity<TextInput>,
     model_menu_scroll: ScrollHandle,
     file_search: Entity<TextInput>,
@@ -403,6 +407,8 @@ impl RiApp {
             TextInput::new(cx, "https://example.com", theme, "browser-address").compact()
         });
         let prefs = crate::platform::DesktopPrefs::load_from(&prefs_path).unwrap_or_default();
+        let drawer_search =
+            cx.new(|cx| TextInput::new(cx, "Search sessions…", theme, "drawer-search").compact());
         let this = Self {
             browser: Default::default(),
             browser_address,
@@ -416,6 +422,7 @@ impl RiApp {
             composer,
             prose,
             search,
+            drawer_search,
             model_filter,
             model_menu_scroll: ScrollHandle::new(),
             file_search,
@@ -490,6 +497,13 @@ impl RiApp {
         cx.observe(&this.search, |app, input, cx| {
             app.state.session_query = input.read(cx).text();
             cx.notify();
+        })
+        .detach();
+        cx.observe(&this.drawer_search, |app, input, cx| {
+            let query = input.read(cx).text();
+            if query != app.state.drawer_query {
+                app.dispatch(ChatAction::SetDrawerQuery { query }, cx);
+            }
         })
         .detach();
         cx.observe(&this.model_filter, |app, input, cx| {
@@ -585,6 +599,17 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("cmd-b", ToggleSessions, None),
         KeyBinding::new("cmd-shift-t", ToggleTheme, None),
         KeyBinding::new("cmd-shift-b", CycleFrost, None),
+        KeyBinding::new("cmd-shift-n", NewWorkspace, None),
+        // The rail's slots, in the order they are drawn.
+        KeyBinding::new("cmd-1", RailSlot1, None),
+        KeyBinding::new("cmd-2", RailSlot2, None),
+        KeyBinding::new("cmd-3", RailSlot3, None),
+        KeyBinding::new("cmd-4", RailSlot4, None),
+        KeyBinding::new("cmd-5", RailSlot5, None),
+        KeyBinding::new("cmd-6", RailSlot6, None),
+        KeyBinding::new("cmd-7", RailSlot7, None),
+        KeyBinding::new("cmd-8", RailSlot8, None),
+        KeyBinding::new("cmd-9", RailSlot9, None),
         KeyBinding::new("escape", ClosePanel, None),
         KeyBinding::new("cmd-.", Interrupt, None),
         KeyBinding::new("enter", SendPrompt, Some("RiApp")),

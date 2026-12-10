@@ -402,6 +402,19 @@ fn the_rail_scopes_with_a_choice_and_clears_with_an_empty_scope() {
 }
 
 fn listed(id: &str, parent: Option<&str>, running: bool) -> ri_sdk::protocol::SessionSummaryData {
+    listed_in_workspace(id, "general", parent, running)
+}
+
+fn listed_in(id: &str, workspace_id: &str, running: bool) -> ri_sdk::protocol::SessionSummaryData {
+    listed_in_workspace(id, workspace_id, None, running)
+}
+
+fn listed_in_workspace(
+    id: &str,
+    workspace_id: &str,
+    parent: Option<&str>,
+    running: bool,
+) -> ri_sdk::protocol::SessionSummaryData {
     ri_sdk::protocol::SessionSummaryData {
         session_id: id.into(),
         name: id.into(),
@@ -413,7 +426,7 @@ fn listed(id: &str, parent: Option<&str>, running: bool) -> ri_sdk::protocol::Se
         } else {
             ri_sdk::message::RunState::Idle
         },
-        workspace_id: "general".into(),
+        workspace_id: workspace_id.into(),
         is_archived: false,
         parent_session_id: parent.map(str::to_string),
         access_mode: Default::default(),
@@ -472,5 +485,101 @@ fn a_turn_this_client_is_driving_survives_a_list_that_has_not_caught_up() {
         next.sessions[0].run_state,
         ri_sdk::message::RunState::Running,
         "a live local turn must not be blanked by an early snapshot"
+    );
+}
+
+#[test]
+fn a_session_that_finished_while_you_were_elsewhere_goes_ready() {
+    let state = AppState {
+        sessions: vec![listed("main", None, false), listed("other", None, true)],
+        active_session_id: Some("main".into()),
+        ..AppState::default()
+    };
+    let next = apply_action(
+        state,
+        ChatAction::SessionsLoaded {
+            sessions: vec![listed("main", None, false), listed("other", None, false)],
+        },
+    );
+    assert_eq!(next.ready_sessions, vec!["other".to_string()]);
+
+    let opened = apply_action(
+        next,
+        ChatAction::SetActiveSession {
+            session_id: "other".into(),
+        },
+    );
+    assert!(
+        opened.ready_sessions.is_empty(),
+        "opening the session is what clears the mark"
+    );
+}
+
+#[test]
+fn the_session_you_are_watching_the_whole_time_never_goes_ready() {
+    let state = AppState {
+        sessions: vec![listed("main", None, true)],
+        active_session_id: Some("main".into()),
+        ..AppState::default()
+    };
+    let next = apply_action(
+        state,
+        ChatAction::SessionsLoaded {
+            sessions: vec![listed("main", None, false)],
+        },
+    );
+    assert!(
+        next.ready_sessions.is_empty(),
+        "a session that finished on screen has nothing to announce"
+    );
+}
+
+#[test]
+fn a_cleared_scope_is_not_adopted_again_by_the_next_list() {
+    let state = AppState {
+        sessions: vec![listed("main", None, true)],
+        active_session_id: Some("main".into()),
+        active_workspace_id: Some("general".into()),
+        ..AppState::default()
+    };
+    let cleared = apply_action(state, ChatAction::SetActiveWorkspace { workspace_id: None });
+    assert_eq!(cleared.active_workspace_id, None);
+    let refreshed = apply_action(
+        cleared,
+        ChatAction::SessionsLoaded {
+            sessions: vec![listed("main", None, true)],
+        },
+    );
+    assert_eq!(
+        refreshed.active_workspace_id, None,
+        "the summaries must not drag the scope back to the open session's workspace"
+    );
+}
+
+#[test]
+fn opening_a_session_in_another_workspace_scopes_the_column_to_it() {
+    let state = AppState {
+        sessions: vec![
+            listed_in("main", "proj-a", false),
+            listed_in("other", "proj-b", true),
+        ],
+        active_session_id: Some("main".into()),
+        active_workspace_id: Some("proj-a".into()),
+        rail_scope_followed: Some("main".into()),
+        ..AppState::default()
+    };
+    let next = apply_action(
+        state,
+        ChatAction::SessionsLoaded {
+            sessions: vec![
+                listed_in("main", "proj-a", false),
+                listed_in("other", "proj-b", true),
+            ],
+        },
+    );
+    assert_eq!(
+        next.active_workspace_id,
+        Some("proj-a".into()),
+        "a refresh of the same session leaves the scope alone"
     );
 }

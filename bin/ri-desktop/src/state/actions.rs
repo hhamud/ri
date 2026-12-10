@@ -108,6 +108,20 @@ pub enum ChatAction {
     SetActiveWorkspace {
         workspace_id: Option<String>,
     },
+    /// The drawer's own search field changed. Empty shows the whole list again.
+    SetDrawerQuery {
+        query: String,
+    },
+    /// Drop a dragged rail badge at this slot.
+    MoveRailSlot {
+        from: usize,
+        to: usize,
+    },
+    ToggleWorkspaceManager,
+    /// The user dragged the drawer's edge.
+    SetDrawerWidth {
+        width: f32,
+    },
     AgentsMdLoaded {
         workspace_id: String,
         content: String,

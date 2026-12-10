@@ -1,6 +1,6 @@
 use super::*;
-use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
-use crate::components::{MENU_WIDTH, MenuRow, click_away, menu_row, menu_shell};
+use crate::callbacks::{ClickHandler, OutsidePress, RailMoveHandler, StrHandler};
+use crate::components::{MENU_WIDTH, MenuRow, click_away, menu_label, menu_row, menu_shell};
 use crate::theme::Frost;
 use gpui::deferred;
 
@@ -8,6 +8,11 @@ mod session;
 pub(in crate::views::sessions) use session::{
     SessionGroupHandlers, SessionRowHandlers, account_row, session_group,
 };
+
+/// The keys the app actually binds for the menu's first row, and for a new
+/// workspace. Both are checked against `bind_app_keys`.
+const SESSION_KEYS: &str = "⌘N";
+const WORKSPACE_KEYS: &str = "⌘⇧N";
 
 pub(in crate::views::sessions) struct HeaderHandlers {
     pub(in crate::views::sessions) on_menu: ClickHandler,
@@ -18,6 +23,7 @@ pub(in crate::views::sessions) struct HeaderHandlers {
     pub(in crate::views::sessions) on_new_workspace: ClickHandler,
     pub(in crate::views::sessions) on_github: ClickHandler,
     pub(in crate::views::sessions) on_ssh: ClickHandler,
+    pub(in crate::views::sessions) on_manage: ClickHandler,
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
@@ -27,6 +33,7 @@ struct CreationHandlers {
     on_new_workspace: ClickHandler,
     on_github: ClickHandler,
     on_ssh: ClickHandler,
+    on_manage: ClickHandler,
 }
 
 pub(super) fn drawer_header(
@@ -45,6 +52,7 @@ pub(super) fn drawer_header(
         on_new_workspace,
         on_github,
         on_ssh,
+        on_manage,
         on_press_away,
     } = handlers;
     click_away(open, on_press_away)
@@ -128,6 +136,7 @@ pub(super) fn drawer_header(
                     on_new_workspace,
                     on_github,
                     on_ssh,
+                    on_manage,
                 },
             )))
         })
@@ -145,15 +154,17 @@ fn creation_menu(
         on_new_workspace,
         on_github,
         on_ssh,
+        on_manage,
     } = handlers;
     menu_shell("creation-menu", theme, frost, MENU_WIDTH)
         .debug_selector(|| "creation-menu".into())
         .absolute()
         .top(px(TITLEBAR_HEIGHT - 6.))
         .right(px(8.))
+        .child(menu_label(theme, "New"))
         .child(menu_row(
             theme,
-            MenuRow::action("menu-new-session", Icon::Plus, "New session"),
+            MenuRow::action("menu-new-session", Icon::Plus, "New session").shortcut(SESSION_KEYS),
             on_new,
         ))
         .when(allow_host, |el| {
@@ -168,9 +179,11 @@ fn creation_menu(
             ))
         })
         .child(div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(theme.border))
+        .child(menu_label(theme, "Add a workspace"))
         .child(menu_row(
             theme,
-            MenuRow::action("menu-new-workspace", Icon::FolderPlus, "New workspace…"),
+            MenuRow::action("menu-new-workspace", Icon::FolderPlus, "New workspace…")
+                .shortcut(WORKSPACE_KEYS),
             on_new_workspace,
         ))
         .child(menu_row(
@@ -187,12 +200,23 @@ fn creation_menu(
             MenuRow::action("menu-new-ssh", Icon::Globe, "Over SSH…"),
             on_ssh,
         ))
+        .child(div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(theme.border))
+        .child(menu_row(
+            theme,
+            MenuRow::action(
+                "menu-manage-workspaces",
+                Icon::Settings,
+                "Manage workspaces…",
+            ),
+            on_manage,
+        ))
 }
 
 pub(super) fn workspace_card(
     theme: Theme,
     state: &AppState,
     on_new_in: StrHandler,
+    on_switch: ClickHandler,
 ) -> impl IntoElement {
     let workspace = state
         .active_workspace_id
@@ -211,6 +235,21 @@ pub(super) fn workspace_card(
         .iter()
         .filter(|session| session_in_active_list(session, state.active_workspace_id.as_deref()))
         .count();
+    let running = match state.active_workspace_id.as_deref() {
+        Some(id) => workspace_running(&state.sessions, id),
+        None => state
+            .sessions
+            .iter()
+            .filter(|session| !session.is_archived && session.run_state.is_running())
+            .count(),
+    };
+    // The head says what is happening, not how many rows there are: a running
+    // count is the one number you cannot get by glancing at the list.
+    let hint = if running > 0 {
+        format!("{running} running")
+    } else {
+        count.to_string()
+    };
     let new_in = workspace.map(|workspace| workspace.id.clone());
     div()
         .px(px(12.))
@@ -218,10 +257,18 @@ pub(super) fn workspace_card(
         .pb(px(6.))
         .child(
             div()
+                .id("workspace-scope")
+                .debug_selector(|| "workspace-scope".into())
                 .group("ws-title")
                 .flex()
                 .items_center()
                 .gap(px(6.))
+                .px(px(4.))
+                .py(px(2.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.accent))
+                .on_click(move |e, w, cx| on_switch(e, w, cx))
                 .child(
                     div()
                         .flex()
@@ -249,7 +296,13 @@ pub(super) fn workspace_card(
                         .text_size(px(SECTION_LABEL))
                         .text_color(theme.muted_foreground)
                         .group_hover("ws-title", |s| s.opacity(0.))
-                        .child(count.to_string()),
+                        .child(hint),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(theme.muted_foreground)
+                        .child(icon_at(Icon::ChevronDown, ICON_SM)),
                 )
                 .when_some(new_in, |el, wid| {
                     el.child(
@@ -273,7 +326,10 @@ pub(super) fn workspace_card(
                             .on_click({
                                 let cb = on_new_in;
                                 let id = wid.clone();
-                                move |e, w, cx| cb(id.clone(), e, w, cx)
+                                move |e, w, cx| {
+                                    cx.stop_propagation();
+                                    cb(id.clone(), e, w, cx)
+                                }
                             })
                             .child(icon_at(Icon::Plus, ICON_SM)),
                     )
@@ -312,22 +368,55 @@ pub(super) fn display_root(root: &str) -> String {
 
 pub(in crate::views::sessions) struct RailHandlers {
     pub(in crate::views::sessions) on_new_workspace: ClickHandler,
+    pub(in crate::views::sessions) on_settings: ClickHandler,
     pub(in crate::views::sessions) on_choose: StrHandler,
     pub(in crate::views::sessions) on_show_all: ClickHandler,
+    pub(in crate::views::sessions) on_move: RailMoveHandler,
+}
+
+/// A badge in flight. Doubles as the thing drawn under the pointer, so the drag
+/// shows the mark it is moving.
+#[derive(Clone)]
+pub(in crate::views::sessions) struct RailDrag {
+    from: usize,
+    mark: String,
+    theme: Theme,
+}
+
+impl Render for RailDrag {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size(px(30.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(self.theme.foreground.opacity(0.24))
+            .bg(self.theme.card)
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(FONT_SANS)
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(11.))
+            .text_color(self.theme.foreground)
+            .child(self.mark.clone())
+    }
 }
 
 pub(super) fn workspace_rail(
     theme: Theme,
+    frost: Frost,
     state: &AppState,
     handlers: RailHandlers,
 ) -> impl IntoElement {
     let RailHandlers {
         on_new_workspace,
+        on_settings,
         on_choose,
         on_show_all,
+        on_move,
     } = handlers;
     let active = state.active_workspace_id.clone();
-    let entries = workspace_entries(state);
+    let entries = state.rail_entries();
     div()
         .id("workspace-rail")
         .debug_selector(|| "workspace-rail".into())
@@ -366,40 +455,86 @@ pub(super) fn workspace_rail(
                 .my(px(1.))
                 .bg(theme.sidebar_border),
         )
-        .children(entries.into_iter().map(move |(id, name)| {
-            let running = workspace_running(&state.sessions, &id);
-            let selected = active
-                .as_deref()
-                .is_some_and(|current| same_workspace(current, &id));
-            rail_badge(
-                theme,
-                id,
-                name,
-                running,
-                selected,
-                on_choose.clone(),
-                on_show_all.clone(),
-            )
-        }))
+        .children(
+            entries
+                .into_iter()
+                .enumerate()
+                .map(move |(index, (id, name))| {
+                    let running = workspace_running(&state.sessions, &id);
+                    let selected = active
+                        .as_deref()
+                        .is_some_and(|current| same_workspace(current, &id));
+                    let path = state
+                        .workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == id)
+                        .map(|workspace| display_root(&workspace.root_dir))
+                        .filter(|path| !path.is_empty());
+                    rail_badge(
+                        theme,
+                        frost,
+                        RailBadge {
+                            index,
+                            id,
+                            name,
+                            path,
+                            running,
+                            selected,
+                        },
+                        on_choose.clone(),
+                        on_show_all.clone(),
+                        on_move.clone(),
+                    )
+                }),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .id("rail-settings")
+                .debug_selector(|| "rail-settings".into())
+                .size(px(28.))
+                .flex_shrink_0()
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.muted_foreground)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
+                .on_click(move |e, w, cx| on_settings(e, w, cx))
+                .child(icon_at(Icon::Settings, ICON_MD)),
+        )
 }
 
 fn rail_badge(
     theme: Theme,
-    id: String,
-    name: String,
-    running: usize,
-    selected: bool,
+    frost: Frost,
+    badge: RailBadge,
     on_choose: StrHandler,
     on_show_all: ClickHandler,
+    on_move: RailMoveHandler,
 ) -> impl IntoElement {
+    let RailBadge {
+        index,
+        id,
+        name,
+        path,
+        running,
+        selected,
+    } = badge;
     let mark = rail_monogram(&name);
+    let drag = RailDrag {
+        from: index,
+        mark: mark.clone(),
+        theme,
+    };
+    let selector = format!("rail-{id}");
+    let label = name.clone();
     div()
         .id(format!("rail-{id}"))
-        .debug_selector({
-            let selector = format!("rail-{id}");
-            move || selector
-        })
+        .debug_selector(move || selector.clone())
         .relative()
+        .group("rail-badge")
         .size(px(32.))
         .flex_shrink_0()
         .rounded(px(9.))
@@ -424,6 +559,12 @@ fn rail_badge(
         .cursor_pointer()
         .aria_label(name)
         .hover(|s| s.bg(theme.accent))
+        .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+        .can_drop(|_, _, _| true)
+        .on_drop({
+            let on_move = on_move.clone();
+            move |drag: &RailDrag, window, cx| on_move(drag.from, index, window, cx)
+        })
         .on_click({
             let choose = on_choose;
             let show_all = on_show_all;
@@ -449,4 +590,53 @@ fn rail_badge(
                     .bg(theme.success),
             )
         })
+        .child(
+            div()
+                .absolute()
+                .left(px(38.))
+                .top(px(-3.))
+                .w(px(150.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.sidebar_border)
+                .bg(theme.surface_pop(frost))
+                .opacity(0.)
+                .group_hover("rail-badge", |s| s.opacity(1.))
+                .font_family(FONT_SANS)
+                .text_size(px(11.))
+                .text_color(theme.foreground)
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(label),
+                )
+                .when_some(path, |el, path| {
+                    el.child(
+                        div()
+                            .mt(px(1.))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .font_family(FONT_MONO)
+                            .text_size(px(9.))
+                            .text_color(theme.muted_foreground)
+                            .child(path),
+                    )
+                }),
+        )
+}
+
+/// Everything a badge draws, kept together because the rail builds one per slot
+/// and a bare argument list of six was already hard to read at the call site.
+struct RailBadge {
+    index: usize,
+    id: String,
+    name: String,
+    path: Option<String>,
+    running: usize,
+    selected: bool,
 }

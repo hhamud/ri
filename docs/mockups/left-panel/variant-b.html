@@ -39,7 +39,6 @@
           <span class="dtitle">ri</span>
           <span class="spacer"></span>
           <button class="iconbtn" title="Previous session"><span class="ic" data-ic="chevron-left" data-size="16"></span></button>
-          <button class="iconbtn" title="Search sessions (⌘K)"><span class="ic" data-ic="search" data-size="16"></span></button>
           <button class="newbtn" data-menu-toggle="new-menu" aria-expanded="false" title="New…">
             <span class="ic" data-ic="plus" data-size="16"></span>
             <span class="ic caret" data-ic="chevron-down" data-size="10"></span>
@@ -48,7 +47,7 @@
           <div class="menu" data-menu="new-menu" hidden style="top:52px;right:8px">
             <div class="mlabel">New</div>
             <button class="mrow"><span class="ic" data-ic="plus" data-size="12"></span>Session<span class="kbd">⌘N</span></button>
-            <button class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session<span class="kbd">⌘⇧F</span></button>
+            <button class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session</button>
             <div class="msep"></div>
             <div class="mlabel">Add a workspace</div>
             <button class="mrow"><span class="ic" data-ic="folder-plus" data-size="12"></span>New workspace…<span class="kbd">⌘⇧N</span></button>
@@ -61,7 +60,7 @@
 
         <div class="railrow">
           <div class="rail">
-            <button class="railbtn dashed" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
+            <button class="railbtn" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
             <div class="rule"></div>
             <button class="railbtn" title="ri — ~/code/ri">R<span class="rlive"></span></button>
             <button class="railbtn" aria-current="true" title="acme-web — ~/code/acme-web">AW<span class="rlive"></span></button>
@@ -188,16 +187,18 @@
       <ul>
         <li><b>46px of width.</b> The column runs at 196px inside today's 242px drawer, so titles truncate sooner than in variant A; the two small panels below are what that looks like.</li>
         <li><b>Two columns of chrome.</b> Rail, scope head, path, list and footer all share 242px, and the list is the part that pays.</li>
-        <li><b>Order becomes navigation.</b> The rail is the only map, so drag-and-drop reordering stops being a nicety and becomes the primary setting.</li>
+        <li><b>Order becomes navigation.</b> The rail is the only map, so drag-and-drop reordering stops being a nicety: a badge drags onto a slot, and the order it leaves behind pins every slot it passed. The order lives for the session, not yet in <code>preferences.json</code>.</li>
         <li><b>Badges carry two letters.</b> A rail trades the workspace name for a mark, so <code>acme-web</code> and <code>acme-api</code> read <code>AW</code> and <code>AA</code> instead of two identical <code>A</code>s. One segment keeps one letter (<code>ri</code> → <code>R</code>).</li>
-        <li><b>The selected badge clears the scope.</b> Clicking the badge that is already current drops back to every workspace, which is where the retired "All projects" switch used to be.</li>
+        <li><b>The selected badge clears the scope.</b> Clicking the badge that is already current drops back to every workspace, which is where the retired "All projects" switch used to be. The column then keeps its day headers and names each row's workspace, so a merged list is still readable.</li>
+        <li><b>The scope head says what moves.</b> It carries the running count when there is one, a caret, and opens the workspace manager: path, session count, and a row per workspace to scope to.</li>
       </ul>
     </div>
     <div>
       <ul>
         <li><b>The drawer becomes rail + column.</b> <code>views/sessions/mod.rs</code> builds the header, then a row of rail and column, and the day buckets below the column's scope head.</li>
         <li><b>Day grouping is unconditional.</b> <code>group_by_day_at</code> stops being the <code>else</code> branch of the projects flag.</li>
-        <li><b>⌘1–⌘9 could follow rail order.</b> Not built yet: the shortcuts still read the workspace catalog, not a stored order.</li>
+        <li><b>⌘1–⌘9 follow rail order.</b> The slot you dragged a badge into is the slot that shortcut takes, and pressing it twice on the current slot clears the scope, like the badge. <code>⌘⇧N</code> starts a new workspace.</li>
+        <li><b>The drawer's edge drags.</b> <code>DrawerWidth</code> clamps 208–420px and leaves the conversation 340px before it lets go; the shell reads it instead of the old <code>SESSION_DRAWER_WIDTH</code> constant.</li>
         <li><b>The mode sentinel key disappears.</b> <code>PROJECTS_LIST_KEY</code>, the <code>"\u{0}all-projects"</code> string stored inside <code>collapsed_workspaces</code>, has no job left.</li>
       </ul>
     </div>
@@ -214,7 +215,7 @@
           <div class="menu" style="position:static;min-width:0;margin:8px 8px 12px">
             <div class="mlabel">New</div>
             <div class="mrow"><span class="ic" data-ic="plus" data-size="12"></span>Session<span class="kbd">⌘N</span></div>
-            <div class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session<span class="kbd">⌘⇧F</span></div>
+            <div class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session</div>
             <div class="msep"></div>
             <div class="mlabel">Add a workspace</div>
             <div class="mrow"><span class="ic" data-ic="folder-plus" data-size="12"></span>New workspace…<span class="kbd">⌘⇧N</span></div>
@@ -267,12 +268,12 @@
     </div>
 
     <div class="statecard">
-      <div class="label">Scope: all workspaces is not a rail</div>
+      <div class="label">Scope cleared: every workspace, day-grouped, each row named</div>
       <div class="mini">
         <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
           <div class="railrow">
             <div class="rail">
-              <button class="railbtn dashed" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
+              <button class="railbtn" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
               <div class="rule"></div>
               <button class="railbtn" title="ri — ~/code/ri">R<span class="rlive"></span></button>
               <button class="railbtn" title="acme-web — ~/code/acme-web">AW<span class="rlive"></span></button>
@@ -283,10 +284,21 @@
             </div>
             <div class="drawer-col">
               <div class="dlist">
-                <div class="empty">
-                  <div class="title">Every workspace, every session</div>
-                  <p>Pick a badge to see that workspace's sessions; the badge already selected toggles back to every workspace. "All workspaces" gets no slot in the rail.</p>
-                  <button class="cta"><span class="ic" data-ic="folder-open" data-size="12"></span>Open all workspaces</button>
+                <div class="daylabel">Today</div>
+                <div class="row is-sel">
+                  <span class="dot run"></span>
+                  <span class="col"><span class="ttl">Postgres migration dry run</span>
+                    <span class="meta"><span>acme-web · Running · 5 messages</span><span class="sep">·</span><span class="when">now</span></span></span>
+                </div>
+                <div class="row">
+                  <span class="dot done"></span>
+                  <span class="col"><span class="ttl">Tighten the checkout form</span>
+                    <span class="meta"><span class="tag">ready</span><span>acme-web · 21 messages</span><span class="sep">·</span><span class="when">4h</span></span></span>
+                </div>
+                <div class="row">
+                  <span class="dot"></span>
+                  <span class="col"><span class="ttl">Rotate the staging keys</span>
+                    <span class="meta"><span>acme-api · 3 messages</span><span class="sep">·</span><span class="when">6h</span></span></span>
                 </div>
               </div>
             </div>

@@ -85,13 +85,17 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
                 })
                 .unwrap_or(state.active_workspace_id);
             let undo_conflict = state.undo_conflict.filter(|c| c.session_id == session_id);
+            let mut ready_sessions = state.ready_sessions;
+            ready_sessions.retain(|id| id != &session_id);
             AppState {
                 session_states,
-                active_session_id: Some(session_id),
+                active_session_id: Some(session_id.clone()),
+                rail_scope_followed: Some(session_id),
                 active_workspace_id,
                 access_menu_open: false,
                 undo_pending: false,
                 undo_conflict,
+                ready_sessions,
                 ..state
             }
         }
@@ -322,6 +326,23 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::ToggleNewMenu => AppState {
             new_menu_open: !state.new_menu_open,
+            ..state
+        },
+        ChatAction::SetDrawerQuery { query } => AppState {
+            drawer_query: query,
+            ..state
+        },
+        ChatAction::MoveRailSlot { from, to } => AppState {
+            rail_order: state.rail_move(from, to),
+            ..state
+        },
+        ChatAction::ToggleWorkspaceManager => AppState {
+            workspace_manager_open: !state.workspace_manager_open,
+            new_menu_open: false,
+            ..state
+        },
+        ChatAction::SetDrawerWidth { width } => AppState {
+            drawer_width: crate::state::DrawerWidth::new(width),
             ..state
         },
         ChatAction::ToggleSubagentsCollapsed { parent_id } => {
@@ -702,7 +723,43 @@ pub(super) fn adopt_workspace(mut state: AppState, workspace_id: String) -> AppS
         state.active_session_id = None;
     }
     state.active_workspace_id = Some(workspace_id);
+    // An explicit choice is not re-derived from the session on the next load.
+    state.rail_scope_followed = state.active_session_id.clone();
     state
+}
+
+/// The sessions that finished while a different session was on screen.
+///
+/// A session joins the list when a load shows it no longer running and it is not
+/// the active one, and leaves it when a later load shows it running again, when
+/// it is archived, or when the load stops carrying it. Opening the session
+/// clears it, in `SetActiveSession`.
+pub(super) fn ready_after(
+    previous: &AppState,
+    next: &[ri_sdk::protocol::SessionSummaryData],
+) -> Vec<String> {
+    let mut ready = previous.ready_sessions.clone();
+    for session in next {
+        let Some(before) = previous
+            .sessions
+            .iter()
+            .find(|candidate| candidate.session_id == session.session_id)
+        else {
+            continue;
+        };
+        let finished_now = before.run_state.is_running() && !session.run_state.is_running();
+        let watched = previous.active_session_id.as_deref() == Some(session.session_id.as_str());
+        if finished_now && !watched && !session.is_archived && !ready.contains(&session.session_id)
+        {
+            ready.push(session.session_id.clone());
+        }
+        let settled = session.run_state.is_running() || session.is_archived;
+        if settled {
+            ready.retain(|id| id != &session.session_id);
+        }
+    }
+    ready.retain(|id| next.iter().any(|session| &session.session_id == id));
+    ready
 }
 
 mod catalog;

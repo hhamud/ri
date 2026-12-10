@@ -1,4 +1,6 @@
-use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    AppContext, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
+};
 use ri_sdk::protocol::{
     ClientMessage, PromptMode, ServerMessage, SessionSummaryData, WorkspaceSummary,
 };
@@ -521,4 +523,153 @@ fn p6_the_rail_frames_the_column_it_scopes(cx: &mut TestAppContext) {
         left(&column_plus) >= left(&row) && right(&column_plus) <= right(&row),
         "the column header sits over the rows it scopes: {column_plus:?} against {row:?}"
     );
+}
+
+#[gpui::test]
+fn the_drawers_own_search_narrows_the_column(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    assert!(mounted(cx, "sess-a") && mounted(cx, "sess-b"));
+
+    cx.update(|_, cx| {
+        desktop.app.update(cx, |app, cx| {
+            app.drawer_search
+                .update(cx, |input, cx| input.set_text("sess-a", cx));
+        });
+    });
+    cx.run_until_parked();
+    assert!(mounted(cx, "sess-a"), "the matching row stays");
+    assert!(
+        !mounted(cx, "sess-b") && !mounted(cx, "sess-g"),
+        "the rows the query does not match are gone"
+    );
+
+    cx.update(|_, cx| {
+        desktop.app.update(cx, |app, cx| {
+            app.drawer_search
+                .update(cx, |input, cx| input.set_text("nothing-matches", cx));
+        });
+    });
+    cx.run_until_parked();
+    assert!(
+        !mounted(cx, "sess-b"),
+        "no row survives a query with no hits"
+    );
+    assert!(
+        mounted(cx, "drawer-empty-active"),
+        "the column says nothing matched"
+    );
+}
+
+#[gpui::test]
+fn the_menu_opens_the_workspace_manager_and_a_row_scopes_to_it(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    click(cx, "new-menu");
+    assert!(mounted(cx, "creation-menu"));
+    assert!(
+        mounted(cx, "menu-manage-workspaces"),
+        "the menu carries the manager row"
+    );
+    click(cx, "menu-manage-workspaces");
+    assert!(
+        !menu_open(&desktop, cx),
+        "opening the manager closes the menu"
+    );
+    assert!(mounted(cx, "workspace-manager"));
+    assert!(mounted(cx, "manage-proj-c"));
+
+    click(cx, "manage-proj-c");
+    assert!(
+        !mounted(cx, "workspace-manager"),
+        "choosing a row is also what closes the manager"
+    );
+    assert_eq!(active_workspace(&desktop, cx), Some("proj-c".into()));
+}
+
+#[gpui::test]
+fn the_rail_ends_in_settings_and_the_drawer_in_a_draggable_edge(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    let rail = bounds(cx, "workspace-rail");
+    let gear = bounds(cx, "rail-settings");
+    let edge = bounds(cx, "drawer-resize-handle");
+    assert!(
+        left(&gear) >= left(&rail) && right(&gear) <= right(&rail),
+        "the gear belongs to the rail: {gear:?} against {rail:?}"
+    );
+    assert!(
+        bottom(&gear) <= bottom(&rail) && top_of(&gear) > bottom(&rail) - 44.,
+        "the gear sits at the foot of the rail"
+    );
+    assert_px(f32::from(edge.size.width), 5., "drawer edge grip");
+    assert!(
+        (right(&edge) - 242.).abs() <= 1.,
+        "the grip sits on the drawer's right edge, not at {}",
+        right(&edge)
+    );
+}
+
+#[gpui::test]
+fn a_rail_slot_takes_the_badge_at_that_index(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    // The keystroke itself is not simulated here: `simulate_keystrokes` does not
+    // reach key bindings in this harness (cmd-n does not either), so the test
+    // pins the slot mapping the ⌘1–⌘9 bindings call.
+    cx.update(|_, cx| {
+        desktop
+            .app
+            .update(cx, |app, cx| app.select_rail_slot(1, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(active_workspace(&desktop, cx), Some("proj-b".into()));
+
+    cx.update(|_, cx| {
+        desktop
+            .app
+            .update(cx, |app, cx| app.select_rail_slot(1, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        active_workspace(&desktop, cx),
+        None,
+        "the same slot twice clears the scope, like the badge does"
+    );
+}
+
+#[gpui::test]
+fn dragging_the_drawer_edge_sets_its_width(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    load(&desktop, cx);
+    let started = cx.read_entity(&desktop.app, |app, _| app.state.drawer_width.px());
+    assert_px(started, 242., "drawer starts at its default width");
+
+    let edge = cx
+        .debug_bounds("drawer-resize-handle")
+        .expect("the drawer has a draggable edge");
+    let grab = edge.center();
+    cx.simulate_mouse_move(grab, None, Modifiers::default());
+    cx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(grab.x + px(8.), grab.y),
+        Some(MouseButton::Left),
+        Modifiers::default(),
+    );
+    cx.simulate_mouse_move(
+        point(px(300.), grab.y),
+        Some(MouseButton::Left),
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    let widened = cx.read_entity(&desktop.app, |app, _| app.state.drawer_width.px());
+    assert_px(widened, 300., "the drawer follows the pointer");
+
+    cx.simulate_mouse_up(
+        point(px(300.), grab.y),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    assert!(mounted(cx, "workspace-rail"), "the rail survives the drag");
 }
