@@ -529,6 +529,54 @@ fn many_files(count: usize) -> String {
     diff
 }
 
+fn body_pointer(cx: &mut VisualTestContext, desktop: &Desktop) -> Option<usize> {
+    cx.update(|_, cx| {
+        desktop
+            .app
+            .read(cx)
+            .diff_body
+            .as_ref()
+            .map(|body| std::rc::Rc::as_ptr(body) as usize)
+    })
+}
+
+#[gpui::test]
+fn a_frame_of_an_unchanged_panel_rebuilds_nothing(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    seed(cx, &desktop, &many_files(120));
+    let first = body_pointer(cx, &desktop).expect("the seeded frames prepared a body");
+
+    for frame in 0..5 {
+        cx.update(|_, cx| {
+            desktop.app.update(cx, |_, cx| cx.notify());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            body_pointer(cx, &desktop),
+            Some(first),
+            "frame {frame} rebuilt a body nothing had changed"
+        );
+        assert!(
+            cx.update(|_, cx| desktop.app.read(cx).diff_parse.waiting().is_none()),
+            "frame {frame} asked for a parse the cache already had"
+        );
+    }
+
+    dispatch(
+        cx,
+        &desktop,
+        ChatAction::ToggleDiffHunk {
+            path: "f0.txt".into(),
+            hunk: 0,
+        },
+    );
+    assert_ne!(
+        body_pointer(cx, &desktop),
+        Some(first),
+        "a fold is a reason to build a new body"
+    );
+}
+
 #[gpui::test]
 fn a_wide_change_set_draws_only_the_file_rows_on_screen(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
