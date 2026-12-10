@@ -667,4 +667,62 @@ mod tests {
             Some("deepseek-v4-flash"),
         );
     }
+
+    #[tokio::test]
+    async fn reasoning_survives_the_store_and_reaches_the_wire_request() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(&dir.path().join("reasoning.db"))
+            .await
+            .unwrap();
+        db.upsert_session("reasoning-session", "Reasoning")
+            .await
+            .unwrap();
+        let session = SessionManager::create(
+            Arc::new(db.pool().clone()),
+            dir.path(),
+            Some("reasoning-session"),
+            None,
+        );
+        session
+            .append_message(
+                ri_sdk::session::ChatMessageWrapper::assistant_with_reasoning(
+                    "answer",
+                    "chain of thought",
+                ),
+            )
+            .await
+            .unwrap();
+        session.sync_all_to_db().await.unwrap();
+
+        let reopened = SessionManager::create(
+            Arc::new(db.pool().clone()),
+            dir.path(),
+            Some("reasoning-session"),
+            None,
+        );
+        reopened.load_from_db().await.unwrap();
+        let context = reopened.build_model_context().await;
+
+        let engine = ri_engine::Engine::with_client(
+            Arc::new(ri_sdk::registry::ToolRegistry::new()),
+            ModelConfig::default(),
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+        );
+        let messages = engine.build_initial_messages(
+            "persona".to_string(),
+            None,
+            context.messages,
+            false,
+            ri_engine::context::ReasoningPassback::Required,
+        );
+        let assistant = messages
+            .iter()
+            .find(|message| message.role == ri_sdk::message::MessageRole::Assistant)
+            .expect("the reasoning turn survives the round trip");
+        let wire = serde_json::to_string(assistant).unwrap();
+        assert!(
+            wire.contains(r#""reasoning_content":"chain of thought""#),
+            "{wire}"
+        );
+    }
 }
