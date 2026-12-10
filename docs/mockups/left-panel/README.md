@@ -22,10 +22,10 @@ the system UI font if the browser refuses `file://` fonts.
   session open themselves; collapsed headers keep a running dot; the `＋` in the header is
   the only creation menu and holds session, full-computer session, new workspace, GitHub,
   SSH and "manage workspaces".
-- **B · Workspace rail** (`variant-b.html`) — a 46px rail of workspace badges, so every
-  workspace and its activity is visible without scrolling, and the column beside it keeps
-  today's day grouping for the selected workspace. Costs width and needs a badge alphabet
-  that does not collide (`acme-web` / `acme-api` both start with `A`).
+- **B · Workspace rail** (`variant-b.html`) — what shipped. A 46px rail of workspace badges, so
+  every workspace and its activity is visible without scrolling, and the column beside it
+  keeps today's day grouping for the selected workspace. Costs width; badges carry two
+  letters (`AW`, `AA`) so workspaces that share an initial stay apart.
 - **C · Small patch** (`variant-c.html`) — today's two-mode panel with four targeted fixes:
   one creation dropdown, running dots and counts on section headers, sticky headers, ready
   markers.
@@ -60,11 +60,13 @@ so the helper is gone and the badge, name and path carry the same information.
   `ChatAction::ToggleNewMenu` replace them.
 
 The rail shows one badge per workspace and appends `General` when the catalog has no
-workspace for it. Badges are the first letter of the workspace name, so `acme-web` and
-`acme-api` both draw `A`; the tooltip and the accessible label carry the full name.
+workspace for it. A badge carries the initials of up to two name segments, so `acme-web`
+reads `AW` and `acme-api` reads `AA`; a single-segment name keeps one letter (`ri` → `R`), and
+the tooltip and accessible label carry the full name. The 16px chips on session rows still
+use the first letter alone, which is enough where the name sits beside them.
 
 The rail is also the only way out of a scope: clicking the badge that is already selected
-dispatches `ChooseWorkspace { workspace_id: None }`, and the column returns to every
+dispatches `SetActiveWorkspace { workspace_id: None }`, and the column returns to every
 workspace, day-grouped — the view the old `PROJECTS_LIST_KEY` toggle gave you. `None` and
 `Some(id)` are the two meanings of the action, so no badge has to carry an "all" slot and no
 empty string stands in for one.
