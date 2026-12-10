@@ -361,14 +361,6 @@ impl RiApp {
                         .ok();
                 }
             }),
-            on_files: Rc::new({
-                let entity = entity.clone();
-                move |e, w, cx| {
-                    entity
-                        .update(cx, |app, cx| app.open_files_click(e, w, cx))
-                        .ok();
-                }
-            }),
             on_settings: Rc::new({
                 let entity = entity.clone();
                 move |e, w, cx| {
@@ -442,14 +434,6 @@ impl RiApp {
                 move |_, _, cx| {
                     entity
                         .update(cx, |app, cx| app.send_redo_turn(None, false, cx))
-                        .ok();
-                }
-            }),
-            on_open_undo_history: Rc::new({
-                let entity = entity.clone();
-                move |_, _, cx| {
-                    entity
-                        .update(cx, |app, cx| app.toggle_undo_history_panel(cx))
                         .ok();
                 }
             }),

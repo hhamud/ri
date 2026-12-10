@@ -7,7 +7,7 @@ use gpui::{
 
 use super::HeaderHandlers;
 use crate::components::{ICON_LG, ICON_MD, Icon, MENU_WIDTH, click_away, icon_at, menu_shell};
-use crate::state::{AppPage, AppState};
+use crate::state::AppState;
 use crate::theme::{
     FONT_MONO, FONT_SANS, Frost, SESSION_DRAWER_WIDTH, TRAFFIC_LIGHT_CLEARANCE, Theme, ThemeId,
 };
@@ -19,7 +19,6 @@ pub fn chat_header(
     handlers: HeaderHandlers,
     width_px: f32,
     at_window_origin: bool,
-    changes: &mut crate::app::ChangeCountCache,
 ) -> impl IntoElement {
     let session_title = current_title(state);
     let crumb = workspace_crumb(state).filter(|_| width_px >= 560.0);
@@ -40,8 +39,6 @@ pub fn chat_header(
     let undo_turns = session.map(|s| s.undo_turns.as_slice()).unwrap_or(&[]);
     let latest_active_turn = undo_turns.iter().find(|t| !t.undone);
     let has_redo = undo_turns.iter().any(|t| t.undone);
-    let total_undo_turns = undo_turns.len();
-    let changes = changes.count(state);
     let dark = theme.id == ThemeId::Nord;
     click_away(state.header_menu_open, handlers.on_press_away.clone())
         .id("chat-header")
@@ -177,33 +174,11 @@ pub fn chat_header(
                         handlers.on_redo_latest.clone(),
                     ))
                 })
-                .when(total_undo_turns > 0, |el| {
-                    el.child(header_text_btn(
-                        theme,
-                        "header-undo-history",
-                        None,
-                        "History",
-                        total_undo_turns,
-                        state.diff_open,
-                        handlers.on_open_undo_history.clone(),
-                    ))
-                })
-                .child(header_text_btn(
-                    theme,
-                    "open-files",
-                    None,
-                    "Changes",
-                    changes,
-                    state.page == AppPage::Files,
-                    handlers.on_files.clone(),
-                ))
                 .child(header_text_btn(
                     theme,
                     "theme",
                     Some(if dark { Icon::Sun } else { Icon::Moon }),
                     if dark { "Light" } else { "Dark" },
-                    0,
-                    false,
                     handlers.on_theme.clone(),
                 ))
                 .child(icon_btn(
@@ -733,8 +708,6 @@ fn header_text_btn(
     id: &'static str,
     mark: Option<Icon>,
     label: &'static str,
-    count: usize,
-    active: bool,
     on_click: ClickHandler,
 ) -> impl IntoElement {
     div()
@@ -748,18 +721,9 @@ fn header_text_btn(
         .gap(px(7.))
         .font_family(FONT_SANS)
         .text_size(px(12.))
-        .text_color(if active {
-            theme.foreground
-        } else {
-            theme.muted_foreground
-        })
+        .text_color(theme.muted_foreground)
         .border_1()
-        .border_color(if active {
-            theme.border
-        } else {
-            theme.border.opacity(0.)
-        })
-        .when(active, |el| el.bg(theme.subtle))
+        .border_color(theme.border.opacity(0.))
         .cursor_pointer()
         .hover(|style| {
             style
@@ -772,13 +736,4 @@ fn header_text_btn(
             el.child(icon_at(mark, 14.).text_color(theme.muted_foreground))
         })
         .child(label)
-        .when(count > 0, |el| {
-            el.child(
-                div()
-                    .font_family(FONT_MONO)
-                    .text_size(px(10.))
-                    .text_color(theme.brand)
-                    .child(count.to_string()),
-            )
-        })
 }

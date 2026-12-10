@@ -1,8 +1,6 @@
 use super::*;
 
 const SESSION_INDEX_LRU_CAP: usize = 8;
-const DIFF_CACHE_LRU_CAP: usize = 8;
-const PREWARM_DIFF_MIN_BYTES: usize = 4 * 1024;
 const PREWARM_MD_MAX_MESSAGES: usize = 24;
 
 impl RiApp {
@@ -212,32 +210,6 @@ impl RiApp {
         }
     }
 
-    pub(super) fn cache_parsed_diff(
-        &mut self,
-        sid: String,
-        msg_id: String,
-        raw_len: usize,
-        parsed: crate::views::diff::ParsedChangeset,
-    ) -> Rc<crate::views::diff::ParsedChangeset> {
-        let cached = self
-            .diff_cache
-            .iter()
-            .position(|(s, m, l, _)| s == &sid && m == &msg_id && *l == raw_len)
-            .and_then(|pos| self.diff_cache.remove(pos));
-        if let Some(entry) = cached {
-            let rc = Rc::clone(&entry.3);
-            self.diff_cache.push_back(entry);
-            return rc;
-        }
-        if self.diff_cache.len() >= DIFF_CACHE_LRU_CAP {
-            self.diff_cache.pop_front();
-        }
-        let rc = Rc::new(parsed);
-        self.diff_cache
-            .push_back((sid, msg_id, raw_len, Rc::clone(&rc)));
-        rc
-    }
-
     fn schedule_background_prewarm(
         &mut self,
         sid: Option<&str>,
@@ -284,30 +256,6 @@ impl RiApp {
             ));
         }
 
-        let diff_job = session
-            .messages
-            .iter()
-            .rev()
-            .find_map(|m| {
-                m.tool_presentation
-                    .as_ref()
-                    .and_then(|p| p.diff.as_deref())
-                    .filter(|d| d.len() >= PREWARM_DIFF_MIN_BYTES)
-                    .map(|d| (m.id.as_str(), d))
-            })
-            .map(|(msg_id, raw_diff)| {
-                (
-                    (sid.to_string(), msg_id.to_string(), raw_diff.len()),
-                    raw_diff.to_string(),
-                )
-            });
-
-        if let Some((key, raw)) = diff_job
-            && !self.diff_is_cached(&key)
-        {
-            self.diff_parse.request(key, raw);
-        }
-
         if md_jobs.is_empty() {
             return;
         }
@@ -328,12 +276,9 @@ impl RiApp {
             let Ok(parsed_md) = rx.recv().await else {
                 return;
             };
-            this.update(cx, |app, cx| {
+            this.update(cx, |_, _| {
                 for (key, md) in parsed_md {
                     crate::views::chat::insert_cached_markdown(key, md);
-                }
-                if app.state.diff_open {
-                    cx.notify();
                 }
             })
             .ok();

@@ -632,5 +632,3 @@ impl Drop for ProviderPanel {
         }
     }
 }
-#[cfg(all(test, feature = "visual-capture"))]
-mod tests;

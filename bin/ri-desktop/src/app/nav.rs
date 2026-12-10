@@ -157,45 +157,6 @@ impl RiApp {
             .filter(|id| id != "general" && !id.is_empty())
     }
 
-    /// Ask the server for the workspace's real git working-tree diff.
-    ///
-    /// The panel is useful the instant it opens (it shows the last agent patch),
-    /// so this never blocks: the request is fired, the previous answer stays on
-    /// screen, and `ServerMessage::WorkspaceDiff` replaces it when it lands.
-    pub(super) fn request_workspace_diff(&mut self, cx: &mut Context<Self>) {
-        let Some(workspace_id) = self.folder_workspace_id() else {
-            return;
-        };
-        self.dispatch(
-            ChatAction::WorkspaceDiffRequested {
-                workspace_id: workspace_id.clone(),
-            },
-            cx,
-        );
-        self.transport.send(ClientMessage::WorkspaceFileAction {
-            action: WorkspaceFileActionPayload::GetWorkspaceDiff {
-                workspace_id,
-                session_id: self.state.active_session_id.clone(),
-            },
-        });
-    }
-
-    /// Show a diff origin, fetching the working tree the first time it is asked
-    /// for so the panel is never blank while it waits.
-    pub(super) fn show_diff_origin(
-        &mut self,
-        origin: crate::state::DiffOrigin,
-        cx: &mut Context<Self>,
-    ) {
-        if self.state.diff_origin == origin {
-            return;
-        }
-        self.dispatch(ChatAction::SetDiffOrigin { origin }, cx);
-        if origin == crate::state::DiffOrigin::WorkingTree {
-            self.request_workspace_diff(cx);
-        }
-    }
-
     pub(super) fn refresh_files(&mut self, cx: &mut Context<Self>) {
         if let Some(workspace_id) = self.folder_workspace_id() {
             self.files_requested = Some((workspace_id.clone(), std::time::Instant::now()));
@@ -474,10 +435,6 @@ impl RiApp {
         }
         if self.state.delete_all_confirm {
             self.close_delete_all_confirm(cx);
-            return;
-        }
-        if self.state.diff_open {
-            self.dispatch(ChatAction::SetDiffOpen { open: false }, cx);
             return;
         }
         if self.state.page != AppPage::Chat {
@@ -868,56 +825,6 @@ impl RiApp {
         });
     }
 
-    pub(super) fn send_undo_step(&mut self, step_id: i64, force: bool, cx: &mut Context<Self>) {
-        let Some(session_id) = self.state.active_session_id.clone() else {
-            return;
-        };
-        if self.state.undo_pending {
-            return;
-        }
-        self.dispatch(
-            ChatAction::SetUndoPending {
-                target: Some(crate::state::UndoRetryTarget::Step { step_id }),
-            },
-            cx,
-        );
-        self.transport.send(ClientMessage::UndoStep {
-            session_id,
-            step_id,
-            force,
-        });
-    }
-
-    pub(super) fn send_undo_file(
-        &mut self,
-        turn_id: String,
-        rel_path: String,
-        force: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(session_id) = self.state.active_session_id.clone() else {
-            return;
-        };
-        if self.state.undo_pending {
-            return;
-        }
-        self.dispatch(
-            ChatAction::SetUndoPending {
-                target: Some(crate::state::UndoRetryTarget::File {
-                    turn_id: turn_id.clone(),
-                    rel_path: rel_path.clone(),
-                }),
-            },
-            cx,
-        );
-        self.transport.send(ClientMessage::UndoFile {
-            session_id,
-            turn_id,
-            rel_path,
-            force,
-        });
-    }
-
     pub(super) fn force_retry_undo_conflict(&mut self, cx: &mut Context<Self>) {
         let Some(prompt) = self.state.undo_conflict.clone() else {
             return;
@@ -926,34 +833,9 @@ impl RiApp {
             crate::state::UndoRetryTarget::Turn { turn_id } => {
                 self.send_undo_turn(turn_id, true, cx)
             }
-            crate::state::UndoRetryTarget::Step { step_id } => {
-                self.send_undo_step(step_id, true, cx)
-            }
-            crate::state::UndoRetryTarget::File { turn_id, rel_path } => {
-                self.send_undo_file(turn_id, rel_path, true, cx)
-            }
             crate::state::UndoRetryTarget::RedoTurn { turn_id } => {
                 self.send_redo_turn(turn_id, true, cx)
             }
-        }
-    }
-
-    pub(super) fn toggle_undo_history_panel(&mut self, cx: &mut Context<Self>) {
-        let next_open = !self.state.diff_open;
-        if next_open {
-            if !self.state.undo_history_open {
-                self.dispatch(ChatAction::ToggleUndoHistory, cx);
-            }
-            if let Some(session_id) = self.state.active_session_id.clone() {
-                self.transport
-                    .send(ClientMessage::GetUndoHistory { session_id });
-            }
-        }
-        self.dispatch(ChatAction::SetDiffOpen { open: next_open }, cx);
-        // Fetch the working tree up front so switching the panel to it is
-        // instant instead of a spinner.
-        if next_open {
-            self.request_workspace_diff(cx);
         }
     }
 }

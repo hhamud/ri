@@ -1,6 +1,6 @@
+use super::diff_lines::{diff_row_numbers, hunk_starts};
 use super::*;
 use crate::callbacks::StrHandler;
-use crate::views::diff::{diff_row_numbers, hunk_starts};
 
 pub(in crate::views::chat) struct PromptBand<'a> {
     pub(in crate::views::chat) content: &'a str,

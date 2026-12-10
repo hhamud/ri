@@ -286,8 +286,6 @@ pub struct SessionState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoRetryTarget {
     Turn { turn_id: Option<String> },
-    Step { step_id: i64 },
-    File { turn_id: String, rel_path: String },
     RedoTurn { turn_id: Option<String> },
 }
 
@@ -688,9 +686,6 @@ pub struct AppState {
     pub workspace_manager_open: bool,
     pub drawer_width: DrawerWidth,
     pub collapsed_subagents: HashSet<String>,
-    pub wrap_diffs: bool,
-    pub diff_whitespace: bool,
-    pub collapsed_hunks: HashSet<(String, usize)>,
     pub workspace_files: Vec<WorkspaceFileData>,
     pub file_preview: Option<FilePreview>,
     pub files_uploading: bool,
@@ -702,17 +697,9 @@ pub struct AppState {
     pub github_device_code: Option<String>,
     pub github_repos: Vec<String>,
     pub pending_attachments: Vec<(String, String)>,
-    pub diff_open: bool,
-    pub diff_file_index: usize,
-    /// Which patch the Changes panel is showing.
-    pub diff_origin: DiffOrigin,
-    /// The last working-tree diff the server reported for this workspace.
-    pub workspace_diff: Option<WorkspaceDiffState>,
     pub undo_pending: bool,
     pub undo_last_request: Option<UndoRetryTarget>,
     pub undo_conflict: Option<UndoConflictPrompt>,
-    pub undo_history_open: bool,
-    pub expanded_undo_turns: HashSet<String>,
     pub usage_tab: UsageTab,
     pub super_grok_notice: Option<String>,
     pub attach_error: Option<String>,
@@ -721,82 +708,6 @@ pub struct AppState {
     pub skill_palette: SkillPalette,
     pub selected_skill: Option<Skill>,
     pub skill_notice: Option<String>,
-}
-
-/// Which patch the Changes panel renders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DiffOrigin {
-    /// The last write/edit patch a tool call produced, as the session ran.
-    #[default]
-    AgentTurns,
-    /// The real git working-tree diff of the workspace or session worktree.
-    WorkingTree,
-}
-
-impl DiffOrigin {
-    pub fn label(self) -> &'static str {
-        match self {
-            DiffOrigin::AgentTurns => "Agent turns",
-            DiffOrigin::WorkingTree => "Working tree",
-        }
-    }
-}
-
-/// The server's answer to "what has actually changed on disk here?".
-///
-/// `diff` is the raw unified patch, unparsed: the desktop already knows how to
-/// render one, and keeping it verbatim means the wire format never has to
-/// describe a diff's structure.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WorkspaceDiffState {
-    pub workspace_id: String,
-    /// False for a plain directory: not an error, just nothing to diff.
-    pub is_git_repo: bool,
-    pub root_dir: String,
-    pub branch: Option<String>,
-    pub diff: String,
-    pub stat: String,
-    pub untracked: Vec<String>,
-    pub truncated: bool,
-    pub error: Option<String>,
-    /// A request is out; keep the previous patch on screen meanwhile.
-    pub pending: bool,
-}
-
-impl WorkspaceDiffState {
-    pub fn from_wire(diff: ri_sdk::protocol::workspace::WorkspaceDiffData) -> Self {
-        Self {
-            workspace_id: diff.workspace_id,
-            is_git_repo: diff.is_git_repo,
-            root_dir: diff.root_dir,
-            branch: diff.branch,
-            diff: diff.diff,
-            stat: diff.stat,
-            untracked: diff.untracked,
-            truncated: diff.truncated,
-            error: diff.error,
-            pending: false,
-        }
-    }
-
-    /// A short line for the panel subtitle.
-    pub fn summary(&self) -> String {
-        if let Some(error) = self.error.as_ref() {
-            return error.clone();
-        }
-        if !self.is_git_repo {
-            return "Not a git repository".to_string();
-        }
-        let branch = self.branch.as_deref().unwrap_or("detached");
-        let mut parts = vec![branch.to_string()];
-        if !self.untracked.is_empty() {
-            parts.push(format!("{} untracked", self.untracked.len()));
-        }
-        if self.truncated {
-            parts.push("truncated".to_string());
-        }
-        parts.join(" · ")
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -953,9 +864,6 @@ impl Default for AppState {
             workspace_manager_open: false,
             drawer_width: DrawerWidth::default(),
             collapsed_subagents: HashSet::new(),
-            wrap_diffs: false,
-            diff_whitespace: false,
-            collapsed_hunks: HashSet::new(),
             workspace_files: Vec::new(),
             file_preview: None,
             files_uploading: false,
@@ -967,15 +875,9 @@ impl Default for AppState {
             github_device_code: None,
             github_repos: Vec::new(),
             pending_attachments: Vec::new(),
-            diff_open: false,
-            diff_file_index: 0,
-            diff_origin: DiffOrigin::default(),
-            workspace_diff: None,
             undo_pending: false,
             undo_last_request: None,
             undo_conflict: None,
-            undo_history_open: true,
-            expanded_undo_turns: HashSet::new(),
             usage_tab: UsageTab::Overview,
             super_grok_notice: None,
             attach_error: None,

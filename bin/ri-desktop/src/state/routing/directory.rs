@@ -279,9 +279,6 @@ pub(super) fn route_directory(
                 files: files.clone(),
             });
         }
-        ServerMessage::WorkspaceDiff { diff } => {
-            actions.push(ChatAction::WorkspaceDiffLoaded { diff: diff.clone() });
-        }
         ServerMessage::WorkspaceFilesUpdated { .. } => {}
         ServerMessage::ServerConfig {
             default_model,

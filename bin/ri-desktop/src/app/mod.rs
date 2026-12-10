@@ -43,7 +43,6 @@ use crate::views::chat::{
     execution_panel_resize_handle, host_access_banner, latest_pill, latest_pill_button,
     message_list, run_forced_open, undo_conflict_banner,
 };
-use crate::views::diff::{DiffHandlers, git_diff_panel};
 use crate::views::files::{FilesHandlers, files_page};
 use crate::views::pdf::pdf_panel;
 use crate::views::providers::{ProviderPanel, native_login_effect};
@@ -131,79 +130,10 @@ pub struct RiApp {
     transcript_tail_items: usize,
     jump_pill: LatestPill,
     latest_pill_dismissed: bool,
-    diff_cache: std::collections::VecDeque<(
-        String,
-        String,
-        usize,
-        Rc<crate::views::diff::ParsedChangeset>,
-    )>,
-    diff_parse: diff_parse::DiffParseWorker,
-    diff_pump_running: bool,
     prewarmed_session: Option<(String, u64)>,
-    diff_body: Option<Rc<crate::views::diff::DiffBody>>,
-    diff_body_key: Option<crate::views::diff::DiffBodyKey>,
-    diff_list: ListState,
-    diff_file_list: ListState,
-    change_count: ChangeCountCache,
     file_list: crate::views::files::FileListMemo,
     files_requested: Option<(String, std::time::Instant)>,
     cached_handlers: Option<CachedHandlers>,
-}
-
-/// Memoises the diff panel's "N changes" badge.
-///
-/// The badge counts the distinct `tool_presentation.file_path` values across
-/// every message of the session. Walking every message and building a `HashSet`
-/// on each frame is waste: the answer changes only when the session's messages
-/// do, and the reducer bumps `messages_revision` for every one of those changes.
-/// Semantics are unchanged — distinct paths, across all messages, including the
-/// ones the transcript has collapsed.
-#[derive(Debug, Default)]
-pub struct ChangeCountCache {
-    key: Option<(String, usize, u64)>,
-    count: usize,
-}
-
-impl ChangeCountCache {
-    pub fn count(&mut self, state: &AppState) -> usize {
-        let Some(session) = state.current_session() else {
-            self.key = None;
-            self.count = 0;
-            return 0;
-        };
-        let key = (
-            state.active_session_id.clone().unwrap_or_default(),
-            session.messages.len(),
-            session.messages_revision,
-        );
-        if self.key.as_ref() != Some(&key) {
-            self.count = Self::compute(state);
-            self.key = Some(key);
-        }
-        self.count
-    }
-
-    /// Forget the memo; the next `count` recomputes the walk.
-    pub fn invalidate(&mut self) {
-        self.key = None;
-    }
-
-    fn compute(state: &AppState) -> usize {
-        let Some(session) = state.current_session() else {
-            return 0;
-        };
-        let mut paths = std::collections::HashSet::new();
-        for message in &session.messages {
-            if let Some(path) = message
-                .tool_presentation
-                .as_ref()
-                .and_then(|presentation| presentation.file_path.as_ref())
-            {
-                paths.insert(path.as_str());
-            }
-        }
-        paths.len()
-    }
 }
 
 struct CachedSessionIndex {
@@ -229,11 +159,6 @@ struct CachedHandlers {
     execution_resume: crate::callbacks::ClickHandler,
 }
 
-#[cfg(feature = "visual-capture")]
-#[allow(dead_code)]
-static PREFERENCE_FILE_SEQUENCE: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
 impl RiApp {
     pub fn new(
         cx: &mut Context<Self>,
@@ -250,31 +175,6 @@ impl RiApp {
             migration,
             crate::platform::prefs::prefs_path(),
             None,
-        )
-    }
-
-    #[cfg(all(test, feature = "visual-capture"))]
-    pub(crate) fn new_offline(
-        cx: &mut Context<Self>,
-        transport: TransportHandle,
-        bootstrap: BootstrapConfig,
-    ) -> Self {
-        Self::assemble(
-            cx,
-            transport,
-            bootstrap,
-            CredentialStore::default(),
-            MigrationStatus::Unavailable,
-            std::env::temp_dir().join(format!(
-                "ri-test-preferences-{}-{}.json",
-                std::process::id(),
-                PREFERENCE_FILE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            )),
-            Some(std::env::temp_dir().join(format!(
-                "ri-test-skills-{}-{}",
-                std::process::id(),
-                PREFERENCE_FILE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ))),
         )
     }
 
@@ -485,15 +385,7 @@ impl RiApp {
             transcript_tail_items: 0,
             jump_pill: LatestPill::Hidden,
             latest_pill_dismissed: false,
-            diff_cache: std::collections::VecDeque::new(),
-            diff_parse: diff_parse::DiffParseWorker::start(),
-            diff_pump_running: false,
             prewarmed_session: None,
-            diff_body: None,
-            diff_body_key: None,
-            diff_list: ListState::new(0, ListAlignment::Top, px(240.)),
-            diff_file_list: ListState::new(0, ListAlignment::Top, px(240.)),
-            change_count: ChangeCountCache::default(),
             file_list: crate::views::files::FileListMemo::default(),
             files_requested: None,
             cached_handlers: None,
@@ -563,7 +455,6 @@ impl RiApp {
 }
 
 mod composer_handlers;
-mod diff_parse;
 mod edit;
 mod events;
 mod files;

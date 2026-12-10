@@ -24,7 +24,7 @@ use crate::theme::{
     EXECUTION_PANEL_RESIZE_HANDLE, FONT_MONO, FONT_SANS, Frost, SyntaxPalette, Theme,
 };
 #[cfg(test)]
-use crate::views::diff::{diff_row_numbers, hunk_starts};
+use diff_lines::{diff_row_numbers, hunk_starts};
 
 #[derive(Clone)]
 pub struct HeaderHandlers {
@@ -32,7 +32,6 @@ pub struct HeaderHandlers {
     pub on_theme: ClickHandler,
     pub on_home: ClickHandler,
     pub on_new: ClickHandler,
-    pub on_files: ClickHandler,
     pub on_search: ClickHandler,
     pub on_settings: ClickHandler,
     pub on_more: ClickHandler,
@@ -45,7 +44,6 @@ pub struct HeaderHandlers {
     pub on_access_menu: ClickHandler,
     pub on_undo_latest: ClickHandler,
     pub on_redo_latest: ClickHandler,
-    pub on_open_undo_history: ClickHandler,
     pub on_press_away: OutsidePress,
 }
 
@@ -61,7 +59,6 @@ pub struct MessageHandlers {
     pub on_fork: StrHandler,
     pub on_edit: EditHandler,
     pub on_remove: StrHandler,
-    pub on_review: ClickHandler,
     pub on_toggle_disclosure: MessageAction,
     pub prose: Option<ProseHost>,
     pub session_access_mode: ri_sdk::protocol::SessionAccessMode,
@@ -110,6 +107,7 @@ pub struct ComposerHandlers {
 
 mod bubble;
 mod composer;
+mod diff_lines;
 mod execution;
 mod header;
 mod latest;
