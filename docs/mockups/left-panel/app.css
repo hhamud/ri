@@ -321,6 +321,7 @@ body {
   padding-left: 12px;
   border-bottom: 0;
 }
+.dhead.mini .dtitle { display: none; }
 .iconbtn:hover { background: var(--accent); color: var(--fg); }
 .iconbtn[aria-expanded="true"] { background: var(--accent); color: var(--fg); }
 .iconbtn.primary { color: var(--fg); }
