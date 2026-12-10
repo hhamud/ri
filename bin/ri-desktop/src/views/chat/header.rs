@@ -19,6 +19,7 @@ pub fn chat_header(
     handlers: HeaderHandlers,
     width_px: f32,
     at_window_origin: bool,
+    changes: &mut crate::app::ChangeCountCache,
 ) -> impl IntoElement {
     let session_title = current_title(state);
     let crumb = workspace_crumb(state).filter(|_| width_px >= 560.0);
@@ -40,7 +41,7 @@ pub fn chat_header(
     let latest_active_turn = undo_turns.iter().find(|t| !t.undone);
     let has_redo = undo_turns.iter().any(|t| t.undone);
     let total_undo_turns = undo_turns.len();
-    let changes = session_change_count(state);
+    let changes = changes.count(state);
     let dark = theme.id == ThemeId::Nord;
     click_away(state.header_menu_open, handlers.on_press_away.clone())
         .id("chat-header")
@@ -780,21 +781,4 @@ fn header_text_btn(
                     .child(count.to_string()),
             )
         })
-}
-
-fn session_change_count(state: &AppState) -> usize {
-    let Some(session) = state.current_session() else {
-        return 0;
-    };
-    let mut paths = std::collections::HashSet::new();
-    for message in &session.messages {
-        if let Some(path) = message
-            .tool_presentation
-            .as_ref()
-            .and_then(|presentation| presentation.file_path.as_ref())
-        {
-            paths.insert(path.clone());
-        }
-    }
-    paths.len()
 }

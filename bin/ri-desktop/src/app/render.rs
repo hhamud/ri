@@ -22,8 +22,6 @@ fn covers_browser_pane(
         || (state.drawer_open && width <= NARROW_SHELL)
 }
 
-const ASYNC_DIFF_THRESHOLD_BYTES: usize = 64 * 1024;
-
 fn read_git_branch(root: &std::path::Path) -> Option<String> {
     let mut dir = Some(root);
     let git_dir = loop {
@@ -165,47 +163,48 @@ impl RiApp {
         self.cached_handlers.as_ref().expect("cached handlers")
     }
 
-    fn cached_diff(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<Rc<crate::views::diff::ParsedChangeset>> {
-        let (sid, msg_id, raw_len, raw_owned) = {
-            let session = self.state.current_session()?;
-            let (msg_id, raw_diff) = session.messages.iter().rev().find_map(|m| {
-                m.tool_presentation
-                    .as_ref()
-                    .and_then(|p| p.diff.as_deref())
-                    .map(|d| (m.id.as_str(), d))
-            })?;
-            let sid = self.state.active_session_id.as_deref().unwrap_or("");
-            let cached = self
-                .diff_cache
-                .iter()
-                .position(|(s, m, l, _)| s == sid && m == msg_id && *l == raw_diff.len())
-                .and_then(|pos| self.diff_cache.remove(pos));
-            if let Some(entry) = cached {
-                let rc = Rc::clone(&entry.3);
-                self.diff_cache.push_back(entry);
-                return Some(rc);
-            }
-            if raw_diff.len() < ASYNC_DIFF_THRESHOLD_BYTES {
-                let parsed = crate::views::diff::parse_unified_diff(raw_diff);
-                let sid = sid.to_string();
-                let msg_id = msg_id.to_string();
-                let raw_len = raw_diff.len();
-                return Some(self.cache_parsed_diff(sid, msg_id, raw_len, parsed));
-            }
-            (
-                sid.to_string(),
-                msg_id.to_string(),
-                raw_diff.len(),
-                raw_diff.to_string(),
-            )
+    /// Where the diff panel's changeset comes from this frame.
+    ///
+    /// Parsing never happens on the render path. A cache hit renders at once; a
+    /// miss hands the raw diff to a blocking worker and renders a placeholder
+    /// until it reports back, whatever the size of the diff.
+    pub(super) fn diff_source(&mut self, cx: &mut Context<Self>) -> DiffSource {
+        if self.state.diff_origin == crate::state::DiffOrigin::WorkingTree {
+            return self.workspace_diff_source(cx);
+        }
+        let Some(session) = self.state.current_session() else {
+            return DiffSource::default();
         };
+        let found = session.messages.iter().rev().find_map(|message| {
+            message
+                .tool_presentation
+                .as_ref()
+                .and_then(|presentation| presentation.diff.as_deref())
+                .map(|diff| (message.id.as_str(), diff))
+        });
+        let Some((msg_id, raw_diff)) = found else {
+            return DiffSource::default();
+        };
+        let sid = self.state.active_session_id.as_deref().unwrap_or("");
+        let raw_len = raw_diff.len();
+        if let Some(pos) = self
+            .diff_cache
+            .iter()
+            .position(|(s, m, l, _)| s.as_str() == sid && m == msg_id && *l == raw_len)
+            && let Some(entry) = self.diff_cache.remove(pos)
+        {
+            let parsed = Rc::clone(&entry.3);
+            self.diff_cache.push_back(entry);
+            return DiffSource {
+                parsed: Some(parsed),
+                parsing: false,
+            };
+        }
 
-        let key = (sid, msg_id, raw_len);
+        let key = (sid.to_string(), msg_id.to_string(), raw_len);
         if self.pending_diff_key.as_ref() != Some(&key) {
             self.pending_diff_key = Some(key.clone());
+            let raw_owned = raw_diff.to_string();
             let (tx, rx) = async_channel::bounded(1);
             crate::transport::shared_tokio_handle().spawn_blocking(move || {
                 let parsed = crate::views::diff::parse_unified_diff(&raw_owned);
@@ -226,8 +225,193 @@ impl RiApp {
             })
             .detach();
         }
-        Some(Rc::new(crate::views::diff::ParsedChangeset::default()))
+        DiffSource {
+            parsed: None,
+            parsing: true,
+        }
     }
+
+    /// The working-tree diff the server last reported, parsed through the same
+    /// cache as an agent patch.
+    ///
+    /// The cache key uses a synthetic source id (`git:<workspace>`) so a
+    /// workspace diff and the agent's last patch never collide in the LRU.
+    fn workspace_diff_source(&mut self, cx: &mut Context<Self>) -> DiffSource {
+        let Some(diff) = self.state.workspace_diff.as_ref() else {
+            return DiffSource {
+                parsed: None,
+                parsing: false,
+            };
+        };
+        if !diff.is_git_repo || diff.diff.is_empty() {
+            // Nothing to parse: a plain folder or a clean tree.
+            return DiffSource {
+                parsed: None,
+                parsing: false,
+            };
+        }
+        let sid = format!("git:{}", diff.workspace_id);
+        let source_id = "working-tree".to_string();
+        let raw_len = diff.diff.len();
+        if let Some(pos) = self
+            .diff_cache
+            .iter()
+            .position(|(s, m, l, _)| *s == sid && m == &source_id && *l == raw_len)
+            && let Some(entry) = self.diff_cache.remove(pos)
+        {
+            let parsed = Rc::clone(&entry.3);
+            self.diff_cache.push_back(entry);
+            return DiffSource {
+                parsed: Some(parsed),
+                parsing: false,
+            };
+        }
+
+        let key = (sid, source_id, raw_len);
+        if self.pending_diff_key.as_ref() != Some(&key) {
+            self.pending_diff_key = Some(key.clone());
+            let raw_owned = diff.diff.clone();
+            let (tx, rx) = async_channel::bounded(1);
+            crate::transport::shared_tokio_handle().spawn_blocking(move || {
+                let parsed = crate::views::diff::parse_unified_diff(&raw_owned);
+                let _ = tx.send_blocking((key, parsed));
+            });
+            cx.spawn(async move |this, cx| {
+                let Ok((key, parsed)) = rx.recv().await else {
+                    return;
+                };
+                this.update(cx, |app, cx| {
+                    if app.pending_diff_key.as_ref() == Some(&key) {
+                        app.pending_diff_key = None;
+                    }
+                    app.cache_parsed_diff(key.0, key.1, key.2, parsed);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        DiffSource {
+            parsed: None,
+            parsing: true,
+        }
+    }
+
+    /// The prepared diff body, rebuilt only when what it is made of changes.
+    ///
+    /// Streaming a token, scrolling, or any other repaint reuses the same
+    /// `Rc<DiffBody>`: rows, fold state, whitespace filtering and per-row lexer
+    /// state are all decided once, here, instead of once per frame.
+    pub(super) fn refresh_diff_body(
+        &mut self,
+        source: &DiffSource,
+    ) -> Rc<crate::views::diff::DiffBody> {
+        let key = crate::views::diff::DiffBodyKey::of(
+            &self.state,
+            source.parsed.as_ref(),
+            source.parsing,
+        );
+        if self.diff_body_key == Some(key)
+            && let Some(body) = self.diff_body.as_ref()
+        {
+            return Rc::clone(body);
+        }
+        let theme = Theme::get(self.state.theme);
+        let body = Rc::new(crate::views::diff::build_diff_body(
+            theme,
+            &self.state,
+            source.parsed.clone(),
+            source.parsing,
+        ));
+        self.install_diff_rows(&body);
+        self.diff_body_key = Some(key);
+        self.diff_body = Some(Rc::clone(&body));
+        body
+    }
+
+    fn install_diff_rows(&mut self, body: &crate::views::diff::DiffBody) {
+        let count = body.rows.len();
+        if self.diff_list.item_count() == count {
+            // Same number of rows, possibly different content: keep the reader
+            // where they were instead of snapping back to the top.
+            self.diff_list.remeasure();
+            return;
+        }
+        let anchor = self.diff_list.logical_scroll_top();
+        self.diff_list
+            .reset_with_uniform_height(count, px(crate::views::diff::DIFF_ROW_HEIGHT));
+        if count > 0 && anchor.item_ix > 0 && anchor.offset_in_item > px(0.) {
+            self.diff_list.scroll_to(ListOffset {
+                item_ix: anchor.item_ix.min(count),
+                offset_in_item: anchor.offset_in_item,
+            });
+        }
+    }
+}
+
+#[cfg(all(test, feature = "visual-capture"))]
+impl RiApp {
+    /// Parse the active session's diff inline and cache it.
+    ///
+    /// Render tests seed state directly and then expect a parsed panel; the app
+    /// itself never parses on the render path, and waiting on the background
+    /// worker from a test is a race, so tests prime the cache explicitly.
+    pub(crate) fn prime_diff_for_tests(&mut self) {
+        let Some(session) = self.state.current_session() else {
+            return;
+        };
+        let found = session.messages.iter().rev().find_map(|message| {
+            message
+                .tool_presentation
+                .as_ref()
+                .and_then(|presentation| presentation.diff.as_deref())
+                .map(|diff| (message.id.clone(), diff))
+        });
+        let Some((msg_id, raw_diff)) = found else {
+            return;
+        };
+        let sid = self.state.active_session_id.clone().unwrap_or_default();
+        let raw_len = raw_diff.len();
+        if self
+            .diff_cache
+            .iter()
+            .any(|(s, m, l, _)| *s == sid && *m == msg_id && *l == raw_len)
+        {
+            return;
+        }
+        let parsed = crate::views::diff::parse_unified_diff(raw_diff);
+        self.cache_parsed_diff(sid, msg_id, raw_len, parsed);
+    }
+
+    /// The working-tree equivalent: parse the server's patch inline and cache it
+    /// under the same synthetic key the render path looks up.
+    pub(crate) fn prime_workspace_diff_for_tests(&mut self) {
+        let Some(diff) = self.state.workspace_diff.as_ref().cloned() else {
+            return;
+        };
+        if diff.diff.is_empty() {
+            return;
+        }
+        let sid = format!("git:{}", diff.workspace_id);
+        let source_id = "working-tree".to_string();
+        let raw_len = diff.diff.len();
+        if self
+            .diff_cache
+            .iter()
+            .any(|(s, m, l, _)| *s == sid && *m == source_id && *l == raw_len)
+        {
+            return;
+        }
+        let parsed = crate::views::diff::parse_unified_diff(&diff.diff);
+        self.cache_parsed_diff(sid, source_id, raw_len, parsed);
+    }
+}
+
+/// What the diff panel can draw this frame.
+#[derive(Default)]
+pub(super) struct DiffSource {
+    pub(super) parsed: Option<Rc<crate::views::diff::ParsedChangeset>>,
+    pub(super) parsing: bool,
 }
 
 impl Render for RiApp {
@@ -289,8 +473,9 @@ impl Render for RiApp {
         let show_pdf = session.and_then(|s| s.pdf_panel.as_ref()).is_some() && !show_artifact;
         let show_browser = session.is_some_and(|s| s.browser_shown());
         let show_diff = self.state.diff_open && !show_artifact && !show_pdf && !show_browser;
-        let cached_diff = if show_diff {
-            self.cached_diff(cx)
+        let diff_body = if show_diff {
+            let source = self.diff_source(cx);
+            Some(self.refresh_diff_body(&source))
         } else {
             None
         };
@@ -487,6 +672,7 @@ impl Render for RiApp {
                                 header,
                                 content_px,
                                 !drawer_docked,
+                                &mut self.change_count,
                             ))
                             .child(host_access_banner(
                                 theme,
@@ -758,6 +944,7 @@ impl Render for RiApp {
                                                         &self.state,
                                                         self.file_search.clone(),
                                                         files,
+                                                        &mut self.file_list,
                                                     )),
                                             )
                                         })
@@ -848,11 +1035,12 @@ impl Render for RiApp {
                                 .into_any_element(),
                             }),
                     )
-                    .when(show_diff, |el| {
+                    .when_some(diff_body, |el, body| {
                         el.child(git_diff_panel(
                             theme,
                             &self.state,
-                            cached_diff.as_deref(),
+                            body,
+                            self.diff_list.clone(),
                             changeset_workspace.clone(),
                             DiffHandlers {
                                 on_wrap: Rc::new(cx.listener(|this, _, _, cx| {
@@ -960,6 +1148,40 @@ impl Render for RiApp {
                                             .update(cx, |app, cx| {
                                                 app.send_undo_file(turn_id, rel_path, false, cx)
                                             })
+                                            .ok();
+                                    }
+                                }),
+                                on_show_turns: Rc::new({
+                                    let entity = entity.clone();
+                                    move |_, _, cx| {
+                                        entity
+                                            .update(cx, |app, cx| {
+                                                app.show_diff_origin(
+                                                    crate::state::DiffOrigin::AgentTurns,
+                                                    cx,
+                                                )
+                                            })
+                                            .ok();
+                                    }
+                                }),
+                                on_show_tree: Rc::new({
+                                    let entity = entity.clone();
+                                    move |_, _, cx| {
+                                        entity
+                                            .update(cx, |app, cx| {
+                                                app.show_diff_origin(
+                                                    crate::state::DiffOrigin::WorkingTree,
+                                                    cx,
+                                                )
+                                            })
+                                            .ok();
+                                    }
+                                }),
+                                on_refresh_diff: Rc::new({
+                                    let entity = entity.clone();
+                                    move |_, _, cx| {
+                                        entity
+                                            .update(cx, |app, cx| app.request_workspace_diff(cx))
                                             .ok();
                                     }
                                 }),

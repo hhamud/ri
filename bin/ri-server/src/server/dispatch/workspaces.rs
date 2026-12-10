@@ -1191,6 +1191,30 @@ pub(crate) async fn handle_workspace_file_action(
                 });
             }
         },
+        ri_sdk::protocol::workspace::WorkspaceFileActionPayload::GetWorkspaceDiff {
+            workspace_id,
+            session_id,
+        } => {
+            match crate::workspaces::git_diff::workspace_diff(
+                ctx.db,
+                &store.base_dir,
+                &workspace_id,
+                session_id.as_deref(),
+            )
+            .await
+            {
+                Ok(diff) => {
+                    let _ = ctx.tx.send(ServerMessage::WorkspaceDiff { diff });
+                }
+                Err(message) => {
+                    let _ = ctx.tx.send(ServerMessage::WorkspaceFileActionFailed {
+                        action: ri_sdk::protocol::workspace::WorkspaceFileAction::Diff,
+                        file_name: None,
+                        message: format!("workspace diff: {message}"),
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -1331,4 +1355,205 @@ fn send_github_error(
     message: String,
 ) {
     let _ = tx.send(ServerMessage::GithubOperationFailed { code, message });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::session_hub::SessionHub;
+    use ri_sdk::config::ModelConfig;
+    use ri_sdk::protocol::workspace::{WorkspaceFileAction, WorkspaceFileActionPayload};
+    use ri_sdk::registry::ToolRegistry;
+    use std::collections::HashMap;
+    use tempfile::TempDir;
+    use tokio::sync::{mpsc, RwLock};
+
+    /// Just enough of the server to run one dispatch arm and read its answer.
+    struct Harness {
+        _dir: TempDir,
+        db: Arc<crate::server::db::Database>,
+        runtime: crate::runtime_config::RuntimeConfig,
+        cwd: PathBuf,
+        tool_registry: Arc<ToolRegistry>,
+        http_client: reqwest::Client,
+        model_config: ModelConfig,
+        api_key: Option<String>,
+        sessions: SessionHub,
+        session_engines:
+            Arc<RwLock<HashMap<String, crate::server::session_engine::SessionEngineHandle>>>,
+        subscribers: Arc<RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>>,
+        usage_store: crate::usage_tracking::UsageStore,
+        cage_coordinator: Arc<crate::cage::CageCoordinator>,
+        tx: mpsc::UnboundedSender<ServerMessage>,
+        rx: mpsc::UnboundedReceiver<ServerMessage>,
+    }
+
+    impl Harness {
+        async fn open() -> Self {
+            let dir = TempDir::new().unwrap();
+            let db = Arc::new(
+                crate::server::db::Database::open(&dir.path().join("diff-dispatch.db"))
+                    .await
+                    .unwrap(),
+            );
+            let (tx, rx) = mpsc::unbounded_channel();
+            let usage_store = crate::usage_tracking::UsageStore::new(db.pool().clone()).await;
+            let scratch = dir.path().join("scratch");
+            Self {
+                _dir: dir,
+                db,
+                runtime: Default::default(),
+                cwd: std::env::temp_dir(),
+                tool_registry: Arc::new(ToolRegistry::new()),
+                http_client: reqwest::Client::builder()
+                    .no_proxy()
+                    .build()
+                    .expect("test HTTP client"),
+                model_config: ModelConfig::default(),
+                api_key: None,
+                sessions: SessionHub::new(),
+                session_engines: Arc::new(RwLock::new(HashMap::new())),
+                subscribers: Arc::new(RwLock::new(HashMap::new())),
+                usage_store,
+                cage_coordinator: Arc::new(crate::cage::CageCoordinator::new(
+                    crate::cage::CageConfig {
+                        scratch_dir: scratch,
+                        ..crate::cage::CageConfig::default()
+                    },
+                )),
+                tx,
+                rx,
+            }
+        }
+
+        fn ctx(&self) -> DispatchCtx<'_> {
+            DispatchCtx {
+                runtime: &self.runtime,
+                tx: &self.tx,
+                tool_registry: &self.tool_registry,
+                http_client: &self.http_client,
+                model_config: &self.model_config,
+                api_key: &self.api_key,
+                sessions: &self.sessions,
+                cwd: &self.cwd,
+                db: &self.db,
+                session_engines: &self.session_engines,
+                subscribers: &self.subscribers,
+                usage_store: &self.usage_store,
+                cage_coordinator: &self.cage_coordinator,
+            }
+        }
+
+        async fn dispatch(&mut self, action: WorkspaceFileActionPayload) -> Vec<ServerMessage> {
+            {
+                let ctx = self.ctx();
+                handle_workspace_file_action(&ctx, action).await;
+            }
+            let mut answers = Vec::new();
+            while let Ok(message) = self.rx.try_recv() {
+                answers.push(message);
+            }
+            answers
+        }
+    }
+
+    fn test_git(dir: &std::path::Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "RI tests")
+            .env("GIT_AUTHOR_EMAIL", "tests@example.test")
+            .env("GIT_COMMITTER_NAME", "RI tests")
+            .env("GIT_COMMITTER_EMAIL", "tests@example.test")
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    async fn registered_workspace(harness: &Harness, repo: &std::path::Path) -> String {
+        let store = WorkspaceStore::with_read_pool(
+            harness.db.pool().clone(),
+            harness.db.read_pool().clone(),
+            harness._dir.path().join("workspaces"),
+        );
+        store
+            .workspaces()
+            .create_at_path(repo.to_str().unwrap(), Some("project"))
+            .await
+            .unwrap()
+            .id
+    }
+
+    #[tokio::test]
+    async fn a_workspace_diff_request_answers_with_the_raw_patch() {
+        let mut harness = Harness::open().await;
+        let repo = harness._dir.path().join("project");
+        std::fs::create_dir_all(&repo).unwrap();
+        test_git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        test_git(&repo, &["add", "-A"]);
+        test_git(&repo, &["commit", "-q", "-m", "initial"]);
+        std::fs::write(repo.join("a.txt"), "one\ntwo changed\n").unwrap();
+        std::fs::write(repo.join("notes.txt"), "untracked\n").unwrap();
+        let repo = std::fs::canonicalize(&repo).unwrap();
+        let workspace_id = registered_workspace(&harness, &repo).await;
+
+        let answers = harness
+            .dispatch(WorkspaceFileActionPayload::GetWorkspaceDiff {
+                workspace_id: workspace_id.clone(),
+                session_id: None,
+            })
+            .await;
+
+        let [ServerMessage::WorkspaceDiff { diff }] = answers.as_slice() else {
+            panic!("expected one workspace_diff, got {answers:?}");
+        };
+        assert_eq!(diff.workspace_id, workspace_id);
+        assert!(diff.is_git_repo);
+        assert_eq!(diff.root_dir, repo.display().to_string());
+        assert_eq!(diff.branch.as_deref(), Some("main"));
+        assert!(
+            diff.diff.contains("\n+two changed\n"),
+            "the raw unified diff travels verbatim: {}",
+            diff.diff
+        );
+        assert_eq!(diff.untracked, vec!["notes.txt".to_string()]);
+        assert!(!diff.truncated);
+        assert!(diff.error.is_none(), "error: {:?}", diff.error);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_workspace_answers_with_a_file_action_failure() {
+        let mut harness = Harness::open().await;
+
+        let answers = harness
+            .dispatch(WorkspaceFileActionPayload::GetWorkspaceDiff {
+                workspace_id: "no-such-workspace".into(),
+                session_id: Some("no-such-session".into()),
+            })
+            .await;
+
+        let [ServerMessage::WorkspaceFileActionFailed {
+            action,
+            file_name,
+            message,
+        }] = answers.as_slice()
+        else {
+            panic!("expected one workspace_file_action_failed, got {answers:?}");
+        };
+        assert_eq!(*action, WorkspaceFileAction::Diff);
+        assert!(file_name.is_none());
+        assert!(
+            message.starts_with("workspace diff: "),
+            "unexpected message: {message}"
+        );
+    }
 }

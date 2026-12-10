@@ -135,7 +135,69 @@ pub struct RiApp {
     )>,
     pending_diff_key: Option<(String, String, usize)>,
     prewarmed_session: Option<(String, u64)>,
+    diff_body: Option<Rc<crate::views::diff::DiffBody>>,
+    diff_body_key: Option<crate::views::diff::DiffBodyKey>,
+    diff_list: ListState,
+    change_count: ChangeCountCache,
+    file_list: crate::views::files::FileListMemo,
+    files_requested: Option<(String, std::time::Instant)>,
     cached_handlers: Option<CachedHandlers>,
+}
+
+/// Memoises the diff panel's "N changes" badge.
+///
+/// The badge counts the distinct `tool_presentation.file_path` values across
+/// every message of the session. Walking every message and building a `HashSet`
+/// on each frame is waste: the answer changes only when the session's messages
+/// do, and the reducer bumps `messages_revision` for every one of those changes.
+/// Semantics are unchanged — distinct paths, across all messages, including the
+/// ones the transcript has collapsed.
+#[derive(Debug, Default)]
+pub struct ChangeCountCache {
+    key: Option<(String, usize, u64)>,
+    count: usize,
+}
+
+impl ChangeCountCache {
+    pub fn count(&mut self, state: &AppState) -> usize {
+        let Some(session) = state.current_session() else {
+            self.key = None;
+            self.count = 0;
+            return 0;
+        };
+        let key = (
+            state.active_session_id.clone().unwrap_or_default(),
+            session.messages.len(),
+            session.messages_revision,
+        );
+        if self.key.as_ref() != Some(&key) {
+            self.count = Self::compute(state);
+            self.key = Some(key);
+        }
+        self.count
+    }
+
+    /// Forget the memo; the next `count` recomputes the walk.
+    pub fn invalidate(&mut self) {
+        self.key = None;
+    }
+
+    fn compute(state: &AppState) -> usize {
+        let Some(session) = state.current_session() else {
+            return 0;
+        };
+        let mut paths = std::collections::HashSet::new();
+        for message in &session.messages {
+            if let Some(path) = message
+                .tool_presentation
+                .as_ref()
+                .and_then(|presentation| presentation.file_path.as_ref())
+            {
+                paths.insert(path.as_str());
+            }
+        }
+        paths.len()
+    }
 }
 
 struct CachedSessionIndex {
@@ -417,6 +479,12 @@ impl RiApp {
             diff_cache: std::collections::VecDeque::new(),
             pending_diff_key: None,
             prewarmed_session: None,
+            diff_body: None,
+            diff_body_key: None,
+            diff_list: ListState::new(0, ListAlignment::Top, px(240.)),
+            change_count: ChangeCountCache::default(),
+            file_list: crate::views::files::FileListMemo::default(),
+            files_requested: None,
             cached_handlers: None,
         };
         cx.observe(&this.search, |app, input, cx| {

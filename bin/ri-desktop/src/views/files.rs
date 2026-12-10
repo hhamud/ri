@@ -20,6 +20,7 @@ mod list;
 mod meta;
 mod preview;
 const SORT_MENU_WIDTH: f32 = 132.;
+pub use list::FileListMemo;
 use list::file_list;
 use meta::{file_delete_all_modal, file_delete_modal};
 use preview::file_preview_pane;
@@ -52,18 +53,14 @@ pub fn files_page(
     state: &AppState,
     search: impl IntoElement,
     handlers: FilesHandlers,
+    memo: &mut FileListMemo,
 ) -> impl IntoElement {
     let query = state.file_query.trim().to_lowercase();
-    let files: Vec<_> = state
-        .workspace_files
-        .iter()
-        .filter(|f| {
-            query.is_empty()
-                || f.name.to_lowercase().contains(&query)
-                || f.path.to_lowercase().contains(&query)
-        })
-        .cloned()
-        .collect();
+    // Filtered and sorted once per (files, sort, query) change, as indices into
+    // the workspace's list: no per-frame clone and no per-frame sort.
+    let order = memo.order(&state.workspace_files, &query, state.file_sort);
+    let files = state.workspace_files.as_slice();
+    let shown = order.len();
     let workspace_label = state
         .active_workspace_id
         .clone()
@@ -195,7 +192,7 @@ pub fn files_page(
                         })
                         .child("Refresh"),
                 )
-                .when(files.len() > 1, |el| {
+                .when(shown > 1, |el| {
                     let sort = state.file_sort;
                     let open = state.file_sort_menu_open;
                     let on_sort = handlers.on_sort.clone();
@@ -265,7 +262,7 @@ pub fn files_page(
                             }),
                     )
                 })
-                .when(has_workspace && !files.is_empty(), |el| {
+                .when(has_workspace && shown > 0, |el| {
                     el.child(
                         div()
                             .id("delete-all-files")
@@ -305,6 +302,7 @@ pub fn files_page(
             state,
             &query,
             files,
+            order.as_slice(),
             has_workspace,
             &handlers,
         ))

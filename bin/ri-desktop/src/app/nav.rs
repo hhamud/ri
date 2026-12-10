@@ -134,6 +134,19 @@ impl RiApp {
             },
             cx,
         );
+        // A click on Files used to fire a `ListWorkspaceFiles` round trip even
+        // when the list had just been loaded for the same workspace. Reuse that
+        // request inside a short window instead; the explicit Refresh button and
+        // `ServerMessage::WorkspaceFilesUpdated` both call `refresh_files`
+        // directly, so neither is ever suppressed by this.
+        let workspace_id = self.folder_workspace_id();
+        let last = self
+            .files_requested
+            .as_ref()
+            .map(|(id, at)| (id.as_str(), *at));
+        if files_request_is_fresh(last, workspace_id.as_deref(), std::time::Instant::now()) {
+            return;
+        }
         self.refresh_files(cx);
     }
 
@@ -144,8 +157,48 @@ impl RiApp {
             .filter(|id| id != "general" && !id.is_empty())
     }
 
+    /// Ask the server for the workspace's real git working-tree diff.
+    ///
+    /// The panel is useful the instant it opens (it shows the last agent patch),
+    /// so this never blocks: the request is fired, the previous answer stays on
+    /// screen, and `ServerMessage::WorkspaceDiff` replaces it when it lands.
+    pub(super) fn request_workspace_diff(&mut self, cx: &mut Context<Self>) {
+        let Some(workspace_id) = self.folder_workspace_id() else {
+            return;
+        };
+        self.dispatch(
+            ChatAction::WorkspaceDiffRequested {
+                workspace_id: workspace_id.clone(),
+            },
+            cx,
+        );
+        self.transport.send(ClientMessage::WorkspaceFileAction {
+            action: WorkspaceFileActionPayload::GetWorkspaceDiff {
+                workspace_id,
+                session_id: self.state.active_session_id.clone(),
+            },
+        });
+    }
+
+    /// Show a diff origin, fetching the working tree the first time it is asked
+    /// for so the panel is never blank while it waits.
+    pub(super) fn show_diff_origin(
+        &mut self,
+        origin: crate::state::DiffOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.diff_origin == origin {
+            return;
+        }
+        self.dispatch(ChatAction::SetDiffOrigin { origin }, cx);
+        if origin == crate::state::DiffOrigin::WorkingTree {
+            self.request_workspace_diff(cx);
+        }
+    }
+
     pub(super) fn refresh_files(&mut self, cx: &mut Context<Self>) {
         if let Some(workspace_id) = self.folder_workspace_id() {
+            self.files_requested = Some((workspace_id.clone(), std::time::Instant::now()));
             self.transport.send(ClientMessage::WorkspaceFileAction {
                 action: WorkspaceFileActionPayload::ListWorkspaceFiles {
                     workspace_id,
@@ -897,6 +950,11 @@ impl RiApp {
             }
         }
         self.dispatch(ChatAction::SetDiffOpen { open: next_open }, cx);
+        // Fetch the working tree up front so switching the panel to it is
+        // instant instead of a spinner.
+        if next_open {
+            self.request_workspace_diff(cx);
+        }
     }
 }
 
@@ -946,6 +1004,64 @@ mod archive_command_tests {
             ClientMessage::WorkspaceAction {
                 action: WorkspaceActionPayload::UnarchiveSession { .. }
             }
+        ));
+    }
+}
+
+/// How long a `ListWorkspaceFiles` request is considered to have covered the
+/// workspace: opening Files again within this window reuses it.
+const FILES_FRESH_WINDOW: std::time::Duration = std::time::Duration::from_millis(2000);
+
+/// Whether the last file-list request already covers `workspace_id`.
+///
+/// `now` is a parameter so the window is testable without sleeping.
+fn files_request_is_fresh(
+    last: Option<(&str, std::time::Instant)>,
+    workspace_id: Option<&str>,
+    now: std::time::Instant,
+) -> bool {
+    let (Some(workspace_id), Some((requested_for, at))) = (workspace_id, last) else {
+        return false;
+    };
+    requested_for == workspace_id && now.saturating_duration_since(at) < FILES_FRESH_WINDOW
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FILES_FRESH_WINDOW, files_request_is_fresh};
+    use std::time::Instant;
+
+    #[test]
+    fn a_click_reuses_a_file_list_requested_moments_ago_for_the_same_workspace() {
+        let now = Instant::now();
+        let just_now = now - std::time::Duration::from_millis(200);
+        assert!(files_request_is_fresh(
+            Some(("ws-a", just_now)),
+            Some("ws-a"),
+            now
+        ));
+        assert!(
+            !files_request_is_fresh(Some(("ws-a", just_now)), Some("ws-b"), now),
+            "another workspace has not been listed"
+        );
+        assert!(
+            !files_request_is_fresh(Some(("ws-a", just_now)), None, now),
+            "the general workspace lists nothing"
+        );
+        assert!(
+            !files_request_is_fresh(None, Some("ws-a"), now),
+            "nothing has been listed yet"
+        );
+    }
+
+    #[test]
+    fn a_click_after_the_window_asks_the_server_again() {
+        let now = Instant::now();
+        let stale = now - FILES_FRESH_WINDOW - std::time::Duration::from_millis(1);
+        assert!(!files_request_is_fresh(
+            Some(("ws-a", stale)),
+            Some("ws-a"),
+            now
         ));
     }
 }

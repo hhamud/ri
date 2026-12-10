@@ -93,8 +93,13 @@ pub struct DiffLine {
     pub new: Option<usize>,
     pub kind: DiffKind,
     pub content: SharedString,
+    /// Decided once, when the line is parsed: an added or removed line whose
+    /// text is nothing but whitespace. `diff_whitespace` hides exactly these
+    /// lines, so the render path never has to look at a line's text to know.
+    pub whitespace_only: bool,
 }
 
+/// A changed row that carries no text: `+` or `-` followed only by whitespace.
 pub fn is_whitespace_only(line: &DiffLine) -> bool {
     line.kind != DiffKind::Same
         && line
@@ -109,11 +114,42 @@ pub struct DiffHunk {
     pub lines: Range<usize>,
     pub additions: usize,
     pub deletions: usize,
+    /// How many of `lines` whitespace mode hides. Counted once at parse time.
+    pub hidden_whitespace: usize,
+    /// Absolute indices into [`ParsedChangeset::lines`] that stay visible when
+    /// whitespace mode hides blank changes. Empty when `hidden_whitespace == 0`,
+    /// where the contiguous `lines` range is already the visible set; otherwise
+    /// `kept.len() == lines.len() - hidden_whitespace`.
+    pub kept: Vec<u32>,
 }
 
 impl DiffHunk {
     pub fn stats(&self) -> (usize, usize) {
         (self.additions, self.deletions)
+    }
+
+    pub fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Rows this hunk draws, for both whitespace modes. O(1).
+    pub fn visible_len(&self, hide_whitespace: bool) -> usize {
+        if hide_whitespace {
+            self.lines.len() - self.hidden_whitespace
+        } else {
+            self.lines.len()
+        }
+    }
+
+    /// Absolute index of the `index`th visible line, for both whitespace modes. O(1).
+    pub fn visible_line_ix(&self, index: usize, hide_whitespace: bool) -> Option<usize> {
+        if hide_whitespace && self.hidden_whitespace > 0 {
+            self.kept.get(index).map(|&ix| ix as usize)
+        } else if index < self.lines.len() {
+            Some(self.lines.start + index)
+        } else {
+            None
+        }
     }
 }
 
@@ -142,21 +178,59 @@ impl ParsedChangeset {
         &self.lines[hunk.lines.clone()]
     }
 
+    /// Lines this hunk hides when whitespace mode is on, precomputed. O(1).
+    pub fn hunk_hidden_whitespace(&self, hunk: &DiffHunk) -> usize {
+        hunk.hidden_whitespace
+    }
+
+    /// Lines this hunk draws in the given whitespace mode, precomputed. O(1).
+    pub fn hunk_visible_len(&self, hunk: &DiffHunk, hide_whitespace: bool) -> usize {
+        hunk.visible_len(hide_whitespace)
+    }
+
+    /// The `index`th visible line of a hunk, in the given whitespace mode.
+    /// No filtering, no allocation. O(1).
+    pub fn hunk_visible_line(
+        &self,
+        hunk: &DiffHunk,
+        hide_whitespace: bool,
+        index: usize,
+    ) -> Option<&DiffLine> {
+        hunk.visible_line_ix(index, hide_whitespace)
+            .and_then(|ix| self.lines.get(ix))
+    }
+
+    /// Absolute index into `lines` of the `index`th visible line. O(1).
+    pub fn hunk_visible_ix(
+        &self,
+        hunk: &DiffHunk,
+        hide_whitespace: bool,
+        index: usize,
+    ) -> Option<usize> {
+        hunk.visible_line_ix(index, hide_whitespace)
+    }
+
+    /// Materialises a hunk's visible lines plus its hidden count.
+    ///
+    /// Allocation helper for tests and one-off inspection; the render path uses
+    /// [`Self::hunk_visible_len`] and [`Self::hunk_visible_line`] instead.
     pub fn hunk_visible<'a>(
         &'a self,
         hunk: &DiffHunk,
-        ignore_whitespace: bool,
+        hide_whitespace: bool,
     ) -> (Vec<&'a DiffLine>, usize) {
-        let lines = self.hunk_lines(hunk);
-        let mut shown = Vec::with_capacity(lines.len());
-        let mut hidden = 0;
-        for line in lines {
-            if ignore_whitespace && is_whitespace_only(line) {
-                hidden += 1;
-            } else {
+        let len = self.hunk_visible_len(hunk, hide_whitespace);
+        let mut shown = Vec::with_capacity(len);
+        for index in 0..len {
+            if let Some(line) = self.hunk_visible_line(hunk, hide_whitespace, index) {
                 shown.push(line);
             }
         }
+        let hidden = if hide_whitespace {
+            self.hunk_hidden_whitespace(hunk)
+        } else {
+            0
+        };
         (shown, hidden)
     }
 }
@@ -315,6 +389,7 @@ pub fn parse_unified_diff(diff: &str) -> ParsedChangeset {
                 let mut new_line = new_range.start();
                 let mut hunk_additions = 0usize;
                 let mut hunk_deletions = 0usize;
+                let mut hidden_whitespace = 0usize;
                 let lines_start = changeset.lines.len();
                 for line in hunk.lines() {
                     let (old, new, kind, sign, text) = match line {
@@ -342,21 +417,41 @@ pub fn parse_unified_diff(diff: &str) -> ParsedChangeset {
                     let mut content = String::with_capacity(1 + body.len());
                     content.push(sign);
                     content.push_str(body);
-                    changeset.lines.push(DiffLine {
+                    let line = DiffLine {
                         old,
                         new,
                         kind,
                         content: content.into(),
+                        whitespace_only: false,
+                    };
+                    let whitespace_only = is_whitespace_only(&line);
+                    if whitespace_only {
+                        hidden_whitespace += 1;
+                    }
+                    changeset.lines.push(DiffLine {
+                        whitespace_only,
+                        ..line
                     });
                 }
                 file_additions += hunk_additions;
                 file_deletions += hunk_deletions;
                 let lines_end = changeset.lines.len();
+                // Only hunks that actually hide rows pay for the index.
+                let kept = if hidden_whitespace == 0 {
+                    Vec::new()
+                } else {
+                    (lines_start..lines_end)
+                        .filter(|&ix| !changeset.lines[ix].whitespace_only)
+                        .map(|ix| ix as u32)
+                        .collect()
+                };
                 changeset.hunks.push(DiffHunk {
                     header,
                     lines: lines_start..lines_end,
                     additions: hunk_additions,
                     deletions: hunk_deletions,
+                    hidden_whitespace,
+                    kept,
                 });
             }
         }

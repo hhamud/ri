@@ -70,7 +70,10 @@ pub struct WorkspaceFileRepository {
 }
 
 impl WorkspaceFileRepository {
-    async fn workspace_root_for(&self, workspace_id: &str) -> Result<PathBuf, sqlx::Error> {
+    pub(crate) async fn workspace_root_for(
+        &self,
+        workspace_id: &str,
+    ) -> Result<PathBuf, sqlx::Error> {
         let root_dir: Option<String> =
             sqlx::query_scalar("SELECT root_dir FROM workspaces WHERE id = ?")
                 .bind(workspace_id)

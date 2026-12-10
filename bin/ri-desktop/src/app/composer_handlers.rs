@@ -54,7 +54,8 @@ impl RiApp {
                 move |_, _, cx| {
                     entity
                         .update(cx, |app, cx| {
-                            app.dispatch(ChatAction::SetDiffOpen { open: true }, cx)
+                            app.dispatch(ChatAction::SetDiffOpen { open: true }, cx);
+                            app.request_workspace_diff(cx);
                         })
                         .ok();
                 }
