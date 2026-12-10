@@ -270,6 +270,18 @@ pub(super) fn project_letter(name: &str) -> Option<char> {
     Some(ch.to_uppercase().next().unwrap_or(ch))
 }
 
+pub(super) fn rail_monogram(name: &str) -> String {
+    let initials: String = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter_map(|part| part.chars().next())
+        .take(2)
+        .collect();
+    if initials.is_empty() {
+        return "•".to_string();
+    }
+    initials.to_uppercase()
+}
+
 pub(super) fn parse_ts_with_offset(
     raw: &str,
     offset: chrono::FixedOffset,

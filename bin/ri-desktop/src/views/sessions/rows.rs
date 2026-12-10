@@ -392,7 +392,7 @@ fn rail_badge(
     on_choose: StrHandler,
     on_show_all: ClickHandler,
 ) -> impl IntoElement {
-    let letter = project_letter(&name);
+    let mark = rail_monogram(&name);
     div()
         .id(format!("rail-{id}"))
         .debug_selector({
@@ -415,7 +415,7 @@ fn rail_badge(
         .justify_center()
         .font_family(FONT_SANS)
         .font_weight(FontWeight::BOLD)
-        .text_size(px(12.))
+        .text_size(px(if mark.chars().count() > 1 { 10. } else { 12. }))
         .text_color(if selected {
             theme.foreground
         } else {
@@ -437,11 +437,7 @@ fn rail_badge(
                 }
             }
         })
-        .child(
-            letter
-                .map(|ch| ch.to_string())
-                .unwrap_or_else(|| "•".to_string()),
-        )
+        .child(mark)
         .when(running > 0, |el| {
             el.child(
                 div()

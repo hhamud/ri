@@ -547,9 +547,9 @@ pub fn current_title(state: &AppState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::parts::{
-        absolute_when_at, group_by_day, message_count_label, nest_sessions, relative_when,
-        same_workspace, session_in_active_list, session_meta_lead, workspace_entries,
-        workspace_running,
+        absolute_when_at, group_by_day, message_count_label, nest_sessions, rail_monogram,
+        relative_when, same_workspace, session_in_active_list, session_meta_lead,
+        workspace_entries, workspace_running,
     };
     use super::rows::display_root;
     use crate::state::AppState;
@@ -632,6 +632,17 @@ mod tests {
         assert!(same_workspace("proj-a", "proj-a"));
         assert!(!same_workspace("proj-a", "proj-b"));
         assert!(!same_workspace("", "proj-a"));
+    }
+
+    #[test]
+    fn rail_monogram_tells_apart_workspaces_that_share_an_initial() {
+        assert_eq!(rail_monogram("acme-web"), "AW");
+        assert_eq!(rail_monogram("acme-api"), "AA");
+        assert_eq!(rail_monogram("acme_web api"), "AW");
+        assert_eq!(rail_monogram("ri"), "R");
+        assert_eq!(rail_monogram("General"), "G");
+        assert_eq!(rail_monogram(""), "•");
+        assert_eq!(rail_monogram("  --  "), "•");
     }
 
     #[test]
