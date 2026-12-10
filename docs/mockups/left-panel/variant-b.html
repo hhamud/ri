@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · left panel · variant B — workspace rail</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">left panel redesign</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html">Overview</a>
+      <a href="variant-a.html">A · Live sections</a>
+      <a href="variant-b.html" aria-current="page">B · Rail</a>
+      <a href="variant-c.html">C · Small patch</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <div class="lede">
+    <p><strong>A 46px rail of workspace badges pins every workspace, and its running dot, to the left of the session list.</strong> The column beside it shows one workspace, so the day headers variant A gives up come back, because the rail already answers "what else is running".</p>
+  </div>
+
+  <div class="stage">
+    <div class="window">
+      <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+
+      <aside class="drawer with-rail" style="flex-direction:column">
+        <div class="dhead">
+          <span class="mark">RI</span>
+          <span class="dtitle">ri</span>
+          <span class="spacer"></span>
+          <button class="iconbtn" title="Previous session"><span class="ic" data-ic="chevron-left" data-size="16"></span></button>
+          <button class="iconbtn" title="Search sessions (⌘K)"><span class="ic" data-ic="search" data-size="16"></span></button>
+          <button class="newbtn" data-menu-toggle="new-menu" aria-expanded="false" title="New…">
+            <span class="ic" data-ic="plus" data-size="16"></span>
+            <span class="ic caret" data-ic="chevron-down" data-size="10"></span>
+          </button>
+
+          <div class="menu" data-menu="new-menu" hidden style="top:52px;right:8px">
+            <div class="mlabel">New</div>
+            <button class="mrow"><span class="ic" data-ic="plus" data-size="12"></span>Session<span class="kbd">⌘N</span></button>
+            <button class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session<span class="kbd">⌘⇧F</span></button>
+            <div class="msep"></div>
+            <div class="mlabel">Add a workspace</div>
+            <button class="mrow"><span class="ic" data-ic="folder-plus" data-size="12"></span>New workspace…<span class="kbd">⌘⇧N</span></button>
+            <button class="mrow"><span class="ic" data-ic="git-branch" data-size="12"></span>From GitHub repository…</button>
+            <button class="mrow"><span class="ic" data-ic="globe" data-size="12"></span>Over SSH…</button>
+            <div class="msep"></div>
+            <button class="mrow"><span class="ic" data-ic="settings" data-size="12"></span>Manage workspaces…</button>
+          </div>
+        </div>
+
+        <div class="railrow">
+          <div class="rail" style="padding-top:10px">
+            <button class="railbtn dashed" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
+            <div class="rule"></div>
+            <button class="railbtn" title="ri — ~/code/ri">R<span class="rlive"></span></button>
+            <button class="railbtn" aria-current="true" title="acme-web — ~/code/acme-web">A<span class="rlive"></span></button>
+            <button class="railbtn" title="acme-api — ~/code/acme-api">A</button>
+            <button class="railbtn" title="General — chat only">G</button>
+            <div class="grow"></div>
+            <button class="iconbtn" title="Settings"><span class="ic" data-ic="settings" data-size="16"></span></button>
+          </div>
+
+          <div class="drawer-col">
+            <div class="dsearch">
+              <span class="ic" data-ic="search" data-size="12"></span>
+              <input type="text" placeholder="Search acme-web" aria-label="Search sessions">
+              <span class="kbd">⌘K</span>
+            </div>
+
+            <button class="scope" title="Switch workspace">
+              <span class="badge">A</span>
+              <span class="label">acme-web</span>
+              <span class="hint">1 running</span>
+              <span class="ic caret" data-ic="chevron-down" data-size="12"></span>
+            </button>
+            <div class="wspath">~/code/acme-web</div>
+
+            <div class="dlist">
+              <div class="daylabel">Today</div>
+
+              <div class="row is-sel">
+                <span class="dot run"></span>
+                <span class="col">
+                  <span class="ttl">Postgres migration dry run</span>
+                  <span class="meta"><span>Running</span><span class="sep">·</span><span>5 messages</span><span class="sep">·</span><span class="when">now</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+
+              <div class="rowsum" title="Show subagents">
+                <span class="ic" data-ic="git-branch" data-size="12"></span>2 subagents · 1 running
+              </div>
+
+              <div class="row">
+                <span class="dot done"></span>
+                <span class="col">
+                  <span class="ttl">Tighten the checkout form</span>
+                  <span class="meta"><span class="tag">ready</span><span>21 messages</span><span class="sep">·</span><span class="when">4h</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+
+              <div class="daylabel">Yesterday</div>
+
+              <div class="row">
+                <span class="dot"></span>
+                <span class="col">
+                  <span class="ttl">Drop the legacy migration shim</span>
+                  <span class="meta"><span>6 messages</span><span class="sep">·</span><span class="when">yday</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+
+              <div class="rule"></div>
+              <div class="arch">
+                <span class="ic chev" data-ic="chevron-right" data-size="12"></span>
+                Archived
+                <span class="n">3</span>
+              </div>
+            </div>
+
+            <div class="dfoot">
+              Local workspace
+              <span class="spacer"></span>
+              <span class="branch"><span class="ic" data-ic="git-branch" data-size="12"></span>acme-web/main</span>
+              <button class="iconbtn" title="Settings"><span class="ic" data-ic="settings" data-size="14"></span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="dresize" title="Drag to resize"></div>
+      </aside>
+
+      <main class="main">
+        <div class="mhead">
+          <span class="title">Postgres migration dry run</span>
+          <span class="crumb">acme-web</span>
+          <span class="spacer"></span>
+          <span class="chip">Opus 4.5</span>
+          <span class="chip">High</span>
+          <button class="iconbtn" title="More"><span class="ic" data-ic="more-horizontal" data-size="16"></span></button>
+        </div>
+        <div class="mbody">
+          <div class="q">Run the orders migration against a copy of staging and tell me which rows would be dropped.</div>
+          <div class="line w88"></div>
+          <div class="line w72"></div>
+          <span class="toolcard"><span class="ic" data-ic="file-code" data-size="13"></span>db/migrations/0042_orders.sql<span class="add">+42</span><span class="del">−18</span></span>
+          <div class="line w54"></div>
+        </div>
+        <div class="composer">
+          <div class="cbox">Ask ri anything<span class="kbd">⌘↵</span><span class="send"><span class="ic" data-ic="send" data-size="14"></span></span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Variant B — a rail you cannot lose</h2>
+    <div>
+      <ul>
+        <li><b>Activity is always visible.</b> ri and acme-web carry a green corner dot in every state, so a run started in another workspace is never off screen.</li>
+        <li><b>Switching is one click.</b> A 32px badge at a fixed position replaces the scope menu's five-row list.</li>
+        <li><b>No mode switch.</b> "Current workspace / All projects" stops being a toggle sitting in the middle of the list.</li>
+        <li><b>Day grouping stays.</b> One workspace per column is exactly the case where Today / Yesterday earns its two lines.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>46px of width.</b> The column runs at 196px inside today's 242px drawer, so titles truncate sooner than in variant A; the two small panels below are what that looks like.</li>
+        <li><b>Two columns of chrome.</b> Rail, scope head, path, list and footer all share 242px, and the list is the part that pays.</li>
+        <li><b>Order becomes navigation.</b> The rail is the only map, so drag-and-drop reordering stops being a nicety and becomes the primary setting.</li>
+        <li><b>Caveat: single-letter badges collide.</b> Badges are derived from the first character today, so acme-web and acme-api both render <code>A</code>. A rail needs two-letter marks or the repository icon before it can ship.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>The drawer becomes rail + column.</b> <code>views/sessions/mod.rs</code> builds the header, then a row of rail and column, and the day buckets below the column's scope head.</li>
+        <li><b>Day grouping is unconditional.</b> <code>group_by_day_at</code> stops being the <code>else</code> branch of the projects flag.</li>
+        <li><b>⌘1–⌘9 follow rail order.</b> The shortcuts read the reordered workspace list rather than catalog order.</li>
+        <li><b>The mode sentinel key disappears.</b> <code>PROJECTS_LIST_KEY</code>, the <code>"\u{0}all-projects"</code> string stored inside <code>collapsed_workspaces</code>, has no job left.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="states">
+    <div class="statecard">
+      <div class="label">Rail: hover state and tooltip</div>
+      <div class="mini">
+        <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
+          <div class="railrow">
+            <div class="rail" style="padding-top:10px">
+              <button class="railbtn dashed" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
+              <div class="rule"></div>
+              <button class="railbtn" title="ri — ~/code/ri">R<span class="rlive"></span></button>
+              <button class="railbtn" aria-current="true" title="acme-web — ~/code/acme-web">A<span class="rlive"></span></button>
+              <button class="railbtn" title="acme-api — ~/code/acme-api">A</button>
+              <button class="railbtn" title="General — chat only">G</button>
+              <div class="grow"></div>
+              <button class="iconbtn" title="Settings"><span class="ic" data-ic="settings" data-size="16"></span></button>
+            </div>
+            <div class="drawer-col">
+              <div class="dlist">
+                <div class="row is-sel">
+                  <span class="dot run"></span>
+                  <span class="col"><span class="ttl">Postgres migration dry run</span>
+                    <span class="meta"><span>Running</span><span class="sep">·</span><span>5 messages</span><span class="sep">·</span><span class="when">now</span></span></span>
+                </div>
+                <div class="row">
+                  <span class="dot done"></span>
+                  <span class="col"><span class="ttl">Tighten the checkout form</span>
+                    <span class="meta"><span class="tag">ready</span><span>21 messages</span><span class="sep">·</span><span class="when">4h</span></span></span>
+                </div>
+                <div class="row">
+                  <span class="dot"></span>
+                  <span class="col"><span class="ttl">Drop the legacy migration shim</span>
+                    <span class="meta"><span>6 messages</span><span class="sep">·</span><span class="when">yday</span></span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">Scope: all workspaces is not a rail</div>
+      <div class="mini">
+        <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
+          <div class="railrow">
+            <div class="rail" style="padding-top:10px">
+              <button class="railbtn dashed" title="New workspace"><span class="ic" data-ic="plus" data-size="14"></span></button>
+              <div class="rule"></div>
+              <button class="railbtn" title="ri — ~/code/ri">R<span class="rlive"></span></button>
+              <button class="railbtn" title="acme-web — ~/code/acme-web">A<span class="rlive"></span></button>
+              <button class="railbtn" title="acme-api — ~/code/acme-api">A</button>
+              <button class="railbtn" title="General — chat only">G</button>
+              <div class="grow"></div>
+              <button class="iconbtn" title="Settings"><span class="ic" data-ic="settings" data-size="16"></span></button>
+            </div>
+            <div class="drawer-col">
+              <div class="dlist">
+                <div class="empty">
+                  <div class="title">Every workspace, every session</div>
+                  <p>"All workspaces" stays a separate view reached from the header, not a slot in the rail. Pick a badge to see that workspace's sessions.</p>
+                  <button class="cta"><span class="ic" data-ic="folder-open" data-size="12"></span>Open all workspaces</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
