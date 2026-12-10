@@ -431,9 +431,9 @@ impl EngineCtx<'_> {
             tool_calls_buffer.retain(|call| !call.fn_name.trim().is_empty());
 
             let step = match response_step(
-                &tool_calls_buffer,
-                &accumulated_content,
-                &accumulated_reasoning,
+                tool_calls_buffer.first(),
+                non_blank(&accumulated_content),
+                non_blank(&accumulated_reasoning),
                 empty_response_retries_remaining,
             ) {
                 ResponseStep::ToolCalls => {
@@ -660,23 +660,34 @@ enum ResponseStep {
     Answer,
 }
 
-fn response_step(
-    tool_calls: &[crate::tool_call_buffer::ToolCallBuffer],
-    content: &str,
-    reasoning: &str,
-    empty_retries: usize,
-) -> ResponseStep {
-    match tool_calls {
-        [] => step_for_text(content, reasoning, empty_retries),
-        _ => ResponseStep::ToolCalls,
+fn non_blank(text: &str) -> Option<&str> {
+    match text.trim() {
+        "" => None,
+        trimmed => Some(trimmed),
     }
 }
 
-fn step_for_text(content: &str, reasoning: &str, empty_retries: usize) -> ResponseStep {
-    if content.trim().is_empty() && !reasoning.trim().is_empty() && empty_retries > 0 {
-        return ResponseStep::EmptyResponse;
+fn response_step(
+    tool_calls: Option<&crate::tool_call_buffer::ToolCallBuffer>,
+    content: Option<&str>,
+    reasoning: Option<&str>,
+    empty_retries: usize,
+) -> ResponseStep {
+    match tool_calls {
+        Some(_) => ResponseStep::ToolCalls,
+        None => step_for_text(content, reasoning, empty_retries),
     }
-    ResponseStep::Answer
+}
+
+fn step_for_text(
+    content: Option<&str>,
+    reasoning: Option<&str>,
+    empty_retries: usize,
+) -> ResponseStep {
+    match (content, reasoning) {
+        (None, Some(_)) if empty_retries > 0 => ResponseStep::EmptyResponse,
+        _ => ResponseStep::Answer,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1161,22 +1172,30 @@ mod response_step_tests {
     use super::*;
     use crate::tool_call_buffer::ToolCallBuffer;
 
-    fn a_call() -> Vec<ToolCallBuffer> {
-        vec![ToolCallBuffer {
+    fn a_call() -> ToolCallBuffer {
+        ToolCallBuffer {
             fn_name: "bash".to_string(),
             ..ToolCallBuffer::default()
-        }]
+        }
+    }
+
+    #[test]
+    fn blank_text_reads_as_absent() {
+        assert_eq!(non_blank(""), None);
+        assert_eq!(non_blank("  \n\t"), None, "whitespace is not content");
+        assert_eq!(non_blank("  the answer  "), Some("the answer"));
     }
 
     #[test]
     fn a_turn_with_tool_calls_runs_them_before_answering() {
+        let call = a_call();
         assert_eq!(
-            response_step(&a_call(), "", "thinking", 1),
+            response_step(Some(&call), None, None, 1),
             ResponseStep::ToolCalls,
             "a call the model asked for outranks whatever text came with it"
         );
         assert_eq!(
-            response_step(&a_call(), "working on it", "thinking", 0),
+            response_step(Some(&call), Some("working on it"), Some("thinking"), 0),
             ResponseStep::ToolCalls,
             "an empty-response retry never pre-empts a tool call"
         );
@@ -1185,7 +1204,7 @@ mod response_step_tests {
     #[test]
     fn reasoning_without_an_answer_gets_one_retry() {
         assert_eq!(
-            response_step(&[], "", "thinking", 1),
+            response_step(None, None, Some("thinking"), 1),
             ResponseStep::EmptyResponse
         );
     }
@@ -1193,20 +1212,20 @@ mod response_step_tests {
     #[test]
     fn a_spent_retry_budget_turns_the_reasoning_only_turn_into_the_answer() {
         assert_eq!(
-            response_step(&[], "", "thinking", 0),
+            response_step(None, None, Some("thinking"), 0),
             ResponseStep::Answer,
             "the retry is spent, so the turn ends rather than nudging forever"
         );
     }
 
     #[test]
-    fn prose_answers_and_an_empty_turn_with_no_reasoning_answers() {
+    fn text_answers_and_an_empty_turn_with_no_reasoning_answers() {
         assert_eq!(
-            response_step(&[], "the answer", "thinking", 1),
+            response_step(None, Some("the answer"), Some("thinking"), 1),
             ResponseStep::Answer
         );
         assert_eq!(
-            response_step(&[], "   ", "", 1),
+            response_step(None, None, None, 1),
             ResponseStep::Answer,
             "there is no reasoning to retry against"
         );
