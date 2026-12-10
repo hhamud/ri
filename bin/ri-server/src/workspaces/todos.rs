@@ -45,6 +45,76 @@ struct TodoSnapshot<'a> {
     archived_at: Option<&'a str>,
 }
 
+pub struct NewTodo<'a> {
+    workspace_id: &'a str,
+    title: &'a str,
+    notes: Option<&'a str>,
+    column: Option<&'a str>,
+    priority: Option<i32>,
+    due_date: Option<&'a str>,
+    parent_todo_id: Option<&'a str>,
+    links: Option<&'a [TodoLink]>,
+    session_id: Option<&'a str>,
+}
+
+impl<'a> NewTodo<'a> {
+    pub fn new(workspace_id: &'a str, title: &'a str) -> Self {
+        Self {
+            workspace_id,
+            title,
+            notes: None,
+            column: None,
+            priority: None,
+            due_date: None,
+            parent_todo_id: None,
+            links: None,
+            session_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn notes(mut self, notes: Option<&'a str>) -> Self {
+        self.notes = notes;
+        self
+    }
+
+    #[must_use]
+    pub fn column(mut self, column: Option<&'a str>) -> Self {
+        self.column = column;
+        self
+    }
+
+    #[must_use]
+    pub fn priority(mut self, priority: Option<i32>) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    #[must_use]
+    pub fn due_date(mut self, due_date: Option<&'a str>) -> Self {
+        self.due_date = due_date;
+        self
+    }
+
+    #[must_use]
+    pub fn parent_todo_id(mut self, parent_todo_id: Option<&'a str>) -> Self {
+        self.parent_todo_id = parent_todo_id;
+        self
+    }
+
+    #[must_use]
+    pub fn links(mut self, links: Option<&'a [TodoLink]>) -> Self {
+        self.links = links;
+        self
+    }
+
+    #[must_use]
+    pub fn session_id(mut self, session_id: Option<&'a str>) -> Self {
+        self.session_id = session_id;
+        self
+    }
+}
+
 impl TodoRepository {
     async fn load_links(
         &self,
@@ -180,22 +250,18 @@ impl TodoRepository {
         Ok(())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a fixed column set mirroring one INSERT; a parameter struct would be built and destructured at every call site"
-    )]
-    pub async fn create(
-        &self,
-        workspace_id: &str,
-        title: &str,
-        notes: Option<&str>,
-        column: Option<&str>,
-        priority: Option<i32>,
-        due_date: Option<&str>,
-        parent_todo_id: Option<&str>,
-        links: Option<&[TodoLink]>,
-        session_id: Option<&str>,
-    ) -> Result<TodoData, sqlx::Error> {
+    pub async fn create(&self, todo: NewTodo<'_>) -> Result<TodoData, sqlx::Error> {
+        let NewTodo {
+            workspace_id,
+            title,
+            notes,
+            column,
+            priority,
+            due_date,
+            parent_todo_id,
+            links,
+            session_id,
+        } = todo;
         let column = match column {
             Some(c) => c.to_string(),
             None => {
@@ -647,15 +713,10 @@ mod tests {
         let t = store
             .todos()
             .create(
-                &ws.id,
-                "Ship v1",
-                Some("notes"),
-                Some("Doing"),
-                Some(1),
-                None,
-                None,
-                None,
-                None,
+                NewTodo::new(&ws.id, "Ship v1")
+                    .notes(Some("notes"))
+                    .column(Some("Doing"))
+                    .priority(Some(1)),
             )
             .await
             .unwrap();
@@ -664,17 +725,7 @@ mod tests {
 
         let sub = store
             .todos()
-            .create(
-                &ws.id,
-                "Sub task",
-                None,
-                None,
-                None,
-                None,
-                Some(&t.id),
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Sub task").parent_todo_id(Some(t.id.as_str())))
             .await
             .unwrap();
         assert_eq!(sub.parent_todo_id.as_deref(), Some(t.id.as_str()));
@@ -695,7 +746,7 @@ mod tests {
             .unwrap();
         let t = store
             .todos()
-            .create(&ws.id, "Task", None, None, None, None, None, None, None)
+            .create(NewTodo::new(&ws.id, "Task"))
             .await
             .unwrap();
 
@@ -750,15 +801,9 @@ mod tests {
         let t = store
             .todos()
             .create(
-                &ws.id,
-                "Linked task",
-                None,
-                None,
-                None,
-                Some("2026-09-01T00:00:00Z"),
-                None,
-                Some(&links),
-                None,
+                NewTodo::new(&ws.id, "Linked task")
+                    .due_date(Some("2026-09-01T00:00:00Z"))
+                    .links(Some(&links)),
             )
             .await
             .unwrap();
@@ -772,7 +817,7 @@ mod tests {
         let ws = store.workspaces().create("Undo", None, None).await.unwrap();
         let t = store
             .todos()
-            .create(&ws.id, "Task", None, None, None, None, None, None, None)
+            .create(NewTodo::new(&ws.id, "Task"))
             .await
             .unwrap();
         store.todos().move_to(&t.id, "Doing", None).await.unwrap();
@@ -799,15 +844,9 @@ mod tests {
         let t = store
             .todos()
             .create(
-                &ws.id,
-                "Doomed",
-                Some("notes"),
-                Some("Doing"),
-                None,
-                None,
-                None,
-                None,
-                None,
+                NewTodo::new(&ws.id, "Doomed")
+                    .notes(Some("notes"))
+                    .column(Some("Doing")),
             )
             .await
             .unwrap();
@@ -830,17 +869,7 @@ mod tests {
             .unwrap();
         store
             .todos()
-            .create(
-                &ws.id,
-                "Fix the widget parser",
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Fix the widget parser"))
             .await
             .unwrap();
         let hits = store.search().query("widget", None).await.unwrap();

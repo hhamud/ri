@@ -1127,16 +1127,16 @@ mod compaction_tests {
             &tx,
             0,
         );
-        let summary = crate::compaction::compact(
-            &mut cx,
-            4,
-            "completed: step one",
-            ri_sdk::context::FoldBudget {
-                pass_tokens: 4_096,
-                summary_tokens: 4_096,
-            },
-        )
-        .await;
+        let summary = cx
+            .compact(
+                4,
+                "completed: step one",
+                ri_sdk::context::FoldBudget {
+                    pass_tokens: 4_096,
+                    summary_tokens: 4_096,
+                },
+            )
+            .await;
 
         assert_eq!(summary.as_deref(), Some("SUMMARY: step one shipped"));
         assert_eq!(messages.len(), 2, "system + summary only");
@@ -1186,8 +1186,7 @@ mod compaction_tests {
             &tx,
             0,
         );
-        crate::compaction::compact(
-            &mut cx,
+        cx.compact(
             end,
             "completed: one",
             ri_sdk::context::FoldBudget {
@@ -1210,8 +1209,7 @@ mod compaction_tests {
             &tx,
             0,
         );
-        crate::compaction::compact(
-            &mut cx,
+        cx.compact(
             end,
             "completed: two",
             ri_sdk::context::FoldBudget {
@@ -1303,7 +1301,7 @@ mod compaction_tests {
             &tx,
             256,
         );
-        let result = crate::compaction::enforce_budget(&mut cx).await;
+        let result = cx.enforce_budget().await;
 
         assert!(result.is_ok(), "folding must fit the request: {result:?}");
         assert!(state.compactions >= 1);
@@ -1849,7 +1847,8 @@ mod compaction_tests {
             &tx,
             256,
         );
-        let error = crate::compaction::enforce_budget(&mut cx)
+        let error = cx
+            .enforce_budget()
             .await
             .expect_err("a prompt larger than the window must be refused");
 
@@ -1959,7 +1958,7 @@ mod compaction_tests {
             &tx,
             256,
         );
-        crate::compaction::enforce_budget(&mut cx)
+        cx.enforce_budget()
             .await
             .expect("an unknown window must not block the request");
 
@@ -1998,7 +1997,7 @@ mod compaction_tests {
             &tx,
             256,
         );
-        let result = crate::compaction::enforce_budget(&mut cx).await;
+        let result = cx.enforce_budget().await;
 
         assert!(
             result.is_ok(),
@@ -2051,15 +2050,13 @@ mod compaction_tests {
             &tx,
             256,
         );
-        let learned = crate::compaction::recover_from_overflow(
-            &mut cx,
-            ri_sdk::api::ContextLengthRejection {
+        let learned = cx
+            .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
                 window: Some(1_048_576),
                 requested: Some(3_713_882),
-            },
-        )
-        .await
-        .expect("recovery must fold, not fail");
+            })
+            .await
+            .expect("recovery must fold, not fail");
 
         assert_eq!(learned, Some(1_048_576));
         assert!(config.is_known(), "the refusal replaces a guessed window");
@@ -2109,12 +2106,10 @@ mod compaction_tests {
             &tx,
             256,
         );
-        let learned = crate::compaction::recover_from_overflow(
-            &mut cx,
-            ri_sdk::api::ContextLengthRejection::default(),
-        )
-        .await
-        .expect("a refusal without numbers is still recoverable");
+        let learned = cx
+            .recover_from_overflow(ri_sdk::api::ContextLengthRejection::default())
+            .await
+            .expect("a refusal without numbers is still recoverable");
 
         assert_eq!(learned, None, "no window was stated, so none is invented");
         assert!(

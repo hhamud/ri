@@ -20,65 +20,307 @@ pub struct CompactionCx<'a> {
     pub cache: &'a mut crate::text::TokenEstimateCache,
 }
 
-pub async fn compact(
-    cx: &mut CompactionCx<'_>,
-    end: usize,
-    reason: &str,
-    budget: FoldBudget,
-) -> Option<String> {
-    let messages = &mut *cx.messages;
-    let state = &mut *cx.state;
-    let summarizer = cx.summarizer;
-    let event_tx = cx.event_tx;
-    let estimator = cx.estimator;
-    let start = state.summary_slot();
-    if end <= start || end > messages.len() {
-        return None;
-    }
-    let slice: Vec<ChatMessage> = messages[start..end].to_vec();
-    let tokens_before = crate::text::message_tokens(estimator, messages);
-    let summary = match summarize_slice(
-        &slice,
-        state.summary.as_deref(),
-        summarizer,
-        estimator,
-        budget,
-    )
-    .await
-    {
-        Ok(summary) => summary,
-        Err(error) => {
-            log::warn!("Compaction summary fell back to a digest: {error:#}");
-            digest(state.last_plan.as_ref(), state.summary.as_deref(), &slice)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepFold {
+    UnderFoldPoint,
+    LiveRoundOnly,
+    TrailTooSmall,
+    Fold(usize),
+}
+
+const MIN_RECOVERED_CEILING: usize = 2_000;
+
+impl<'a> CompactionCx<'a> {
+    pub async fn compact(
+        &mut self,
+        end: usize,
+        reason: &str,
+        budget: FoldBudget,
+    ) -> Option<String> {
+        let messages = &mut *self.messages;
+        let state = &mut *self.state;
+        let summarizer = self.summarizer;
+        let event_tx = self.event_tx;
+        let estimator = self.estimator;
+        let start = state.summary_slot();
+        if end <= start || end > messages.len() {
+            return None;
         }
-    };
-    let summary = crate::text::elide_to_tokens(estimator, &summary, budget.summary_tokens);
-    let kept_messages = messages[end..]
-        .iter()
-        .filter(|message| {
-            message.role != MessageRole::System
-                && !crate::text::is_synthetic_tool_image_message(message)
-        })
-        .count();
-    let had_summary = state.summary.is_some();
-    messages.drain(start..end);
-    if had_summary {
-        messages[1] = summary_message(&summary);
-    } else {
-        messages.insert(start, summary_message(&summary));
+        let slice: Vec<ChatMessage> = messages[start..end].to_vec();
+        let tokens_before = crate::text::message_tokens(estimator, messages);
+        let summary = match summarize_slice(
+            &slice,
+            state.summary.as_deref(),
+            summarizer,
+            estimator,
+            budget,
+        )
+        .await
+        {
+            Ok(summary) => summary,
+            Err(error) => {
+                log::warn!("Compaction summary fell back to a digest: {error:#}");
+                digest(state.last_plan.as_ref(), state.summary.as_deref(), &slice)
+            }
+        };
+        let summary = crate::text::elide_to_tokens(estimator, &summary, budget.summary_tokens);
+        let kept_messages = messages[end..]
+            .iter()
+            .filter(|message| {
+                message.role != MessageRole::System
+                    && !crate::text::is_synthetic_tool_image_message(message)
+            })
+            .count();
+        let had_summary = state.summary.is_some();
+        messages.drain(start..end);
+        if had_summary {
+            messages[1] = summary_message(&summary);
+        } else {
+            messages.insert(start, summary_message(&summary));
+        }
+        state.summary = Some(summary.clone());
+        state.compactions += 1;
+        let tokens_after = crate::text::message_tokens(estimator, messages);
+        let _ = event_tx.send(EngineEvent::ContextCompacted {
+            summary: summary.clone(),
+            folded_messages: end - start,
+            kept_messages,
+            tokens_before: tokens_before as u32,
+            tokens_after: tokens_after as u32,
+            reason: reason.to_string(),
+        });
+        Some(summary)
     }
-    state.summary = Some(summary.clone());
-    state.compactions += 1;
-    let tokens_after = crate::text::message_tokens(estimator, messages);
-    let _ = event_tx.send(EngineEvent::ContextCompacted {
-        summary: summary.clone(),
-        folded_messages: end - start,
-        kept_messages,
-        tokens_before: tokens_before as u32,
-        tokens_after: tokens_after as u32,
-        reason: reason.to_string(),
-    });
-    Some(summary)
+
+    pub async fn recover_from_overflow(
+        &mut self,
+        rejection: ri_sdk::api::ContextLengthRejection,
+    ) -> Result<Option<usize>> {
+        let measured = self.estimate_request();
+        let input_measured = measured.saturating_sub(self.reserved_output);
+        let learned = rejection.window.filter(|window| *window > 0);
+        if let Some(window) = learned {
+            let ceiling = match rejection
+                .requested
+                .filter(|requested| *requested > measured && measured > 0)
+            {
+                Some(requested) => {
+                    let provider_input = window.saturating_sub(self.reserved_output);
+                    let scaled_input = if input_measured > 0 {
+                        (((provider_input as u128).saturating_mul(input_measured as u128)
+                            / (requested as u128)) as usize)
+                            .max(MIN_RECOVERED_CEILING)
+                    } else {
+                        MIN_RECOVERED_CEILING
+                    };
+                    self.reserved_output
+                        .saturating_add(scaled_input)
+                        .min(window)
+                }
+                None => window,
+            };
+            log::warn!(
+                "provider refused the request at {measured} estimated tokens (it counted {}); \
+                 learning a {window}-token window, enforced as {ceiling}",
+                rejection
+                    .requested
+                    .map(|requested| requested.to_string())
+                    .unwrap_or_else(|| "an unstated count".to_string())
+            );
+            self.config.context_window = ceiling;
+        }
+        elide_oversized_messages(self.messages, self.estimator, self.config.message_ceiling());
+        shrink_summary(
+            self.messages,
+            self.state,
+            self.estimator,
+            self.config.summary_ceiling(),
+        );
+        self.cache.invalidate_messages();
+        let budget = self.config.fold_budget(self.reserved_output);
+        let slot = self.state.summary_slot();
+        let cut = crate::text::safe_tail_start(self.messages);
+        let end = if cut > slot {
+            Some(cut)
+        } else {
+            crate::text::instruction_start(self.messages).filter(|cut| *cut > slot)
+        };
+        if let Some(end) = end {
+            self.compact(end, "provider refused the request as too long", budget)
+                .await;
+        }
+        self.enforce_budget().await?;
+        Ok(learned)
+    }
+
+    pub async fn enforce_budget(&mut self) -> Result<()> {
+        let mut estimate = self.estimate_request();
+        let ceiling = self.config.fold_ceiling();
+        if estimate <= ceiling {
+            return Ok(());
+        }
+        let budget = self.config.fold_budget(self.reserved_output);
+
+        if elide_oversized_messages(self.messages, self.estimator, self.config.message_ceiling()) {
+            estimate = self.refresh();
+        }
+        if estimate > ceiling
+            && shrink_summary(
+                self.messages,
+                self.state,
+                self.estimator,
+                budget.summary_tokens,
+            )
+        {
+            estimate = self.refresh();
+        }
+        if estimate > ceiling {
+            let cut = crate::text::safe_tail_start(self.messages);
+            if cut > self.state.summary_slot() {
+                self.compact(cut, "context-window pressure", budget).await;
+                estimate = self.refresh();
+            }
+        }
+        if estimate > ceiling {
+            let hard_cut = crate::text::instruction_start(self.messages);
+            if let Some(cut) = hard_cut.filter(|cut| *cut > self.state.summary_slot()) {
+                self.compact(cut, "context-window pressure (instruction kept)", budget)
+                    .await;
+                estimate = self.refresh();
+            }
+        }
+        if estimate > ceiling
+            && elide_reobtainable_to_fit(self.messages, self.estimator, estimate - ceiling)
+        {
+            estimate = self.refresh();
+        }
+        if estimate > ceiling {
+            let current_summary = self
+                .state
+                .summary
+                .as_deref()
+                .map(|text| self.estimator.count_tokens(text))
+                .unwrap_or(0);
+            let tighter = current_summary
+                .saturating_sub(estimate - ceiling)
+                .min(budget.summary_tokens);
+            if shrink_summary(self.messages, self.state, self.estimator, tighter) {
+                estimate = self.refresh();
+            }
+        }
+        if estimate > ceiling {
+            if !self.config.is_known() {
+                log::warn!(
+                    "request still about {estimate} tokens after folding; the model window is \
+                     unknown, so the provider decides"
+                );
+                return Ok(());
+            }
+            let heaviest = heaviest_messages(self.estimator, self.messages, 5);
+            let _ = self.event_tx.send(EngineEvent::ContextOverflow {
+                estimated_tokens: estimate,
+                context_window: self.config.context_window,
+                heaviest: heaviest.clone(),
+            });
+            log::error!(
+                "request still about {estimate} tokens for a {}-token window after eliding and \
+                 folding; heaviest messages: {heaviest}",
+                self.config.context_window
+            );
+            anyhow::bail!(
+                concat!(
+                    "This request needs about {estimate} tokens but the model window is ",
+                    "{window}. Every finished step was folded, oversized tool output was elided and ",
+                    "the summary was held under its ceiling, so what is left is content ri cannot ",
+                    "shorten without changing the task (heaviest messages: {heaviest}). Switch to a ",
+                    "larger-context model, or split the request into smaller turns."
+                ),
+                estimate = estimate,
+                window = self.config.context_window,
+                heaviest = heaviest
+            );
+        }
+        Ok(())
+    }
+
+    pub async fn fold_completed_step(&mut self, completed: &[String], estimate: usize) -> bool {
+        let end = match step_fold(
+            self.messages,
+            self.state,
+            estimate,
+            self.config,
+            self.estimator,
+        ) {
+            StepFold::Fold(end) => end,
+            StepFold::UnderFoldPoint => {
+                log::debug!(
+                    "checklist step(s) {completed:?} complete at about {estimate} tokens, under the \
+                     {}-token fold point: the trail stays raw",
+                    self.config.step_fold_point()
+                );
+                return false;
+            }
+            StepFold::LiveRoundOnly => {
+                log::trace!(
+                    "checklist step(s) {completed:?} complete: the live round is the whole \
+                     transcript, so there is nothing behind it to fold"
+                );
+                return false;
+            }
+            StepFold::TrailTooSmall => {
+                log::debug!(
+                    "checklist step(s) {completed:?} complete at about {estimate} tokens, but the \
+                     foldable trail is too small to justify a summary"
+                );
+                return false;
+            }
+        };
+        log::info!(
+            "compacting after checklist step(s) {completed:?}: about {estimate} tokens, folding the \
+             trail before message {end}"
+        );
+        let budget = self.config.fold_budget(self.reserved_output);
+        self.compact(end, &format!("completed: {}", completed.join(", ")), budget)
+            .await;
+        self.cache.invalidate_messages();
+        true
+    }
+
+    fn estimate_request(&mut self) -> usize {
+        self.cache.estimate_request(
+            self.estimator,
+            self.messages,
+            self.tools,
+            self.reserved_output,
+        )
+    }
+
+    fn refresh(&mut self) -> usize {
+        self.cache.invalidate_messages();
+        self.estimate_request()
+    }
+}
+
+pub fn step_fold(
+    messages: &[crate::api_types::ChatMessage],
+    state: &CompactionState,
+    estimate: usize,
+    config: &ri_sdk::context::ContextConfig,
+    estimator: &dyn TokenEstimator,
+) -> StepFold {
+    if estimate <= config.step_fold_point() {
+        return StepFold::UnderFoldPoint;
+    }
+    let start = state.summary_slot();
+    let cut = crate::text::safe_tail_start(messages);
+    if cut <= start {
+        return StepFold::LiveRoundOnly;
+    }
+    let trail_tokens = crate::text::message_tokens(estimator, &messages[start..cut]);
+    if trail_tokens <= config.summary_ceiling() / 2 {
+        return StepFold::TrailTooSmall;
+    }
+    StepFold::Fold(cut)
 }
 
 pub async fn summarize_slice(
@@ -206,17 +448,6 @@ fn elide_reobtainable_to_fit(
     changed
 }
 
-fn refresh(
-    estimator: &dyn TokenEstimator,
-    messages: &[ChatMessage],
-    tools: &[crate::api_types::ToolDefinition],
-    reserved_output: usize,
-    cache: &mut crate::text::TokenEstimateCache,
-) -> usize {
-    cache.invalidate_messages();
-    cache.estimate_request(estimator, messages, tools, reserved_output)
-}
-
 fn role_label(role: MessageRole) -> &'static str {
     match role {
         MessageRole::System => "system",
@@ -250,194 +481,4 @@ fn heaviest_messages(
         .map(|(tokens, index, role)| format!("#{index} {role} {tokens} tokens"))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-const MIN_RECOVERED_CEILING: usize = 2_000;
-
-pub async fn recover_from_overflow(
-    cx: &mut CompactionCx<'_>,
-    rejection: ri_sdk::api::ContextLengthRejection,
-) -> Result<Option<usize>> {
-    let measured =
-        cx.cache
-            .estimate_request(cx.estimator, cx.messages, cx.tools, cx.reserved_output);
-    let input_measured = measured.saturating_sub(cx.reserved_output);
-    let learned = rejection.window.filter(|window| *window > 0);
-    if let Some(window) = learned {
-        let ceiling = match rejection
-            .requested
-            .filter(|requested| *requested > measured && measured > 0)
-        {
-            Some(requested) => {
-                let provider_input = window.saturating_sub(cx.reserved_output);
-                let scaled_input = if input_measured > 0 {
-                    (((provider_input as u128).saturating_mul(input_measured as u128)
-                        / (requested as u128)) as usize)
-                        .max(MIN_RECOVERED_CEILING)
-                } else {
-                    MIN_RECOVERED_CEILING
-                };
-                cx.reserved_output.saturating_add(scaled_input).min(window)
-            }
-            None => window,
-        };
-        log::warn!(
-            "provider refused the request at {measured} estimated tokens (it counted {}); \
-             learning a {window}-token window, enforced as {ceiling}",
-            rejection
-                .requested
-                .map(|requested| requested.to_string())
-                .unwrap_or_else(|| "an unstated count".to_string())
-        );
-        cx.config.context_window = ceiling;
-    }
-    elide_oversized_messages(cx.messages, cx.estimator, cx.config.message_ceiling());
-    shrink_summary(
-        cx.messages,
-        cx.state,
-        cx.estimator,
-        cx.config.summary_ceiling(),
-    );
-    cx.cache.invalidate_messages();
-    let budget = cx.config.fold_budget(cx.reserved_output);
-    let slot = cx.state.summary_slot();
-    let cut = crate::text::safe_tail_start(cx.messages);
-    let end = if cut > slot {
-        Some(cut)
-    } else {
-        crate::text::instruction_start(cx.messages).filter(|cut| *cut > slot)
-    };
-    if let Some(end) = end {
-        compact(cx, end, "provider refused the request as too long", budget).await;
-    }
-    enforce_budget(cx).await?;
-    Ok(learned)
-}
-
-pub async fn enforce_budget(cx: &mut CompactionCx<'_>) -> Result<()> {
-    let mut estimate =
-        cx.cache
-            .estimate_request(cx.estimator, cx.messages, cx.tools, cx.reserved_output);
-    let ceiling = cx.config.fold_ceiling();
-    if estimate <= ceiling {
-        return Ok(());
-    }
-    let budget = cx.config.fold_budget(cx.reserved_output);
-
-    if elide_oversized_messages(cx.messages, cx.estimator, cx.config.message_ceiling()) {
-        estimate = refresh(
-            cx.estimator,
-            cx.messages,
-            cx.tools,
-            cx.reserved_output,
-            cx.cache,
-        );
-    }
-    if estimate > ceiling
-        && shrink_summary(cx.messages, cx.state, cx.estimator, budget.summary_tokens)
-    {
-        estimate = refresh(
-            cx.estimator,
-            cx.messages,
-            cx.tools,
-            cx.reserved_output,
-            cx.cache,
-        );
-    }
-    if estimate > ceiling {
-        let cut = crate::text::safe_tail_start(cx.messages);
-        if cut > cx.state.summary_slot() {
-            compact(cx, cut, "context-window pressure", budget).await;
-            estimate = refresh(
-                cx.estimator,
-                cx.messages,
-                cx.tools,
-                cx.reserved_output,
-                cx.cache,
-            );
-        }
-    }
-    if estimate > ceiling {
-        let hard_cut = crate::text::instruction_start(cx.messages);
-        if let Some(cut) = hard_cut.filter(|cut| *cut > cx.state.summary_slot()) {
-            compact(
-                cx,
-                cut,
-                "context-window pressure (instruction kept)",
-                budget,
-            )
-            .await;
-            estimate = refresh(
-                cx.estimator,
-                cx.messages,
-                cx.tools,
-                cx.reserved_output,
-                cx.cache,
-            );
-        }
-    }
-    if estimate > ceiling
-        && elide_reobtainable_to_fit(cx.messages, cx.estimator, estimate - ceiling)
-    {
-        estimate = refresh(
-            cx.estimator,
-            cx.messages,
-            cx.tools,
-            cx.reserved_output,
-            cx.cache,
-        );
-    }
-    if estimate > ceiling {
-        let current_summary = cx
-            .state
-            .summary
-            .as_deref()
-            .map(|text| cx.estimator.count_tokens(text))
-            .unwrap_or(0);
-        let tighter = current_summary
-            .saturating_sub(estimate - ceiling)
-            .min(budget.summary_tokens);
-        if shrink_summary(cx.messages, cx.state, cx.estimator, tighter) {
-            estimate = refresh(
-                cx.estimator,
-                cx.messages,
-                cx.tools,
-                cx.reserved_output,
-                cx.cache,
-            );
-        }
-    }
-    if estimate > ceiling {
-        if !cx.config.is_known() {
-            log::warn!(
-                "request still about {estimate} tokens after folding; the model window is unknown, \
-                 so the provider decides"
-            );
-            return Ok(());
-        }
-        let heaviest = heaviest_messages(cx.estimator, cx.messages, 5);
-        let _ = cx.event_tx.send(EngineEvent::ContextOverflow {
-            estimated_tokens: estimate,
-            context_window: cx.config.context_window,
-            heaviest: heaviest.clone(),
-        });
-        log::error!(
-            "request still about {estimate} tokens for a {}-token window after eliding and \
-             folding; heaviest messages: {heaviest}",
-            cx.config.context_window
-        );
-        anyhow::bail!(
-            concat!(
-                "This request needs about {estimate} tokens but the model window is ",
-                "{window}. Every finished step was folded, oversized tool output was elided and ",
-                "the summary was held under its ceiling, so what is left is content ri cannot ",
-                "shorten without changing the task (heaviest messages: {heaviest}). Switch to a ",
-                "larger-context model, or split the request into smaller turns."
-            ),
-            estimate = estimate,
-            window = cx.config.context_window,
-            heaviest = heaviest
-        );
-    }
-    Ok(())
 }

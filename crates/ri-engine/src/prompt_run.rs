@@ -190,7 +190,7 @@ impl EngineCtx<'_> {
                 estimator: estimator.as_ref(),
                 cache: &mut token_cache,
             };
-            crate::compaction::enforce_budget(&mut cx).await?;
+            cx.enforce_budget().await?;
 
             let mut wire_messages = messages.clone();
             reasoning_passback.apply(&mut wire_messages);
@@ -252,7 +252,7 @@ impl EngineCtx<'_> {
                             estimator: estimator.as_ref(),
                             cache: &mut token_cache,
                         };
-                        crate::compaction::recover_from_overflow(&mut cx, rejection).await
+                        cx.recover_from_overflow(rejection).await
                     };
                     if let Some(window) = stated {
                         let _ = event_tx.send(EngineEvent::ContextWindowLearned {
@@ -526,7 +526,7 @@ impl EngineCtx<'_> {
                             estimator: estimator.as_ref(),
                             cache: &mut token_cache,
                         };
-                        fold_completed_step(&mut cx, &completed, estimate).await;
+                        cx.fold_completed_step(&completed, estimate).await;
                     }
 
                     TurnStep::AskAgain
@@ -771,82 +771,6 @@ pub fn completed_steps(
     completed
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepFold {
-    UnderFoldPoint,
-    LiveRoundOnly,
-    TrailTooSmall,
-    Fold(usize),
-}
-
-pub fn step_fold(
-    messages: &[crate::api_types::ChatMessage],
-    state: &CompactionState,
-    estimate: usize,
-    config: &ri_sdk::context::ContextConfig,
-    estimator: &dyn TokenEstimator,
-) -> StepFold {
-    if estimate <= config.step_fold_point() {
-        return StepFold::UnderFoldPoint;
-    }
-    let start = state.summary_slot();
-    let cut = crate::text::safe_tail_start(messages);
-    if cut <= start {
-        return StepFold::LiveRoundOnly;
-    }
-    let trail_tokens = crate::text::message_tokens(estimator, &messages[start..cut]);
-    if trail_tokens <= config.summary_ceiling() / 2 {
-        return StepFold::TrailTooSmall;
-    }
-    StepFold::Fold(cut)
-}
-
-pub async fn fold_completed_step(
-    cx: &mut crate::compaction::CompactionCx<'_>,
-    completed: &[String],
-    estimate: usize,
-) -> bool {
-    let end = match step_fold(cx.messages, cx.state, estimate, cx.config, cx.estimator) {
-        StepFold::Fold(end) => end,
-        StepFold::UnderFoldPoint => {
-            log::debug!(
-                "checklist step(s) {completed:?} complete at about {estimate} tokens, under the \
-                 {}-token fold point: the trail stays raw",
-                cx.config.step_fold_point()
-            );
-            return false;
-        }
-        StepFold::LiveRoundOnly => {
-            log::trace!(
-                "checklist step(s) {completed:?} complete: the live round is the whole transcript, \
-                 so there is nothing behind it to fold"
-            );
-            return false;
-        }
-        StepFold::TrailTooSmall => {
-            log::debug!(
-                "checklist step(s) {completed:?} complete at about {estimate} tokens, but the \
-                 foldable trail is too small to justify a summary"
-            );
-            return false;
-        }
-    };
-    log::info!(
-        "compacting after checklist step(s) {completed:?}: about {estimate} tokens, folding the \
-         trail before message {end}"
-    );
-    let budget = cx.config.fold_budget(cx.reserved_output);
-    crate::compaction::compact(
-        cx,
-        end,
-        &format!("completed: {}", completed.join(", ")),
-        budget,
-    )
-    .await;
-    cx.cache.invalidate_messages();
-    true
-}
-
 pub fn should_use_orchestrator(prompt: &str) -> bool {
     let prompt = prompt.to_lowercase();
     let parallel_terms = [
@@ -884,6 +808,7 @@ pub fn orchestrator_reason(prompt: &str) -> &'static str {
 mod step_fold_tests {
     use super::*;
     use crate::api_types::{ChatMessage, FunctionCall, ToolCall};
+    use crate::compaction::{step_fold, StepFold};
     use ri_sdk::context::ContextConfig;
 
     fn prose(role: MessageRole, text: &str) -> ChatMessage {

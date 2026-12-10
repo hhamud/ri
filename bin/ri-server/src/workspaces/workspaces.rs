@@ -394,6 +394,7 @@ impl WorkspaceRepository {
 mod tests {
     use super::*;
     use crate::workspaces::tests::test_store;
+    use crate::workspaces::todos::NewTodo;
 
     #[tokio::test]
     async fn create_and_get() {
@@ -631,32 +632,12 @@ mod tests {
         .unwrap();
         store
             .todos()
-            .create(
-                &ws.id,
-                "Open task",
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Open task"))
             .await
             .unwrap();
         store
             .todos()
-            .create(
-                &ws.id,
-                "Due task",
-                None,
-                None,
-                None,
-                Some("2020-01-01T00:00:00Z"),
-                None,
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Due task").due_date(Some("2020-01-01T00:00:00Z")))
             .await
             .unwrap();
 

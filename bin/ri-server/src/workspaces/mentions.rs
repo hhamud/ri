@@ -141,6 +141,7 @@ async fn find_todo_by_title(
 mod tests {
     use super::*;
     use crate::workspaces::tests::test_store;
+    use crate::workspaces::todos::NewTodo;
 
     #[tokio::test]
     async fn workspace_and_todo_resolution() {
@@ -148,17 +149,7 @@ mod tests {
         let ws = store.workspaces().create("Acme", None, None).await.unwrap();
         store
             .todos()
-            .create(
-                &ws.id,
-                "Fix the widget",
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
+            .create(NewTodo::new(&ws.id, "Fix the widget"))
             .await
             .unwrap();
 

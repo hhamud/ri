@@ -1,8 +1,8 @@
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
-    bounded_transcript, enforce_budget, recover_from_overflow, shrink_summary, summarize_slice,
-    CompactionCx, CompactionState, SliceSummarizer,
+    bounded_transcript, shrink_summary, summarize_slice, CompactionCx, CompactionState,
+    SliceSummarizer,
 };
 use ri_engine::text::{
     elide_to_tokens, elide_tool_arguments, estimate_request, TokenEstimateCache,
@@ -134,7 +134,7 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
         estimator: &estimator,
         cache: &mut cache,
     };
-    enforce_budget(&mut cx)
+    cx.enforce_budget()
         .await
         .expect("1M window must recover from 3.7M replayed tool output");
     let after = estimate_request(&estimator, &messages, &[], 8_192);
@@ -165,15 +165,13 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
         estimator: &estimator,
         cache: &mut cache,
     };
-    let learned = recover_from_overflow(
-        &mut cx,
-        ri_sdk::api::ContextLengthRejection {
+    let learned = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(1_048_576),
             requested: Some(3_701_848),
-        },
-    )
-    .await
-    .expect("recover_from_overflow must survive exact incident refusal");
+        })
+        .await
+        .expect("recover_from_overflow must survive exact incident refusal");
     let after_recover = estimate_request(&estimator, &messages, &[], 8_192);
     eprintln!(
         "[incident] recover_from_overflow(1048576 / 3701848): learned={learned:?}, enforced_window={}, after={after_recover} in {:?}",
@@ -252,7 +250,7 @@ async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
         estimator: estimator.as_ref(),
         cache: &mut cache,
     };
-    enforce_budget(&mut cx)
+    cx.enforce_budget()
         .await
         .expect("multi-pass fold must fit 480k tokens into 128k window");
     let after = estimate_request(estimator.as_ref(), &messages, &[], 4_096);
@@ -299,14 +297,12 @@ async fn severe_estimator_undercount_with_large_reserved_output() {
         estimator: &estimator,
         cache: &mut cache,
     };
-    let res = recover_from_overflow(
-        &mut cx,
-        ri_sdk::api::ContextLengthRejection {
+    let res = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(1_048_576),
             requested: Some(3_701_848),
-        },
-    )
-    .await;
+        })
+        .await;
     eprintln!(
         "[undercount+big-reserve] result={res:?}, enforced_window={}",
         config.context_window
@@ -369,7 +365,7 @@ async fn giant_poisoned_summary_and_huge_parallel_live_round() {
         estimator: &estimator,
         cache: &mut cache,
     };
-    enforce_budget(&mut cx)
+    cx.enforce_budget()
         .await
         .expect("poisoned summary + 20 parallel results must recover");
     let after = estimate_request(&estimator, &messages, &[], 4_096);

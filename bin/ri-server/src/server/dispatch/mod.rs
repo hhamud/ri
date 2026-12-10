@@ -478,10 +478,12 @@ async fn handle_client_message_iner(
                 active_profile,
                 _edit_handle,
                 &subscribers,
-                entry_id,
-                entry_index,
-                new_content,
-                annotations,
+                messages::EditMessageRequest {
+                    entry_id,
+                    entry_index,
+                    new_content,
+                    annotations,
+                },
             )
             .await;
         }

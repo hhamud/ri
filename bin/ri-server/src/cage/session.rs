@@ -579,8 +579,7 @@ impl CageCoordinator {
         let before = self.snapshot_bash_before(workspace).await;
         let res = match self.backend {
             Some(Backend::Socket) => {
-                run_caged_tool_inner_cancellable(
-                    self,
+                self.run_caged_tool_inner_cancellable(
                     session_id,
                     workspace,
                     command,
@@ -690,11 +689,11 @@ impl CageCoordinator {
         &self,
         session_id: &str,
         workspace: &std::path::Path,
-        tool_name: &str,
         op: ri_cage_abi::worker::WorkerOp,
         timeout_secs: u64,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<ToolResult> {
+        let tool_name = worker_tool_name(&op);
         anyhow::ensure!(
             !session_id.is_empty()
                 && session_id.len() <= 128
@@ -852,16 +851,15 @@ impl CageCoordinator {
                 Ok(render_archived_worker_response(tool_name, &resp))
             }
             Some(Backend::Socket) => {
-                run_caged_worker_linux(CagedWorkerRun {
-                    coordinator: self,
-                    session_id,
-                    workspace: &workspace,
-                    worker_bin: &worker_bin,
-                    tool_name,
+                let session = self.session_handle(session_id).await;
+                self.run_caged_worker_linux(
+                    &session,
+                    &workspace,
+                    &worker_bin,
                     op,
                     timeout_secs,
                     cancel,
-                })
+                )
                 .await
             }
         };
@@ -882,7 +880,9 @@ impl CageCoordinator {
     ) -> Result<ToolResult> {
         match self.backend {
             None => anyhow::bail!("no containment backend enabled for this platform; enable linux-ebpf on Linux or macos-sandbox on macOS"),
-            Some(Backend::Socket) => run_caged_tool_inner(self, session_id, workspace, command, timeout_secs, tool).await,
+            Some(Backend::Socket) => self
+                .run_caged_tool_inner(session_id, workspace, command, timeout_secs, tool)
+                .await,
             #[cfg(all(target_os = "macos", feature = "macos-sandbox"))]
             Some(Backend::Macos) => {
                 anyhow::ensure!(!session_id.is_empty() && session_id.len() <= 128
@@ -1046,6 +1046,18 @@ fn render_worker_response(
     }
 }
 
+fn worker_tool_name(op: &ri_cage_abi::worker::WorkerOp) -> &'static str {
+    match op {
+        ri_cage_abi::worker::WorkerOp::Ping => "ping",
+        ri_cage_abi::worker::WorkerOp::Read { .. } => "read",
+        ri_cage_abi::worker::WorkerOp::Write { .. } => "write",
+        ri_cage_abi::worker::WorkerOp::Edit { .. } => "edit",
+        ri_cage_abi::worker::WorkerOp::Find { .. } => "find",
+        ri_cage_abi::worker::WorkerOp::Grep { .. } => "grep",
+        ri_cage_abi::worker::WorkerOp::Sync { .. } => "sync",
+    }
+}
+
 fn render_worker_error(tool_name: &str, raw_err: String) -> ToolResult {
     let denied = raw_err.contains("Operation not permitted")
         || raw_err.contains("Permission denied")
@@ -1071,207 +1083,196 @@ fn stage_host_login(session_id: &str, config: &CageConfig) {
     }
 }
 
-async fn run_caged_tool_inner(
-    coordinator: &CageCoordinator,
-    session_id: &str,
-    workspace: &PathBuf,
-    command: &str,
-    timeout_secs: u64,
-    tool: &str,
-) -> Result<ToolResult> {
-    run_caged_tool_inner_cancellable(
-        coordinator,
-        session_id,
-        workspace,
-        command,
-        timeout_secs,
-        tool,
-        &tokio_util::sync::CancellationToken::new(),
-    )
-    .await
-}
-
-async fn ensure_linux_session_provisioned<'a>(
-    coordinator: &CageCoordinator,
-    session: &'a CageSession,
-    session_id: &str,
-    workspace: &std::path::Path,
-    extra_grants: &[ri_cage::policy::schema::FsRule],
-    timeout_secs: u64,
-    cancel: &tokio_util::sync::CancellationToken,
-) -> Result<Option<tokio::sync::MutexGuard<'a, CageState>>> {
-    let mut state = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Ok(None),
-        state = session.state.lock() => state,
-    };
-
-    let _ = coordinator
-        .ensure_session_scratch_ready(session_id, &session.config)
-        .await?;
-
-    let mut grants = coordinator.worktree_grants(session_id).await;
-    let access = coordinator.effective_session_access(session_id).await;
-    grants.extend(session_extra_fs_rules(&access));
-    grants.extend(extra_grants.iter().cloned());
-    let policy = policy_toml_with_grants(
-        session_id,
-        session.uid,
-        &workspace.display().to_string(),
-        &session.config,
-        &grants,
-    );
-    match state.workspace.as_deref() {
-        None => {
-            provision_locked(session, &policy, timeout_secs).await?;
-            state.workspace = Some(workspace.to_path_buf());
-            state.last_policy = Some(policy);
-        }
-        Some(w) if w != workspace || state.last_policy.as_deref() != Some(policy.as_str()) => {
-            push_policy_locked(session, &policy).await?;
-            state.workspace = Some(workspace.to_path_buf());
-            state.last_policy = Some(policy);
-        }
-        Some(_) => {}
-    }
-    Ok(Some(state))
-}
-
-struct CagedWorkerRun<'a> {
-    coordinator: &'a CageCoordinator,
-    session_id: &'a str,
-    workspace: &'a std::path::Path,
-    worker_bin: &'a std::path::Path,
-    tool_name: &'a str,
-    op: ri_cage_abi::worker::WorkerOp,
-    timeout_secs: u64,
-    cancel: &'a tokio_util::sync::CancellationToken,
-}
-
-async fn run_caged_worker_linux(run: CagedWorkerRun<'_>) -> Result<ToolResult> {
-    let CagedWorkerRun {
-        coordinator,
-        session_id,
-        workspace,
-        worker_bin,
-        tool_name,
-        op,
-        timeout_secs,
-        cancel,
-    } = run;
-    let session = coordinator.session_handle(session_id).await;
-    let worker_rule = ri_cage::policy::schema::FsRule {
-        path: worker_bin.to_string_lossy().into_owned(),
-        mode: ri_cage::policy::schema::FsMode {
-            read: true,
-            write: false,
-            exec: true,
-        },
-    };
-    let Some(state_guard) = ensure_linux_session_provisioned(
-        coordinator,
-        &session,
-        session_id,
-        workspace,
-        &[worker_rule],
-        timeout_secs,
-        cancel,
-    )
-    .await?
-    else {
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    };
-    drop(state_guard);
-    if cancel.is_cancelled() {
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    }
-    let response = session
-        .client
-        .spawn_cancellable(
-            Request::WorkerCall {
-                session_id: session_id.to_string(),
-                cwd: workspace.display().to_string(),
-                worker_bin: worker_bin.display().to_string(),
-                request: ri_cage_abi::worker::WorkerRequest { id: 1, op },
-                timeout_secs,
-            },
-            cancel,
-        )
-        .await?;
-    if cancel.is_cancelled() {
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    }
-    match response {
-        Response::WorkerResult { response } => Ok(render_worker_response(tool_name, response)),
-        Response::Error { message } => anyhow::bail!("ri-cage worker call failed: {message}"),
-        other => anyhow::bail!("unexpected ri-cage worker response: {other:?}"),
-    }
-}
-
-async fn run_caged_tool_inner_cancellable(
-    coordinator: &CageCoordinator,
-    session_id: &str,
-    workspace: &PathBuf,
-    command: &str,
-    timeout_secs: u64,
-    tool: &str,
-    cancel: &tokio_util::sync::CancellationToken,
-) -> Result<ToolResult> {
-    let workspace = std::fs::canonicalize(workspace)
-        .with_context(|| format!("cage workspace missing: {}", workspace.display()))?;
-
-    let session = coordinator.session_handle(session_id).await;
-    let Some(_state_guard) = ensure_linux_session_provisioned(
-        coordinator,
-        &session,
-        session_id,
-        &workspace,
-        &[],
-        timeout_secs,
-        cancel,
-    )
-    .await?
-    else {
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    };
-
-    if cancel.is_cancelled() {
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    }
-    let response = session
-        .client
-        .spawn_cancellable(
-            Request::Spawn {
-                session_id: session_id.to_string(),
-                command: command.to_string(),
-                timeout_secs,
-                cwd: Some(workspace.display().to_string()),
-                tool: Some(tool.to_string()),
-            },
-            cancel,
-        )
-        .await?;
-    if cancel.is_cancelled() {
-        if let Response::Error { message } = response {
-            anyhow::bail!("cage cancellation failed: {message}");
-        }
-        return Ok(ToolResult::error("Tool execution cancelled by user"));
-    }
-    match response {
-        Response::Spawn {
-            exit_code,
-            stdout,
-            stderr,
-            killed,
-        } => Ok(render_spawn_result(
-            exit_code,
-            &stdout,
-            &stderr,
-            killed,
+impl CageCoordinator {
+    async fn run_caged_tool_inner(
+        &self,
+        session_id: &str,
+        workspace: &PathBuf,
+        command: &str,
+        timeout_secs: u64,
+        tool: &str,
+    ) -> Result<ToolResult> {
+        self.run_caged_tool_inner_cancellable(
+            session_id,
+            workspace,
+            command,
             timeout_secs,
-        )),
-        Response::Error { message } => anyhow::bail!("ri-cage spawn failed: {message}"),
-        other => anyhow::bail!("unexpected ri-cage response: {other:?}"),
+            tool,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+    }
+
+    async fn ensure_linux_session_provisioned<'a>(
+        &self,
+        session: &'a CageSession,
+        session_id: &str,
+        workspace: &std::path::Path,
+        extra_grants: &[ri_cage::policy::schema::FsRule],
+        timeout_secs: u64,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<Option<tokio::sync::MutexGuard<'a, CageState>>> {
+        let mut state = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Ok(None),
+            state = session.state.lock() => state,
+        };
+
+        let _ = self
+            .ensure_session_scratch_ready(session_id, &session.config)
+            .await?;
+
+        let mut grants = self.worktree_grants(session_id).await;
+        let access = self.effective_session_access(session_id).await;
+        grants.extend(session_extra_fs_rules(&access));
+        grants.extend(extra_grants.iter().cloned());
+        let policy = policy_toml_with_grants(
+            session_id,
+            session.uid,
+            &workspace.display().to_string(),
+            &session.config,
+            &grants,
+        );
+        match state.workspace.as_deref() {
+            None => {
+                provision_locked(session, &policy, timeout_secs).await?;
+                state.workspace = Some(workspace.to_path_buf());
+                state.last_policy = Some(policy);
+            }
+            Some(w) if w != workspace || state.last_policy.as_deref() != Some(policy.as_str()) => {
+                push_policy_locked(session, &policy).await?;
+                state.workspace = Some(workspace.to_path_buf());
+                state.last_policy = Some(policy);
+            }
+            Some(_) => {}
+        }
+        Ok(Some(state))
+    }
+
+    async fn run_caged_worker_linux(
+        &self,
+        session: &CageSession,
+        workspace: &std::path::Path,
+        worker_bin: &std::path::Path,
+        op: ri_cage_abi::worker::WorkerOp,
+        timeout_secs: u64,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<ToolResult> {
+        let tool_name = worker_tool_name(&op);
+        let session_id = session.session_id.as_str();
+        let worker_rule = ri_cage::policy::schema::FsRule {
+            path: worker_bin.to_string_lossy().into_owned(),
+            mode: ri_cage::policy::schema::FsMode {
+                read: true,
+                write: false,
+                exec: true,
+            },
+        };
+        let Some(state_guard) = self
+            .ensure_linux_session_provisioned(
+                session,
+                session_id,
+                workspace,
+                &[worker_rule],
+                timeout_secs,
+                cancel,
+            )
+            .await?
+        else {
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        };
+        drop(state_guard);
+        if cancel.is_cancelled() {
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        }
+        let response = session
+            .client
+            .spawn_cancellable(
+                Request::WorkerCall {
+                    session_id: session_id.to_string(),
+                    cwd: workspace.display().to_string(),
+                    worker_bin: worker_bin.display().to_string(),
+                    request: ri_cage_abi::worker::WorkerRequest { id: 1, op },
+                    timeout_secs,
+                },
+                cancel,
+            )
+            .await?;
+        if cancel.is_cancelled() {
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        }
+        match response {
+            Response::WorkerResult { response } => Ok(render_worker_response(tool_name, response)),
+            Response::Error { message } => anyhow::bail!("ri-cage worker call failed: {message}"),
+            other => anyhow::bail!("unexpected ri-cage worker response: {other:?}"),
+        }
+    }
+
+    async fn run_caged_tool_inner_cancellable(
+        &self,
+        session_id: &str,
+        workspace: &PathBuf,
+        command: &str,
+        timeout_secs: u64,
+        tool: &str,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<ToolResult> {
+        let workspace = std::fs::canonicalize(workspace)
+            .with_context(|| format!("cage workspace missing: {}", workspace.display()))?;
+
+        let session = self.session_handle(session_id).await;
+        let Some(_state_guard) = self
+            .ensure_linux_session_provisioned(
+                &session,
+                session_id,
+                &workspace,
+                &[],
+                timeout_secs,
+                cancel,
+            )
+            .await?
+        else {
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        };
+
+        if cancel.is_cancelled() {
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        }
+        let response = session
+            .client
+            .spawn_cancellable(
+                Request::Spawn {
+                    session_id: session_id.to_string(),
+                    command: command.to_string(),
+                    timeout_secs,
+                    cwd: Some(workspace.display().to_string()),
+                    tool: Some(tool.to_string()),
+                },
+                cancel,
+            )
+            .await?;
+        if cancel.is_cancelled() {
+            if let Response::Error { message } = response {
+                anyhow::bail!("cage cancellation failed: {message}");
+            }
+            return Ok(ToolResult::error("Tool execution cancelled by user"));
+        }
+        match response {
+            Response::Spawn {
+                exit_code,
+                stdout,
+                stderr,
+                killed,
+            } => Ok(render_spawn_result(
+                exit_code,
+                &stdout,
+                &stderr,
+                killed,
+                timeout_secs,
+            )),
+            Response::Error { message } => anyhow::bail!("ri-cage spawn failed: {message}"),
+            other => anyhow::bail!("unexpected ri-cage response: {other:?}"),
+        }
     }
 }
 
@@ -1452,6 +1453,68 @@ async fn run_unix_unrestricted_cancellable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_worker_op_names_a_known_tool() {
+        use ri_cage_abi::worker::WorkerOp;
+        let ops = [
+            WorkerOp::Read {
+                path: None,
+                offset: None,
+                limit: None,
+                files: None,
+            },
+            WorkerOp::Write {
+                path: String::new(),
+                content: String::new(),
+            },
+            WorkerOp::Edit {
+                path: String::new(),
+                old_string: None,
+                new_string: None,
+                replace_all: false,
+                edits: None,
+            },
+            WorkerOp::Find {
+                query: None,
+                glob: None,
+                regex: None,
+                path: None,
+                paths: None,
+                depth: None,
+                mode: None,
+                include_stats: false,
+                max_results: None,
+            },
+            WorkerOp::Grep {
+                query: None,
+                patterns: None,
+                path: None,
+                glob: None,
+                mode: None,
+                case_mode: None,
+                context: None,
+                before_context: None,
+                after_context: None,
+                definitions_only: false,
+                output_mode: None,
+                max_results: None,
+            },
+        ];
+        let mut labels = std::collections::BTreeSet::new();
+        for op in &ops {
+            let label = worker_tool_name(op);
+            assert!(
+                labels.insert(label),
+                "{label} names two worker ops, so their output renders as one tool"
+            );
+            assert_ne!(
+                ri_sdk::config::ToolOperation::from_tool_name(label),
+                ri_sdk::config::ToolOperation::Unknown,
+                "{label} has no known tool operation, so the panel shows an unknown one"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn deprovision_unknown_session_is_a_noop() {

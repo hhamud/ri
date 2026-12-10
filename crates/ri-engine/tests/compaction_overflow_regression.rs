@@ -1,10 +1,9 @@
 use anyhow::Result;
 use ri_engine::api_types::ChatMessage;
 use ri_engine::compaction::{
-    bounded_transcript, digest, elide_oversized_messages, enforce_budget, recover_from_overflow,
-    shrink_summary, summarize_slice, CompactionCx, CompactionState, SliceSummarizer,
+    bounded_transcript, digest, elide_oversized_messages, shrink_summary, step_fold,
+    summarize_slice, CompactionCx, CompactionState, SliceSummarizer, StepFold,
 };
-use ri_engine::prompt_run::{fold_completed_step, step_fold, StepFold};
 use ri_engine::text::{elide_to_tokens, estimate_request, message_tokens, TokenEstimateCache};
 use ri_engine::EngineEvent;
 use ri_sdk::content::ContentField;
@@ -208,7 +207,7 @@ async fn an_oversized_live_round_recovers_instead_of_dead_ending() {
         &tx,
         reserved_output,
     );
-    enforce_budget(&mut cx)
+    cx.enforce_budget()
         .await
         .expect("the turn must recover, not die asking for a new session");
 
@@ -273,9 +272,7 @@ async fn a_fold_after_a_runaway_result_stays_inside_the_window() {
         &tx,
         reserved_output,
     );
-    enforce_budget(&mut cx)
-        .await
-        .expect("the turn must recover");
+    cx.enforce_budget().await.expect("the turn must recover");
     assert!(state.compactions >= 1, "finished work was folded");
     let summary = state.summary.as_deref().expect("a summary was produced");
     assert!(
@@ -434,15 +431,13 @@ async fn a_giant_message_is_recovered_from_and_the_window_is_learned() {
         &tx,
         1_024,
     );
-    let recollection = recover_from_overflow(
-        &mut cx,
-        ri_sdk::api::ContextLengthRejection {
+    let recollection = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(4_000),
             requested: Some(measured),
-        },
-    )
-    .await
-    .expect("the refusal names the window, so the turn can be saved");
+        })
+        .await
+        .expect("the refusal names the window, so the turn can be saved");
 
     assert_eq!(
         recollection,
@@ -481,7 +476,8 @@ async fn a_request_that_still_does_not_fit_names_the_heaviest_messages() {
         &tx,
         256,
     );
-    let error = enforce_budget(&mut cx)
+    let error = cx
+        .enforce_budget()
         .await
         .expect_err("a request that cannot be shortened is refused, not sent");
     let message = error.to_string();
@@ -566,7 +562,9 @@ async fn a_completed_step_on_a_short_transcript_folds_nothing() {
         &tx,
         reserved_output,
     );
-    let folded = fold_completed_step(&mut cx, &["step one".to_string()], estimate).await;
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(!folded, "a step far under the fold point folds nothing");
     assert_eq!(
@@ -617,7 +615,9 @@ async fn a_completed_step_past_the_fold_point_folds_only_the_trail() {
         &tx,
         reserved_output,
     );
-    let folded = fold_completed_step(&mut cx, &["step one".to_string()], estimate).await;
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(folded, "a transcript past the fold point folds");
     assert_eq!(summarizer.calls(), 1, "one fold, one request");
@@ -699,7 +699,8 @@ async fn a_fold_reports_a_smaller_request_than_it_started_with() {
         &tx,
         reserved_output,
     );
-    fold_completed_step(&mut cx, &["step one".to_string()], estimate).await;
+    cx.fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     let (tokens_before, tokens_after) = rx
         .try_recv()
@@ -782,7 +783,7 @@ async fn many_parallel_tool_results_mid_loop_tighten_to_fit_instead_of_dead_endi
         &tx,
         reserved_output,
     );
-    enforce_budget(&mut cx)
+    cx.enforce_budget()
         .await
         .expect("Step 5 must tighten parallel tool results instead of dead-ending");
 
@@ -840,7 +841,9 @@ async fn compact_excludes_synthetic_tool_image_wrappers_from_kept_messages() {
         &tx,
         reserved_output,
     );
-    let folded = fold_completed_step(&mut cx, &["step one".to_string()], estimate).await;
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
     assert!(folded);
 
     let kept_messages = rx
@@ -881,7 +884,9 @@ async fn a_completed_step_with_a_tiny_trail_under_tool_overhead_folds_nothing() 
         &tx,
         reserved_output,
     );
-    let folded = fold_completed_step(&mut cx, &["step one".to_string()], estimate).await;
+    let folded = cx
+        .fold_completed_step(&["step one".to_string()], estimate)
+        .await;
 
     assert!(!folded, "a tiny trail must not spend a summariser request");
     assert_eq!(summarizer.calls(), 0);
@@ -912,15 +917,13 @@ async fn severe_estimator_undercount_with_large_reserved_output_recovers() {
         &tx,
         65_536,
     );
-    let learned = recover_from_overflow(
-        &mut cx,
-        ri_sdk::api::ContextLengthRejection {
+    let learned = cx
+        .recover_from_overflow(ri_sdk::api::ContextLengthRejection {
             window: Some(1_048_576),
             requested: Some(3_701_848),
-        },
-    )
-    .await
-    .expect("severe undercount with a 64k output reserve must still recover");
+        })
+        .await
+        .expect("severe undercount with a 64k output reserve must still recover");
 
     assert_eq!(learned, Some(1_048_576));
     assert!(
