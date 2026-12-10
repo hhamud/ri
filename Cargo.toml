@@ -25,14 +25,17 @@ authors = ["RI"]
 license = "MIT OR Apache-2.0"
 
 # Lints the whole tree must satisfy. `just check` already passes `-D warnings`,
-# so every default clippy category is an error; these three are off by default
+# so every default clippy category is an error; the ones below are off by default
 # and each measured zero hits across the workspace when it was added. They stop
-# unfinished work (a `todo!` that ships, a `dbg!` left in) at the gate instead
-# of at review. Crates opt in with `[lints] workspace = true`.
+# unfinished work (a `todo!` that ships, a `dbg!` left in) and silenced lints
+# (`#[allow]` with no reason, or an `#[expect]` that outlived its lint) at the
+# gate instead of at review. Crates opt in with `[lints] workspace = true`.
 [workspace.lints.clippy]
 todo = "warn"
 unimplemented = "warn"
 dbg_macro = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
 
 [workspace.dependencies]
 # Core

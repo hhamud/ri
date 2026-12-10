@@ -86,8 +86,24 @@ The server binds `127.0.0.1:7360` with auth disabled; set `auth_token` before ne
 
 ## Development
 
-`just check` lints the core crates and type-checks the desktop, `just test-all` runs unit tests
-across the workspace, and `just desktop-check` runs the desktop tests and checks all its targets.
+`just check` lints every crate with clippy at `-D warnings`, `just test-all` runs unit tests
+across the workspace, and `just desktop-check` runs the desktop tests, checks all its targets and
+lints them (`just desktop-lint` is the lint alone).
+
+### Code rules
+
+The agent's code guide is [`prompts/system/80-code.md`](prompts/system/80-code.md). Two of its rules
+are gates rather than prose, because a lint can hold them:
+
+- No dead code. `just check` and CI pass `-D warnings`, which turns rustc's `dead_code` warning into
+  a build failure, so an unused item cannot land.
+- No silent lint suppression. `clippy::allow_attributes` rejects `#[allow(..)]` and
+  `clippy::allow_attributes_without_reason` rejects a suppression with no `reason = ".."`, so the
+  only spelling the gate accepts is `#[expect(lint, reason = "..")]`. An expectation that stops
+  being true becomes `unfulfilled_lint_expectations`, which `-D warnings` turns into a failure:
+  the suppression expires on its own instead of outliving the code it was written for.
+
+`serde_json::Value` and `serde_json::Map` stay banned by name in [`clippy.toml`](clippy.toml).
 
 ### Comments (`ri-coments`)
 
