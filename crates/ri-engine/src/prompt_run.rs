@@ -431,7 +431,7 @@ impl EngineCtx<'_> {
             tool_calls_buffer.retain(|call| !call.fn_name.trim().is_empty());
 
             let step = match response_step(
-                !tool_calls_buffer.is_empty(),
+                &tool_calls_buffer,
                 &accumulated_content,
                 &accumulated_reasoning,
                 empty_response_retries_remaining,
@@ -661,14 +661,18 @@ enum ResponseStep {
 }
 
 fn response_step(
-    has_tool_calls: bool,
+    tool_calls: &[crate::tool_call_buffer::ToolCallBuffer],
     content: &str,
     reasoning: &str,
     empty_retries: usize,
 ) -> ResponseStep {
-    if has_tool_calls {
-        return ResponseStep::ToolCalls;
+    match tool_calls {
+        [] => step_for_text(content, reasoning, empty_retries),
+        _ => ResponseStep::ToolCalls,
     }
+}
+
+fn step_for_text(content: &str, reasoning: &str, empty_retries: usize) -> ResponseStep {
     if content.trim().is_empty() && !reasoning.trim().is_empty() && empty_retries > 0 {
         return ResponseStep::EmptyResponse;
     }
@@ -1155,16 +1159,24 @@ mod ster_tests {
 #[cfg(test)]
 mod response_step_tests {
     use super::*;
+    use crate::tool_call_buffer::ToolCallBuffer;
+
+    fn a_call() -> Vec<ToolCallBuffer> {
+        vec![ToolCallBuffer {
+            fn_name: "bash".to_string(),
+            ..ToolCallBuffer::default()
+        }]
+    }
 
     #[test]
     fn a_turn_with_tool_calls_runs_them_before_answering() {
         assert_eq!(
-            response_step(true, "", "thinking", 1),
+            response_step(&a_call(), "", "thinking", 1),
             ResponseStep::ToolCalls,
             "a call the model asked for outranks whatever text came with it"
         );
         assert_eq!(
-            response_step(true, "working on it", "thinking", 0),
+            response_step(&a_call(), "working on it", "thinking", 0),
             ResponseStep::ToolCalls,
             "an empty-response retry never pre-empts a tool call"
         );
@@ -1173,7 +1185,7 @@ mod response_step_tests {
     #[test]
     fn reasoning_without_an_answer_gets_one_retry() {
         assert_eq!(
-            response_step(false, "", "thinking", 1),
+            response_step(&[], "", "thinking", 1),
             ResponseStep::EmptyResponse
         );
     }
@@ -1181,7 +1193,7 @@ mod response_step_tests {
     #[test]
     fn a_spent_retry_budget_turns_the_reasoning_only_turn_into_the_answer() {
         assert_eq!(
-            response_step(false, "", "thinking", 0),
+            response_step(&[], "", "thinking", 0),
             ResponseStep::Answer,
             "the retry is spent, so the turn ends rather than nudging forever"
         );
@@ -1190,11 +1202,11 @@ mod response_step_tests {
     #[test]
     fn prose_answers_and_an_empty_turn_with_no_reasoning_answers() {
         assert_eq!(
-            response_step(false, "the answer", "thinking", 1),
+            response_step(&[], "the answer", "thinking", 1),
             ResponseStep::Answer
         );
         assert_eq!(
-            response_step(false, "   ", "", 1),
+            response_step(&[], "   ", "", 1),
             ResponseStep::Answer,
             "there is no reasoning to retry against"
         );
