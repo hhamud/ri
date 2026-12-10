@@ -133,11 +133,13 @@ pub struct RiApp {
         usize,
         Rc<crate::views::diff::ParsedChangeset>,
     )>,
-    pending_diff_key: Option<(String, String, usize)>,
+    diff_parse: diff_parse::DiffParseWorker,
+    diff_pump_running: bool,
     prewarmed_session: Option<(String, u64)>,
     diff_body: Option<Rc<crate::views::diff::DiffBody>>,
     diff_body_key: Option<crate::views::diff::DiffBodyKey>,
     diff_list: ListState,
+    diff_file_list: ListState,
     change_count: ChangeCountCache,
     file_list: crate::views::files::FileListMemo,
     files_requested: Option<(String, std::time::Instant)>,
@@ -477,11 +479,13 @@ impl RiApp {
             jump_pill: LatestPill::Hidden,
             latest_pill_dismissed: false,
             diff_cache: std::collections::VecDeque::new(),
-            pending_diff_key: None,
+            diff_parse: diff_parse::DiffParseWorker::start(),
+            diff_pump_running: false,
             prewarmed_session: None,
             diff_body: None,
             diff_body_key: None,
             diff_list: ListState::new(0, ListAlignment::Top, px(240.)),
+            diff_file_list: ListState::new(0, ListAlignment::Top, px(240.)),
             change_count: ChangeCountCache::default(),
             file_list: crate::views::files::FileListMemo::default(),
             files_requested: None,
@@ -545,6 +549,7 @@ impl RiApp {
 }
 
 mod composer_handlers;
+mod diff_parse;
 mod edit;
 mod events;
 mod files;
