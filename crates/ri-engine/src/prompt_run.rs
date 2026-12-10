@@ -42,7 +42,7 @@ impl EngineCtx<'_> {
         }
     }
 
-    pub async fn process_prompt(&self, request: PromptExecutionRequest) -> Result<String> {
+    pub async fn process_prompt(&self, request: PromptExecutionRequest<'_>) -> Result<String> {
         let PromptExecutionRequest {
             prompt,
             history,
@@ -159,6 +159,13 @@ impl EngineCtx<'_> {
 
         let final_content = loop {
             ensure_not_cancelled(&cancel_token, &event_tx, "")?;
+
+            push_stered_messages(
+                take_stered(steer_rx.as_deref_mut()),
+                &mut messages,
+                &event_tx,
+                &mut execution_continuation,
+            );
 
             crate::compaction::enforce_budget_cached(
                 &mut messages,
@@ -493,22 +500,6 @@ impl EngineCtx<'_> {
                     .await;
                 }
 
-                if let Some(rx) = &mut steer_rx {
-                    while let Ok(steer_content) = rx.try_recv() {
-                        execution_continuation.working = false;
-                        let _ = event_tx.send(EngineEvent::UserMessage {
-                            content: steer_content.clone(),
-                        });
-                        messages.push(crate::api_types::ChatMessage {
-                            role: MessageRole::User,
-                            content: ContentField::text(steer_content),
-                            tool_calls: None,
-                            tool_call_id: None,
-                            reasoning_content: None,
-                        });
-                    }
-                }
-
                 continue;
             } else if accumulated_content.trim().is_empty()
                 && empty_response_retries_remaining > 0
@@ -548,6 +539,15 @@ impl EngineCtx<'_> {
                 &accumulated_content,
                 &accumulated_reasoning,
             );
+
+            if push_stered_messages(
+                take_stered(steer_rx.as_deref_mut()),
+                &mut messages,
+                &event_tx,
+                &mut execution_continuation,
+            ) {
+                continue;
+            }
 
             break accumulated_content;
         };
@@ -624,6 +624,44 @@ pub fn ensure_not_cancelled(
         anyhow::bail!("Prompt cancelled by user{context}");
     }
     Ok(())
+}
+
+pub(crate) fn take_stered(
+    steer_rx: Option<&mut tokio::sync::mpsc::UnboundedReceiver<String>>,
+) -> Vec<String> {
+    let Some(steer_rx) = steer_rx else {
+        return Vec::new();
+    };
+    let mut stered = Vec::new();
+    while let Ok(content) = steer_rx.try_recv() {
+        stered.push(content);
+    }
+    stered
+}
+
+pub(crate) fn push_stered_messages(
+    stered: Vec<String>,
+    messages: &mut Vec<crate::api_types::ChatMessage>,
+    event_tx: &tokio::sync::mpsc::UnboundedSender<EngineEvent>,
+    execution_continuation: &mut ExecutionContinuation,
+) -> bool {
+    if stered.is_empty() {
+        return false;
+    }
+    for content in stered {
+        execution_continuation.working = false;
+        let _ = event_tx.send(EngineEvent::UserMessage {
+            content: content.clone(),
+        });
+        messages.push(crate::api_types::ChatMessage {
+            role: MessageRole::User,
+            content: ContentField::text(content),
+            tool_calls: None,
+            tool_call_id: None,
+            reasoning_content: None,
+        });
+    }
+    true
 }
 
 pub fn context_estimator() -> Box<dyn TokenEstimator> {
@@ -912,5 +950,84 @@ mod step_fold_tests {
             step_fold(&messages, &state, estimate, &config, &estimator),
             StepFold::LiveRoundOnly
         );
+    }
+}
+
+#[cfg(test)]
+mod ster_tests {
+    use super::*;
+    use crate::api_types::ChatMessage;
+    use tokio::sync::mpsc;
+
+    fn spoken(messages: &[ChatMessage]) -> Vec<String> {
+        messages
+            .iter()
+            .filter_map(|message| message.content.as_plain_text().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn a_ster_becomes_a_user_message_and_reopens_the_turn() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send("TELL-ALPHA".to_string()).unwrap();
+        tx.send("TELL-BETA".to_string()).unwrap();
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let mut continuation = ExecutionContinuation { working: true };
+
+        let stered = take_stered(Some(&mut rx));
+        assert_eq!(
+            stered,
+            vec!["TELL-ALPHA".to_string(), "TELL-BETA".to_string()],
+            "a ster is taken in the order the user sent it"
+        );
+        assert!(
+            take_stered(Some(&mut rx)).is_empty(),
+            "a drained ster never lands twice"
+        );
+
+        assert!(
+            push_stered_messages(stered, &mut messages, &event_tx, &mut continuation),
+            "a ster must keep the turn going instead of ending it"
+        );
+        assert_eq!(
+            spoken(&messages),
+            vec!["TELL-ALPHA".to_string(), "TELL-BETA".to_string()]
+        );
+        assert!(
+            !continuation.working,
+            "the ster is the new instruction, not the old checklist"
+        );
+        for expected in ["TELL-ALPHA", "TELL-BETA"] {
+            assert!(
+                matches!(
+                    events.try_recv(),
+                    Ok(EngineEvent::UserMessage { content }) if content == expected
+                ),
+                "{expected} must reach the desktop as a user message"
+            );
+        }
+    }
+
+    #[test]
+    fn no_ster_leaves_the_turn_to_finish() {
+        let (_tx, mut rx) = mpsc::unbounded_channel();
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+        let mut messages: Vec<ChatMessage> = Vec::new();
+        let mut continuation = ExecutionContinuation { working: true };
+
+        assert!(take_stered(Some(&mut rx)).is_empty());
+        assert!(
+            !push_stered_messages(
+                take_stered(None),
+                &mut messages,
+                &event_tx,
+                &mut continuation,
+            ),
+            "a run with no ster channel has nothing to add"
+        );
+        assert!(messages.is_empty());
+        assert!(continuation.working, "the checklist keeps its claim");
+        assert!(events.try_recv().is_err(), "nothing is announced");
     }
 }

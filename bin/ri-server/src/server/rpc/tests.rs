@@ -20,6 +20,20 @@ async fn bounded(body: impl std::future::Future<Output = ()>) {
         .expect("RPC test exceeded its 60s budget: a component is hanging");
 }
 
+async fn provider_requests(seen: &Seen, least: usize) -> usize {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let count = seen.lock().unwrap().len();
+            if count >= least {
+                return count;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the provider never saw the request that was sent to it")
+}
+
 async fn provider(
     State(seen): State<Seen>,
     Json(body): Json<ri_engine::api_types::ChatCompletionRequest>,
@@ -1104,6 +1118,95 @@ async fn new_session_while_another_session_is_running_stays_isolated() {
             "Session B must receive its own prompt response: {chunks_b:?}"
         );
         let _ = (saw_tagged_history_a, saw_tagged_history_b);
+
+        world.close().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_ster_that_lands_mid_turn_asks_the_provider_again() {
+    bounded(async {
+        let world = World::open().await;
+        let session = world.session().await;
+        let mut app = world.client.take_app_events().await.unwrap();
+
+        world
+            .client
+            .command(&ClientMessage::AttachSession {
+                session_id: Some(session.0.clone()),
+            })
+            .await
+            .unwrap();
+        world
+            .client
+            .command(&ClientMessage::Prompt {
+                content: "delay:400".to_string(),
+                session_id: Some(session.0.clone()),
+                attachments: None,
+                mode: PromptMode::Steer,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            provider_requests(&world.seen, 1).await,
+            1,
+            "the run must be in flight before the ster is typed"
+        );
+
+        world
+            .client
+            .command(&ClientMessage::Prompt {
+                content: "TELL-ALPHA: take the other route".to_string(),
+                session_id: Some(session.0.clone()),
+                attachments: None,
+                mode: PromptMode::Steer,
+            })
+            .await
+            .unwrap();
+
+        let mut streamed = String::new();
+        let answered = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                match app.recv().await {
+                    Some(ServerMessage::MessageChunk {
+                        content,
+                        session_id,
+                        ..
+                    }) if session_id == session.0 => streamed.push_str(&content),
+                    Some(ServerMessage::InteractionComplete {
+                        session_id: Some(sid),
+                        ..
+                    }) if sid == session.0 && !streamed.contains("answer:TELL-ALPHA") => {
+                        return false;
+                    }
+                    Some(_) => {}
+                    None => return false,
+                }
+                if streamed.contains("answer:TELL-ALPHA") {
+                    return true;
+                }
+            }
+        })
+        .await
+        .expect("a ster must not leave the run hanging");
+
+        assert!(
+            answered,
+            "a ster typed mid-turn must reach the provider as a new request: {streamed:?}"
+        );
+        {
+            let bodies = world.seen.lock().unwrap();
+            let last = bodies
+                .last()
+                .expect("the provider must have been asked at least once");
+            assert_eq!(
+                ri_engine::chatgpt::message_text(&last.messages.last().unwrap().content),
+                "TELL-ALPHA: take the other route",
+                "the follow-up request must carry the ster as its instruction"
+            );
+        }
 
         world.close().await;
     })
