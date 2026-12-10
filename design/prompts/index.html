@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ri · prompts &amp; skills — mockups</title>
+<style>
+  :root {
+    --bg:#0e151a; --sidebar:#101a20; --card:#152027; --border:#2c3b43;
+    --fg:#e6eef1; --muted:#97a8b0; --faint:#7d919a; --primary:#77b9cf;
+    --secondary:#233741; --bubble:#1c3039; --subtle:#19262d;
+    --success:#8ed9b4; --warning:#c4a15a; --critical:#f0a09b; --code:#9fd0e0;
+    --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#0a0f13; }
+  body {
+    font-family: var(--sans);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 28px 28px 72px;
+  }
+
+  /* ---------- page chrome (not part of the product) ---------- */
+  .page-head { max-width:1280px; margin:0 auto 20px; display:flex; align-items:flex-end; justify-content:space-between; gap:24px; }
+  .page-head h1 { font-size:16px; font-weight:600; margin:0 0 4px; letter-spacing:-0.01em; }
+  .page-head p { margin:0; color:var(--muted); font-size:12px; max-width:640px; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+  .tab {
+    font-family:var(--mono); font-size:11px; padding:6px 10px; border-radius:5px;
+    border:1px solid var(--border); background:var(--card); color:var(--muted);
+    cursor:pointer; white-space:nowrap;
+  }
+  .tab:hover { color:var(--fg); }
+  .tab.on { background:var(--secondary); color:var(--fg); border-color:#3d515b; }
+  .stage { max-width:1280px; margin:0 auto; }
+  .screen { display:none; }
+  .screen.on { display:block; }
+
+  .caption { max-width:1280px; margin:14px auto 0; display:flex; gap:10px; }
+  .caption b { color:var(--primary); font-weight:500; font-family:var(--mono); font-size:11px; white-space:nowrap; }
+  .caption span { color:var(--muted); font-size:12px; max-width:900px; }
+
+  /* ---------- app window ---------- */
+  .window {
+    width:100%; height:840px; background:var(--bg);
+    border:1px solid var(--border); border-radius:10px; overflow:hidden;
+    display:flex; flex-direction:column;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+  }
+  .titlebar {
+    height:38px; flex:none; display:flex; align-items:center; gap:8px;
+    padding:0 12px; background:var(--sidebar); border-bottom:1px solid var(--border);
+  }
+  .lights { display:flex; gap:6px; }
+  .light { width:10px; height:10px; border-radius:50%; background:#2c3b43; }
+  .titlebar .name { font-family:var(--mono); font-size:11px; color:var(--muted); margin-left:6px; }
+  .titlebar .spacer { flex:1; }
+  .titlebar .crumb { font-size:11px; color:var(--faint); font-family:var(--mono); }
+
+  .body { flex:1; display:flex; min-height:0; }
+
+  /* sidebar */
+  .sidebar {
+    width:236px; flex:none; background:var(--sidebar); border-right:1px solid var(--border);
+    display:flex; flex-direction:column; min-height:0;
+  }
+  .side-top { padding:10px; }
+  .newbtn {
+    display:flex; align-items:center; gap:7px; width:100%;
+    padding:7px 9px; border-radius:5px; border:1px solid var(--border);
+    background:var(--card); color:var(--fg); font-size:12px; cursor:pointer;
+  }
+  .newbtn .plus { color:var(--primary); font-family:var(--mono); font-size:13px; line-height:1; }
+  .newbtn.hi { border-color:#4a8ba3; background:var(--secondary); }
+  .side-label {
+    padding:12px 14px 6px; font-size:10px; letter-spacing:0.08em; text-transform:uppercase;
+    color:var(--faint); font-weight:600;
+  }
+  .srow {
+    display:flex; flex-direction:column; gap:1px; padding:6px 14px; cursor:pointer;
+  }
+  .srow:hover { background:rgba(230,238,241,0.04); }
+  .srow.on { background:var(--secondary); }
+  .srow .t { font-size:12px; color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .srow .s { font-size:10.5px; color:var(--faint); font-family:var(--mono); }
+  .side-foot {
+    margin-top:auto; padding:10px 14px; border-top:1px solid var(--border);
+    display:flex; align-items:center; gap:8px; font-size:11px; color:var(--muted);
+  }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--success); }
+
+  .main { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
+
+  /* ---------- screen 1: new session ---------- */
+  .center {
+    flex:1; display:flex; align-items:center; justify-content:center; padding:32px; overflow:auto;
+  }
+  .setup { width:760px; }
+  .kicker {
+    font-family:var(--mono); font-size:10.5px; letter-spacing:0.1em; text-transform:uppercase;
+    color:var(--primary); margin-bottom:10px;
+  }
+  h2.h { font-size:22px; font-weight:600; margin:0 0 6px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); font-size:12.5px; margin:0 0 22px; max-width:560px; }
+
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; }
+  .pcard {
+    border:1px solid var(--border); border-radius:8px; background:var(--card);
+    padding:13px 14px; cursor:pointer; display:flex; flex-direction:column; gap:8px;
+    position:relative;
+  }
+  .pcard:hover { border-color:#3d515b; }
+  .pcard.on { border-color:var(--primary); background:#16242c; box-shadow:0 0 0 1px var(--primary) inset; }
+  .pcard .top { display:flex; align-items:center; gap:8px; }
+  .pcard .n { font-size:13px; font-weight:600; }
+  .pcard .cost { margin-left:auto; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .pcard .d { font-size:11.5px; color:var(--muted); line-height:1.45; }
+  .pcard .chips { display:flex; gap:5px; flex-wrap:wrap; margin-top:2px; }
+  .pcard .tick {
+    position:absolute; top:11px; right:11px; width:14px; height:14px; border-radius:50%;
+    border:1px solid var(--border); display:none; align-items:center; justify-content:center;
+    font-size:9px; color:var(--bg); background:var(--primary);
+  }
+  .pcard.on .tick { display:flex; }
+  .pcard.on .cost { display:none; }
+
+  .chip {
+    font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:4px;
+    border:1px solid var(--border); color:var(--muted); background:var(--subtle);
+    white-space:nowrap;
+  }
+  .chip.acc { color:var(--primary); border-color:#375a68; }
+  .chip.lock { color:var(--faint); border-style:dashed; }
+
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .row + .row { margin-top:10px; }
+  .lbl { font-size:11px; color:var(--muted); width:64px; flex:none; }
+  .select {
+    display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:5px;
+    border:1px solid var(--border); background:var(--card); font-size:12px; cursor:pointer;
+  }
+  .select .car { color:var(--faint); font-size:9px; margin-left:4px; }
+  .select .mut { color:var(--muted); font-family:var(--mono); font-size:11px; }
+
+  .actions { display:flex; align-items:center; gap:10px; margin-top:26px; padding-top:18px; border-top:1px solid var(--border); }
+  .btn {
+    padding:7px 14px; border-radius:5px; font-size:12px; cursor:pointer; border:1px solid var(--border);
+    background:var(--card); color:var(--fg);
+  }
+  .btn.primary { background:var(--primary); border-color:var(--primary); color:#0e151a; font-weight:600; }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--muted); }
+  .btn.ghost:hover { color:var(--fg); }
+  .hint { margin-left:auto; font-size:11px; color:var(--faint); font-family:var(--mono); }
+
+  /* ---------- screen 2: composer ---------- */
+  .chat { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .thread { flex:1; overflow:auto; padding:22px 0 8px; display:flex; flex-direction:column; justify-content:flex-end; gap:18px; }
+  .msg { width:760px; margin:0 auto; }
+  .msg.user .who { font-family:var(--mono); font-size:10px; color:var(--faint); margin-bottom:5px; }
+  .msg.user .bub {
+    background:var(--bubble); border:1px solid var(--border); border-radius:6px;
+    padding:9px 12px; font-size:13px;
+  }
+  .msg.ai .body-text { font-size:13.2px; line-height:1.62; color:#dbe6ea; }
+  .msg.ai .body-text p { margin:0 0 9px; }
+  .msg.ai code { font-family:var(--mono); font-size:11.5px; background:var(--code-bg,#101b20); border:1px solid var(--border); border-radius:3px; padding:1px 4px; color:var(--code); }
+  .ai-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-family:var(--mono); font-size:10px; color:var(--faint); }
+  .ai-head .m { color:var(--muted); }
+
+  .dock { flex:none; padding:0 0 16px; }
+  .dock-inner { width:760px; margin:0 auto; position:relative; }
+
+  .skillsbar {
+    display:flex; align-items:center; gap:6px; padding:0 2px 7px; flex-wrap:wrap;
+  }
+  .sbar-label { font-size:10px; letter-spacing:0.07em; text-transform:uppercase; color:var(--faint); font-weight:600; margin-right:2px; }
+  .sbar-chip {
+    display:flex; align-items:center; gap:6px; font-family:var(--mono); font-size:11px;
+    padding:3px 7px; border-radius:4px; border:1px solid #375a68; background:#16242c;
+    color:var(--primary); cursor:pointer;
+  }
+  .sbar-chip .x { color:var(--faint); font-size:11px; }
+  .sbar-add {
+    font-family:var(--mono); font-size:11px; padding:3px 8px; border-radius:4px;
+    border:1px dashed var(--border); color:var(--muted); cursor:pointer; background:transparent;
+  }
+  .sbar-add:hover { color:var(--fg); border-color:#3d515b; }
+  .sbar-total { margin-left:auto; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+
+  .inputbox {
+    border:1px solid var(--border); border-radius:8px; background:var(--card);
+    padding:10px 12px;
+  }
+  .inputbox .ph { color:var(--faint); font-size:13px; height:22px; }
+  .inputfoot { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .mini {
+    display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted);
+    padding:3px 8px; border-radius:4px; border:1px solid var(--border); background:var(--subtle);
+    cursor:pointer;
+  }
+  .mini b { color:var(--fg); font-weight:500; }
+  .mini .car { color:var(--faint); font-size:8px; }
+  .send { margin-left:auto; width:26px; height:26px; border-radius:5px; background:var(--primary); color:#0e151a; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; }
+
+  /* popover */
+  .pop {
+    position:absolute; left:0; right:0; bottom:calc(100% - 4px);
+    border:1px solid var(--border); border-radius:8px; background:var(--card);
+    box-shadow:0 18px 40px rgba(0,0,0,0.5); overflow:hidden;
+  }
+  .pop-head {
+    display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--border);
+    font-size:11px; font-weight:600; color:var(--muted);
+  }
+  .pop-head .r { margin-left:auto; font-weight:400; font-family:var(--mono); font-size:10px; color:var(--faint); }
+  .pop-list { max-height:268px; overflow:auto; padding:4px 0; }
+  .srow2 { display:flex; align-items:center; gap:10px; padding:6px 10px; cursor:pointer; }
+  .srow2:hover { background:rgba(230,238,241,0.05); }
+  .srow2.on { background:rgba(119,185,207,0.08); }
+  .box {
+    width:13px; height:13px; border-radius:3px; border:1px solid #3d515b; flex:none;
+    display:flex; align-items:center; justify-content:center; font-size:9px; color:var(--bg);
+  }
+  .box.chk { background:var(--primary); border-color:var(--primary); }
+  .srow2 .nm { font-family:var(--mono); font-size:11.5px; color:var(--fg); }
+  .srow2 .ds { font-size:10.5px; color:var(--muted); flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .srow2 .tk { font-family:var(--mono); font-size:10px; color:var(--faint); flex:none; }
+  .srow2.locked { opacity:0.62; cursor:not-allowed; }
+  .pop-foot {
+    display:flex; align-items:center; gap:8px; padding:6px 10px; border-top:1px solid var(--border);
+    font-size:10.5px; color:var(--muted);
+  }
+  .pop-foot .locknote { font-family:var(--mono); font-size:10px; color:var(--faint); }
+  .pop-foot .r { margin-left:auto; font-family:var(--mono); font-size:10px; color:var(--primary); }
+
+  /* ---------- screen 3: skills page ---------- */
+  .page { flex:1; display:flex; min-height:0; }
+  .settings-nav {
+    width:196px; flex:none; border-right:1px solid var(--border); background:var(--bg); padding:14px 8px;
+  }
+  .sn { padding:6px 9px; border-radius:5px; font-size:12px; color:var(--muted); cursor:pointer; }
+  .sn:hover { background:rgba(230,238,241,0.05); color:var(--fg); }
+  .sn.on { background:var(--secondary); color:var(--fg); }
+  .settings-main { flex:1; overflow:auto; padding:22px 28px; min-width:0; }
+  .sm-head { display:flex; align-items:flex-start; gap:16px; margin-bottom:20px; }
+  .sm-head h2 { font-size:17px; font-weight:600; margin:0 0 4px; letter-spacing:-0.01em; }
+  .sm-head p { margin:0; color:var(--muted); font-size:12px; max-width:560px; }
+  .sm-head .right { margin-left:auto; text-align:right; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .sm-head .right b { display:block; font-size:16px; color:var(--fg); font-weight:500; }
+
+  .locked {
+    border:1px solid #375a68; border-radius:8px; background:#16242c; padding:13px 15px;
+    display:flex; align-items:center; gap:14px; margin-bottom:18px;
+  }
+  .locked .ico { width:28px; height:28px; border-radius:6px; background:rgba(119,185,207,0.14); display:flex; align-items:center; justify-content:center; font-size:13px; flex:none; }
+  .locked .t { font-size:12.5px; font-weight:600; }
+  .locked .d { font-size:11.5px; color:var(--muted); }
+  .locked .right { margin-left:auto; display:flex; align-items:center; gap:12px; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .link { color:var(--primary); cursor:pointer; font-size:11px; font-family:var(--mono); }
+  .link:hover { text-decoration:underline; }
+
+  table.sk { width:100%; border-collapse:collapse; }
+  table.sk th {
+    text-align:left; font-size:10px; letter-spacing:0.07em; text-transform:uppercase; color:var(--faint);
+    font-weight:600; padding:0 10px 7px; border-bottom:1px solid var(--border);
+  }
+  table.sk th.c, table.sk td.c { text-align:center; }
+  table.sk th.r, table.sk td.r { text-align:right; }
+  table.sk td { padding:10px; border-bottom:1px solid rgba(44,59,67,0.55); vertical-align:middle; font-size:12px; }
+  table.sk td.nm { font-family:var(--mono); font-size:11.5px; color:var(--fg); }
+  table.sk td.ds { color:var(--muted); font-size:11.5px; }
+  table.sk td.tk { font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .src { font-family:var(--mono); font-size:10px; padding:2px 5px; border-radius:3px; border:1px solid var(--border); color:var(--muted); }
+  .src.ws { color:var(--primary); border-color:#375a68; }
+  .sw { width:26px; height:14px; border-radius:8px; background:#2c3b43; position:relative; cursor:pointer; display:inline-block; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#7d919a; transition:none; }
+  .sw.on { background:rgba(119,185,207,0.35); }
+  .sw.on::after { left:14px; background:var(--primary); }
+  .foot-note { margin-top:16px; font-size:11px; color:var(--faint); display:flex; gap:8px; align-items:center; }
+  .foot-note code { font-family:var(--mono); font-size:10.5px; color:var(--muted); }
+
+  /* ---------- screen 4: inspector ---------- */
+  .insp { flex:1; display:flex; min-height:0; }
+  .insp-left { width:330px; flex:none; border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .insp-head { padding:14px 16px; border-bottom:1px solid var(--border); }
+  .insp-head h2 { font-size:13px; font-weight:600; margin:0 0 8px; }
+  .metas { display:flex; flex-direction:column; gap:6px; }
+  .meta { display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .meta .v { margin-left:auto; color:var(--fg); }
+  .ok { color:var(--success); }
+  .parts { overflow:auto; flex:1; padding:6px 0; }
+  .part { padding:8px 16px; cursor:pointer; border-left:2px solid transparent; }
+  .part:hover { background:rgba(230,238,241,0.04); }
+  .part.on { background:rgba(119,185,207,0.07); border-left-color:var(--primary); }
+  .part .r1 { display:flex; align-items:center; gap:7px; }
+  .part .t { font-size:12px; }
+  .part .tk { margin-left:auto; font-family:var(--mono); font-size:10px; color:var(--faint); }
+  .part .r2 { font-family:var(--mono); font-size:10px; color:var(--faint); margin-top:2px; padding-left:0; }
+  .origin { font-family:var(--mono); font-size:9px; padding:1px 5px; border-radius:3px; border:1px solid var(--border); color:var(--muted); }
+  .origin.core { color:var(--primary); border-color:#375a68; background:#16242c; }
+  .origin.skill { color:var(--success); border-color:#2f5a4a; background:#14251f; }
+  .origin.server { color:var(--warning); border-color:#5a4c2f; background:#241f14; }
+  .origin.session { color:var(--code); border-color:#2f4f5a; background:#142029; }
+
+  .insp-right { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .preview-head { padding:10px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; font-size:11px; color:var(--muted); }
+  .preview-head .f { font-family:var(--mono); font-size:11px; color:var(--fg); }
+  .preview-head .r { margin-left:auto; font-family:var(--mono); font-size:10px; color:var(--faint); }
+  .preview { flex:1; overflow:auto; padding:16px 20px; background:#0b1116; }
+  .preview pre { margin:0; font-family:var(--mono); font-size:11.5px; line-height:1.65; color:#c3d2d8; white-space:pre-wrap; }
+  .preview pre .h { color:var(--primary); }
+  .preview pre .vars { color:var(--warning); }
+  .preview .band { border-left:2px solid #2c3b43; padding-left:12px; margin-bottom:14px; }
+  .preview .band.new { border-left-color:var(--success); }
+  .preview .band-tag { font-family:var(--mono); font-size:9.5px; color:var(--faint); margin-bottom:5px; }
+  .warnbar {
+    flex:none; display:flex; align-items:center; gap:10px; padding:9px 16px;
+    border-top:1px solid #5a4c2f; background:#241f14; font-size:11.5px; color:#e7d6ae;
+  }
+  .warnbar .link { color:var(--warning); }
+
+  .legend { display:flex; gap:14px; margin-top:12px; font-size:11px; color:var(--faint); flex-wrap:wrap; }
+  .legend span { display:flex; align-items:center; gap:6px; }
+</style>
+</head>
+<body>
+
+<div class="page-head">
+  <div>
+    <h1>Prompts &amp; skills — UI mockups</h1>
+    <p>One core prompt, everything else a skill enabled per session. Colours and chrome taken from the real
+       <code style="font-family:var(--mono);font-size:11px;color:var(--muted)">theme::NORD</code> palette in the desktop app.</p>
+  </div>
+  <div class="tabs">
+    <div class="tab on" data-s="1">1 · new session</div>
+    <div class="tab" data-s="2">2 · composer + skills bar</div>
+    <div class="tab" data-s="3">3 · skills page</div>
+    <div class="tab" data-s="4">4 · prompt inspector</div>
+  </div>
+</div>
+
+<div class="stage">
+
+<!-- ============================ SCREEN 1 ============================ -->
+<div class="screen on" id="s1">
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><div class="light"></div><div class="light"></div><div class="light"></div></div>
+      <div class="name">ri</div>
+      <div class="spacer"></div>
+      <div class="crumb">new session</div>
+    </div>
+    <div class="body">
+      <div class="sidebar">
+        <div class="side-top"><div class="newbtn hi"><span class="plus">+</span> New session</div></div>
+        <div class="side-label">Today</div>
+        <div class="srow"><div class="t">Composer skills bar</div><div class="s">2m · coding</div></div>
+        <div class="srow"><div class="t">Fix diff tree virtualisation</div><div class="s">1h · coding</div></div>
+        <div class="srow"><div class="t">Review PR #20</div><div class="s">3h · review</div></div>
+        <div class="side-label">Earlier</div>
+        <div class="srow"><div class="t">Why is css broken</div><div class="s">1d · plain</div></div>
+        <div class="srow"><div class="t">Credential guard policy</div><div class="s">2d · coding</div></div>
+        <div class="side-foot"><div class="dot"></div> connected · local</div>
+      </div>
+      <div class="main">
+        <div class="center">
+          <div class="setup">
+            <div class="kicker">New session</div>
+            <h2 class="h">What is this session for?</h2>
+            <p class="sub">A setup, not a prompt. It decides which skills ride along and nothing else —
+               you can change any of it mid-session.</p>
+
+            <div class="grid">
+              <div class="pcard on">
+                <div class="tick">✓</div>
+                <div class="top"><div class="n">Coding</div><div class="cost">1.9k</div></div>
+                <div class="d">Reads before writing, runs the gate, ends in a pull request.</div>
+                <div class="chips"><span class="chip acc">code</span><span class="chip acc">git</span><span class="chip lock">core</span></div>
+              </div>
+              <div class="pcard">
+                <div class="tick">✓</div>
+                <div class="top"><div class="n">Review</div><div class="cost">1.2k</div></div>
+                <div class="d">Reads a diff, argues about it, does not touch the branch.</div>
+                <div class="chips"><span class="chip acc">git</span><span class="chip acc">review</span><span class="chip lock">core</span></div>
+              </div>
+              <div class="pcard">
+                <div class="tick">✓</div>
+                <div class="top"><div class="n">Writing</div><div class="cost">1.4k</div></div>
+                <div class="d">Prose, docs and commit messages in house style.</div>
+                <div class="chips"><span class="chip acc">writing</span><span class="chip lock">core</span></div>
+              </div>
+              <div class="pcard">
+                <div class="tick">✓</div>
+                <div class="top"><div class="n">Plain</div><div class="cost">0.7k</div></div>
+                <div class="d">Tools and nothing else. Fastest, cheapest, least opinionated.</div>
+                <div class="chips"><span class="chip lock">core</span></div>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="lbl">Model</div>
+              <div class="select">Claude Opus 4.5 <span class="car">▼</span></div>
+              <div class="lbl">Thinking</div>
+              <div class="select">High <span class="car">▼</span></div>
+              <div class="lbl">Access</div>
+              <div class="select">Custom <span class="car">▼</span></div>
+            </div>
+            <div class="row">
+              <div class="lbl">Workspace</div>
+              <div class="select">hhamud/ri <span class="mut">· main · clean</span> <span class="car">▼</span></div>
+            </div>
+
+            <div class="actions">
+              <button class="btn primary">Start session</button>
+              <button class="btn ghost">Skip setup</button>
+              <div class="hint">⏎ start · core prompt always included</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption"><b>screen 1</b><span>Setup asked once, at session start. The cost on each card is real: it is the token weight that card adds to every request. “Plain” is a legitimate choice, not a fallback.</span></div>
+</div>
+
+<!-- ============================ SCREEN 2 ============================ -->
+<div class="screen" id="s2">
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><div class="light"></div><div class="light"></div><div class="light"></div></div>
+      <div class="name">ri</div>
+      <div class="spacer"></div>
+      <div class="crumb">hhamud/ri · main · coding</div>
+    </div>
+    <div class="body">
+      <div class="sidebar">
+        <div class="side-top"><div class="newbtn"><span class="plus">+</span> New session</div></div>
+        <div class="side-label">Today</div>
+        <div class="srow on"><div class="t">Composer skills bar</div><div class="s">now · coding</div></div>
+        <div class="srow"><div class="t">Fix diff tree virtualisation</div><div class="s">1h · coding</div></div>
+        <div class="srow"><div class="t">Review PR #20</div><div class="s">3h · review</div></div>
+        <div class="side-foot"><div class="dot"></div> connected · local</div>
+      </div>
+      <div class="main">
+        <div class="chat">
+          <div class="thread">
+            <div class="msg user">
+              <div class="who">you</div>
+              <div class="bub">Add a skills bar above the composer so I can see what this session is carrying.</div>
+            </div>
+            <div class="msg ai">
+              <div class="ai-head"><span class="m">opus-4.5</span> · <span>coding + git</span> · <span>1.96k prompt</span></div>
+              <div class="body-text">
+                <p>The bar sits above the input and only shows what is <em>on</em> — two chips here. The core
+                   prompt never appears as a chip because it cannot be turned off; it is in the footer instead.</p>
+                <p>Removing a chip drops the skill from the next request without touching the transcript, so
+                   <code>git</code> can leave when you stop pushing.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="dock">
+            <div class="dock-inner">
+              <!-- popover -->
+              <div class="pop">
+                <div class="pop-head">Skills <span class="r">6 available · 2 on · core always</span></div>
+                <div class="pop-list">
+                  <div class="srow2 on"><div class="box chk">✓</div><div class="nm">code</div><div class="ds">Read first, smallest diff, prove it</div><div class="tk">1.04k</div></div>
+                  <div class="srow2 on"><div class="box chk">✓</div><div class="nm">git</div><div class="ds">Branch, push, pull request</div><div class="tk">0.23k</div></div>
+                  <div class="srow2"><div class="box"></div><div class="nm">plan</div><div class="ds">Checklist discipline for multi-step work</div><div class="tk">0.41k</div></div>
+                  <div class="srow2"><div class="box"></div><div class="nm">writing</div><div class="ds">Prose, headings, reports</div><div class="tk">0.72k</div></div>
+                  <div class="srow2"><div class="box"></div><div class="nm">delegation</div><div class="ds">Subagent DAGs and file ownership</div><div class="tk">0.37k</div></div>
+                  <div class="srow2"><div class="box"></div><div class="nm">review</div><div class="ds">Read a diff, do not change it</div><div class="tk">0.26k</div></div>
+                  <div class="srow2 locked"><div class="box">·</div><div class="nm">core</div><div class="ds">Cage, tool contract, workspace</div><div class="tk">0.69k</div></div>
+                </div>
+                <div class="pop-foot">
+                  <span>↑↓ move · ⏎ toggle · esc close</span>
+                  <span class="locknote">core is compiled in</span>
+                  <span class="r">session total 1.96k</span>
+                </div>
+              </div>
+
+              <div class="skillsbar">
+                <span class="sbar-label">Session</span>
+                <span class="sbar-chip">code <span class="x">×</span></span>
+                <span class="sbar-chip">git <span class="x">×</span></span>
+                <span class="sbar-add">+ skill</span>
+                <span class="sbar-total">1.96k tokens · core 0.69k</span>
+              </div>
+
+              <div class="inputbox">
+                <div class="ph">Ask anything, or / for skills…</div>
+                <div class="inputfoot">
+                  <div class="mini"><b>opus-4.5</b> <span class="car">▼</span></div>
+                  <div class="mini">thinking <b>high</b> <span class="car">▼</span></div>
+                  <div class="mini">custom access <span class="car">▼</span></div>
+                  <div class="send">↑</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption"><b>screen 2</b><span>The bar shows what is <em>on</em>, not what exists. The popover is the old <code style="font-family:var(--mono);font-size:11px;color:var(--muted)">/skills</code> palette, turned from a one-shot picker into a set of session switches. The locked row makes it obvious that some instructions are not yours to remove.</span></div>
+</div>
+
+<!-- ============================ SCREEN 3 ============================ -->
+<div class="screen" id="s3">
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><div class="light"></div><div class="light"></div><div class="light"></div></div>
+      <div class="name">ri</div>
+      <div class="spacer"></div>
+      <div class="crumb">settings · prompts &amp; skills</div>
+    </div>
+    <div class="body">
+      <div class="sidebar">
+        <div class="side-top"><div class="newbtn"><span class="plus">+</span> New session</div></div>
+        <div class="side-label">Today</div>
+        <div class="srow"><div class="t">Composer skills bar</div><div class="s">now · coding</div></div>
+        <div class="srow"><div class="t">Review PR #20</div><div class="s">3h · review</div></div>
+        <div class="side-foot"><div class="dot"></div> connected · local</div>
+      </div>
+      <div class="main">
+        <div class="page">
+          <div class="settings-nav">
+            <div class="sn">General</div>
+            <div class="sn">Providers</div>
+            <div class="sn on">Prompts &amp; skills</div>
+            <div class="sn">Development</div>
+            <div class="sn">Audit</div>
+          </div>
+          <div class="settings-main">
+            <div class="sm-head">
+              <div>
+                <h2>Prompts &amp; skills</h2>
+                <p>Skills are Markdown files. This page lists what is discovered; a session decides what is
+                   switched on.</p>
+              </div>
+              <div class="right"><b>20</b> prompt files → <b>9</b></div>
+            </div>
+
+            <div class="locked">
+              <div class="ico">▣</div>
+              <div>
+                <div class="t">Core prompt</div>
+                <div class="d">Cage, tool contract, delegation trigger, workspace ownership. Compiled in.</div>
+              </div>
+              <div class="right">
+                <span>0.69k tokens</span>
+                <span class="link">Inspect</span>
+              </div>
+            </div>
+
+            <table class="sk">
+              <thead>
+                <tr>
+                  <th style="width:150px">Skill</th>
+                  <th>When it is used</th>
+                  <th style="width:96px">Source</th>
+                  <th class="r" style="width:74px">Tokens</th>
+                  <th class="c" style="width:88px">Default on</th>
+                  <th class="r" style="width:52px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="nm">code</td>
+                  <td class="ds">Read first, smallest change, tests that can fail</td>
+                  <td><span class="src ws">workspace</span></td>
+                  <td class="tk r">1,040</td>
+                  <td class="c"><span class="sw on"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+                <tr>
+                  <td class="nm">git</td>
+                  <td class="ds">Branch, push, pull request, no self-merge</td>
+                  <td><span class="src ws">workspace</span></td>
+                  <td class="tk r">230</td>
+                  <td class="c"><span class="sw on"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+                <tr>
+                  <td class="nm">plan</td>
+                  <td class="ds">Checklist discipline for multi-step work</td>
+                  <td><span class="src">global</span></td>
+                  <td class="tk r">410</td>
+                  <td class="c"><span class="sw on"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+                <tr>
+                  <td class="nm">writing</td>
+                  <td class="ds">Prose, headings, reports, commit voice</td>
+                  <td><span class="src ws">workspace</span></td>
+                  <td class="tk r">720</td>
+                  <td class="c"><span class="sw"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+                <tr>
+                  <td class="nm">delegation</td>
+                  <td class="ds">Subagent DAGs, file ownership, run ids</td>
+                  <td><span class="src ws">workspace</span></td>
+                  <td class="tk r">370</td>
+                  <td class="c"><span class="sw"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+                <tr>
+                  <td class="nm">review</td>
+                  <td class="ds">Read a diff and argue about it, change nothing</td>
+                  <td><span class="src">global</span></td>
+                  <td class="tk r">260</td>
+                  <td class="c"><span class="sw"></span></td>
+                  <td class="r"><span class="link">Edit</span></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="foot-note">
+              <span>▣</span>
+              <span>Compaction, session titles, image description, nudges and the subagent role are machinery.
+                They are not skills — a bad edit there silently ruins sessions, so they stay compiled and
+                view-only.</span>
+            </div>
+            <div class="foot-note">
+              <code>.agents/skills/&lt;name&gt;/SKILL.md</code>
+              <span>·  + New skill</span>
+              <span>·  Import folder</span>
+              <span>·  Refresh</span>
+            </div>
+            <div class="legend">
+              <span><span class="src ws">workspace</span> committed with the repo</span>
+              <span><span class="src">global</span> in ~/.agents/skills</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption"><span><b>screen 3</b> Same discovery rules the app already uses — workspace <code style="font-family:var(--mono);font-size:11px;color:var(--muted)">.agents/skills</code> shadows <code style="font-family:var(--mono);font-size:11px;color:var(--muted)">~/.agents/skills</code>. “Default on” is what a new coding session starts with; it is a default, not a lock.</span></div>
+</div>
+
+<!-- ============================ SCREEN 4 ============================ -->
+<div class="screen" id="s4">
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><div class="light"></div><div class="light"></div><div class="light"></div></div>
+      <div class="name">ri</div>
+      <div class="spacer"></div>
+      <div class="crumb">prompt inspector · 3f8a1c</div>
+    </div>
+    <div class="body">
+      <div class="sidebar">
+        <div class="side-top"><div class="newbtn"><span class="plus">+</span> New session</div></div>
+        <div class="side-label">Today</div>
+        <div class="srow on"><div class="t">Composer skills bar</div><div class="s">now · coding</div></div>
+        <div class="side-foot"><div class="dot"></div> connected · local</div>
+      </div>
+      <div class="main">
+        <div class="insp">
+          <div class="insp-left">
+            <div class="insp-head">
+              <h2>Resolved prompt</h2>
+              <div class="metas">
+                <div class="meta">hash <span class="v">3f8a1c</span></div>
+                <div class="meta">total <span class="v">1,960 tok</span></div>
+                <div class="meta">prefix <span class="v ok">stable · 6 turns cached</span></div>
+                <div class="meta">layers <span class="v">4</span></div>
+              </div>
+            </div>
+            <div class="parts">
+              <div class="part on">
+                <div class="r1"><span class="origin server">server</span><span class="t">Session scope</span><span class="tk">142</span></div>
+                <div class="r2">Custom access · 4 permissions</div>
+              </div>
+              <div class="part">
+                <div class="r1"><span class="origin core">core</span><span class="t">Cage &amp; tool contract</span><span class="tk">690</span></div>
+                <div class="r2">core.md · compiled in</div>
+              </div>
+              <div class="part">
+                <div class="r1"><span class="origin skill">skill</span><span class="t">code</span><span class="tk">1,040</span></div>
+                <div class="r2">.agents/skills/code/SKILL.md</div>
+              </div>
+              <div class="part">
+                <div class="r1"><span class="origin skill">skill</span><span class="t">git</span><span class="tk">230</span></div>
+                <div class="r2">auto · git repo detected</div>
+              </div>
+              <div class="part">
+                <div class="r1"><span class="origin session">session</span><span class="t">Your instructions</span><span class="tk">—</span></div>
+                <div class="r2">empty</div>
+              </div>
+            </div>
+          </div>
+          <div class="insp-right">
+            <div class="preview-head">
+              <span class="f">system prompt · byte-stable for this session</span>
+              <span class="r">1,960 / 8,192 tok</span>
+            </div>
+            <div class="preview">
+<div class="band">
+  <div class="band-tag">server · session scope</div>
+  <pre>## Session Execution Scope (Custom Access)
+This session runs inside the workspace cage with additional
+user-granted permissions:
+
+<span class="vars">{permissions}</span></pre>
+</div>
+<div class="band">
+  <div class="band-tag">core · compiled in</div>
+  <pre>You are ri, an agent running on a local or remote server inside
+a session containment cage whose working directory is the
+session workspace.
+
+<span class="h">## Tools</span>
+read, edit, write, find and grep answer most questions from memory.
+Reach for bash for builds, tests, git and package managers — not for
+listing, searching or reading files.
+
+<span class="h">## Delegation</span>
+Where `subagents` is available and the task splits into independent
+pieces, delegate. See the <span class="vars">delegation</span> skill for the call shape.</pre>
+</div>
+<div class="band new">
+  <div class="band-tag">skill · code — enabled this session</div>
+  <pre><span class="h">## Writing code</span>
+Read the file you are editing, the module around it, and the crate
+that owns the responsibility. Write the smallest change that makes
+the test pass…</pre>
+</div>
+<div class="band new">
+  <div class="band-tag">skill · git — auto-included, repo detected</div>
+  <pre><span class="h">## Git and review</span>
+Commit on the session branch, push, open a pull request. Never
+force-push, never push to the default branch…</pre>
+</div>
+            </div>
+            <div class="warnbar">
+              <span>▒</span>
+              <span><code style="font-family:var(--mono);font-size:11px">code/SKILL.md</code> was edited 4 minutes ago. Changes apply to new
+                sessions only — the prefix here is cached and will not move.</span>
+              <span class="link" style="margin-left:auto">Use for new session</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption"><span><b>screen 4</b> The answer to “why did it behave that way”. Every request can name its layers, and the hash is the thing you paste into a bug report. The warning bar exists because a prompt you edit mid-session cannot silently change the cached prefix.</span></div>
+</div>
+
+</div>
+
+<script>
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('on'); });
+      document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('on'); });
+      tab.classList.add('on');
+      document.getElementById('s' + tab.dataset.s).classList.add('on');
+    });
+  });
+</script>
+</body>
+</html>
