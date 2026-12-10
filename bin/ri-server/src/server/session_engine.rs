@@ -264,23 +264,29 @@ fn spawn_router(
     tokio::spawn(async move {
         while let Some(request) = prompt_rx.recv().await {
             if matches!(request.mode, PromptMode::Steer) {
-                let steer = active_steer.lock().await.clone();
-                if let Some(steer) = steer {
-                    {
-                        let mut queue = routed.lock().await;
-                        if !discard_waiting(&request.content, &mut queue) {
-                            let mut stered = stered.lock().await;
-                            if !stered.iter().any(|marker| marker == &request.content) {
-                                stered.push(request.content.clone());
-                                if stered.len() > MAX_STERED_MARKERS {
-                                    stered.remove(0);
+                let delivered = {
+                    let active = active_steer.lock().await;
+                    match active.as_ref() {
+                        Some(steer) => {
+                            {
+                                let mut queue = routed.lock().await;
+                                if !discard_waiting(&request.content, &mut queue) {
+                                    let mut stered = stered.lock().await;
+                                    if !stered.iter().any(|marker| marker == &request.content) {
+                                        stered.push(request.content.clone());
+                                        if stered.len() > MAX_STERED_MARKERS {
+                                            stered.remove(0);
+                                        }
+                                    }
                                 }
                             }
+                            steer.send(request.content.clone()).is_ok()
                         }
+                        None => false,
                     }
-                    if steer.send(request.content.clone()).is_ok() {
-                        continue;
-                    }
+                };
+                if delivered {
+                    continue;
                 }
             }
             if matches!(request.mode, PromptMode::FollowUp) {
@@ -412,15 +418,7 @@ impl SessionEngine {
                         ));
                         continue;
                     }
-                    let (steer_tx, steer_rx) = mpsc::unbounded_channel();
-                    *self.active_steer.lock().await = Some(steer_tx.clone());
-                    self.state = PromptState::Processing { steer_tx };
-                    self.running.store(true, Ordering::Relaxed);
-                    self.process_one_prompt(request, Some(steer_rx)).await;
-
-                    *self.active_steer.lock().await = None;
-                    self.state = PromptState::Idle;
-                    self.running.store(false, Ordering::Relaxed);
+                    self.run_ster_turns(request, &engine_cancel).await;
                 }
                 Self::broadcast_history(
                     &self.db,
@@ -448,22 +446,7 @@ impl SessionEngine {
                     let is_idle = matches!(self.state, PromptState::Idle);
 
                     if is_idle {
-                        let (steer_tx, steer_rx) = mpsc::unbounded_channel();
-                        *self.active_steer.lock().await = Some(steer_tx.clone());
-                        self.state = PromptState::Processing { steer_tx };
-                        self.running.store(true, Ordering::Relaxed);
-                        self.broadcast(ServerMessage::processing_status(
-                            self.session.get_session_id(),
-                            true,
-                            self.follow_up_queue.len(),
-                        )).await;
-
-                        self.process_one_prompt(request, Some(steer_rx)).await;
-
-                        *self.active_steer.lock().await = None;
-
-                        self.state = PromptState::Idle;
-                        self.running.store(false, Ordering::Relaxed);
+                        self.run_ster_turns(request, &engine_cancel).await;
 
                         if self.follow_up_queue.is_empty()
                             && self.routed_follow_ups.lock().await.is_empty()
@@ -539,7 +522,7 @@ impl SessionEngine {
     async fn process_one_prompt(
         &mut self,
         mut request: PromptRequest,
-        steer_rx: Option<mpsc::UnboundedReceiver<String>>,
+        steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
     ) {
         let completion = request.completion.take();
         if completion.is_some() {
@@ -553,10 +536,61 @@ impl SessionEngine {
         }
     }
 
+    async fn run_ster_turns(&mut self, request: PromptRequest, engine_cancel: &CancellationToken) {
+        let (ster_tx, mut ster_rx) = mpsc::unbounded_channel();
+        *self.active_steer.lock().await = Some(ster_tx.clone());
+        self.state = PromptState::Processing { steer_tx: ster_tx };
+        self.running.store(true, Ordering::Relaxed);
+        self.broadcast(ServerMessage::processing_status(
+            self.session.get_session_id(),
+            true,
+            self.follow_up_queue.len(),
+        ))
+        .await;
+
+        self.process_one_prompt(request, Some(&mut ster_rx)).await;
+
+        let mut waiting: VecDeque<String> = VecDeque::new();
+        {
+            let mut active = self.active_steer.lock().await;
+            *active = None;
+            while let Ok(content) = ster_rx.try_recv() {
+                waiting.push_back(content);
+            }
+        }
+        while let Some(content) = waiting.pop_front() {
+            if engine_cancel.is_cancelled() {
+                break;
+            }
+            let next = self.ster_request(content).await;
+            self.process_one_prompt(next, Some(&mut ster_rx)).await;
+        }
+
+        self.state = PromptState::Idle;
+        self.running.store(false, Ordering::Relaxed);
+    }
+
+    async fn ster_request(&self, content: String) -> PromptRequest {
+        let session_id = self.session.get_session_id().to_string();
+        let context = self.session.build_model_context().await;
+        PromptRequest {
+            completion: None,
+            content,
+            history: context.messages,
+            compacted_summary: context.summary.map(|summary| summary.text),
+            tx: super::alerts::fanout(&self.subscriber_map, &session_id),
+            cancel_token: CancellationToken::new(),
+            attachments: None,
+            supports_vision: false,
+            mode: PromptMode::Steer,
+            instructions: None,
+        }
+    }
+
     async fn process_one_prompt_inner(
         &mut self,
         request: PromptRequest,
-        steer_rx: Option<mpsc::UnboundedReceiver<String>>,
+        steer_rx: Option<&mut mpsc::UnboundedReceiver<String>>,
     ) {
         let _execution_guard = self
             .db
@@ -1474,6 +1508,70 @@ mod tests {
         assert_eq!(contents(&queue), vec!["first".to_string()]);
         assert!(discard_waiting("first", &mut queue));
         assert!(queue.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_ster_reaches_the_turn_that_is_running() {
+        let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
+        let (actor_tx, mut actor_rx) = mpsc::unbounded_channel();
+        let routed = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
+        let active_steer = Arc::new(tokio::sync::Mutex::new(None));
+        let _router = spawn_router(
+            prompt_rx,
+            actor_tx,
+            routed.clone(),
+            Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            active_steer.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        let (ster_tx, mut ster_rx) = mpsc::unbounded_channel();
+        *active_steer.lock().await = Some(ster_tx);
+
+        prompt_tx
+            .send(stered_request("take the other route"))
+            .expect("router alive");
+
+        let delivered = tokio::time::timeout(std::time::Duration::from_secs(5), ster_rx.recv())
+            .await
+            .expect("a ster must reach the running turn")
+            .expect("ster channel open");
+        assert_eq!(delivered, "take the other route");
+        assert!(
+            actor_rx.try_recv().is_err(),
+            "a delivered ster never becomes a second turn"
+        );
+        assert!(contents(&*routed.lock().await).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_ster_after_the_door_closes_leaves_the_channel_empty() {
+        let (prompt_tx, prompt_rx) = mpsc::unbounded_channel();
+        let (actor_tx, mut actor_rx) = mpsc::unbounded_channel();
+        let (ster_tx, mut ster_rx) = mpsc::unbounded_channel();
+        let active_steer = Arc::new(tokio::sync::Mutex::new(Some(ster_tx)));
+        let _router = spawn_router(
+            prompt_rx,
+            actor_tx,
+            Arc::new(tokio::sync::Mutex::new(VecDeque::new())),
+            Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            active_steer.clone(),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+
+        *active_steer.lock().await = None;
+        prompt_tx
+            .send(stered_request("after the door"))
+            .expect("router alive");
+
+        let forwarded = tokio::time::timeout(std::time::Duration::from_secs(5), actor_rx.recv())
+            .await
+            .expect("a closed door must not swallow the ster")
+            .expect("actor channel open");
+        assert_eq!(forwarded.content, "after the door");
+        assert!(
+            ster_rx.try_recv().is_err(),
+            "the turn that finished drains nothing"
+        );
     }
 
     #[tokio::test]

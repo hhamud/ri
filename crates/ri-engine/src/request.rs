@@ -13,7 +13,7 @@ pub struct Attachment {
 
 pub use ri_sdk::engine_event::EngineEvent;
 
-pub struct PromptExecutionRequest {
+pub struct PromptExecutionRequest<'a> {
     pub prompt: String,
     pub history: Vec<ChatMessageWrapper>,
     pub compacted_summary: Option<String>,
@@ -33,5 +33,5 @@ pub struct PromptExecutionRequest {
     pub thinking_level: Option<ri_sdk::config::ThinkingLevel>,
     pub event_tx: mpsc::UnboundedSender<EngineEvent>,
     pub cancel_token: CancellationToken,
-    pub steer_rx: Option<mpsc::UnboundedReceiver<String>>,
+    pub steer_rx: Option<&'a mut mpsc::UnboundedReceiver<String>>,
 }

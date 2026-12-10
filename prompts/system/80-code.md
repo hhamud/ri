@@ -21,7 +21,9 @@ the test pass.
   `None, None, None` at a call site, a `String` that carries a mode: each is a state the
   compiler cannot check and a runtime check somebody will forget.
 - No sentinel values. Once `0` can mean "unknown", the next caller does arithmetic on it.
-  Make "unknown" an `Option` or a type of its own.
+  Make "unknown" an `Option` or a type of its own. An empty `String` or an empty collection is
+  the same sentinel: when a function has to ask whether its argument is empty, the parameter is
+  `Option<&str>` or `Option<&[T]>` and absence is `None`.
 - A failure is a variant decided where the cause is known, carrying its own data. Not
   `Result<T, &'static str>`, not `Result<T, String>` for a caller that has to branch, and
   never a message parsed back into meaning. Strings are for the human reading them.
