@@ -6,7 +6,7 @@ use ri_sdk::protocol::{
 
 use super::super::{RiApp, bind_app_keys};
 use crate::platform::config::BootstrapConfig;
-use crate::state::{AppPage, ChatAction, PROJECTS_LIST_KEY};
+use crate::state::{AppPage, ChatAction};
 use crate::transport::{TransportEvent, TransportHandle};
 
 fn workspace(id: &str, name: &str, description: &str) -> WorkspaceSummary {
@@ -150,30 +150,28 @@ fn active_session(app: &Entity<RiApp>, cx: &mut VisualTestContext) -> Option<Str
     cx.read_entity(app, |app, _| app.state.active_session_id.clone())
 }
 
+fn open_github(cx: &mut VisualTestContext) {
+    click(cx, "new-menu");
+    click(cx, "menu-new-github");
+}
+
 #[gpui::test]
 fn p1_choosing_a_workspace_filters_its_sessions(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
     assert!(mounted(cx, "sess-a") && mounted(cx, "sess-b") && mounted(cx, "sess-g"));
     desktop.transport.take_recorded();
-    click(cx, "all-projects");
-    click(cx, "choose-proj-b");
+
+    click(cx, "rail-proj-b");
     assert_eq!(
         active_workspace(&desktop.app, cx).as_deref(),
         Some("proj-b")
     );
     assert!(workspace_commands(&desktop.transport).is_empty());
-    let collapsed = cx.read_entity(&desktop.app, |app, _| {
-        app.state.collapsed_workspaces.clone()
-    });
-    assert!(!collapsed.contains(PROJECTS_LIST_KEY));
-    assert!(!collapsed.contains("proj-b"));
     assert!(mounted(cx, "sess-b"));
     assert!(!mounted(cx, "sess-a") && !mounted(cx, "sess-g"));
 
-    click(cx, "all-projects");
-    desktop.transport.take_recorded();
-    click(cx, "choose-general");
+    click(cx, "rail-general");
     assert_eq!(
         active_workspace(&desktop.app, cx).as_deref(),
         Some("general")
@@ -189,12 +187,27 @@ fn p1_choosing_a_workspace_filters_its_sessions(cx: &mut TestAppContext) {
             session_id: "sess-b".into(),
         },
     );
-    click(cx, "all-projects");
-    click(cx, "choose-proj-b");
-    assert_eq!(active_session(&desktop.app, cx).as_deref(), Some("sess-b"));
+    dispatch(
+        &desktop.app,
+        cx,
+        ChatAction::SetActiveWorkspace { workspace_id: None },
+    );
+    click(cx, "rail-proj-b");
+    assert_eq!(
+        active_session(&desktop.app, cx).as_deref(),
+        Some("sess-b"),
+        "a session of the chosen workspace stays put"
+    );
     assert_eq!(
         cx.read_entity(&desktop.app, |app, _| app.state.sessions.len()),
         3
+    );
+
+    click(cx, "rail-general");
+    assert_eq!(
+        active_session(&desktop.app, cx),
+        None,
+        "a session of another workspace is dropped from the column"
     );
 
     dispatch(
@@ -204,60 +217,27 @@ fn p1_choosing_a_workspace_filters_its_sessions(cx: &mut TestAppContext) {
             session_id: "sess-a".into(),
         },
     );
-    click(cx, "all-projects");
-    click(cx, "choose-proj-b");
+    click(cx, "rail-proj-b");
     assert_eq!(active_session(&desktop.app, cx), None);
     assert_eq!(
         cx.read_entity(&desktop.app, |app, _| app.state.sessions.len()),
         3
     );
-}
 
-#[gpui::test]
-fn p2_chevron_only_collapses(cx: &mut TestAppContext) {
-    let (desktop, cx) = boot(cx);
-    load(&desktop, cx);
-    dispatch(
-        &desktop.app,
-        cx,
-        ChatAction::SetActiveWorkspace {
-            workspace_id: Some("proj-a".into()),
-        },
-    );
-    dispatch(
-        &desktop.app,
-        cx,
-        ChatAction::SetActiveSession {
-            session_id: "sess-a".into(),
-        },
-    );
-    click(cx, "all-projects");
-    desktop.transport.take_recorded();
-    click(cx, "toggle-proj-b");
+    click(cx, "rail-proj-b");
     assert_eq!(
-        active_workspace(&desktop.app, cx).as_deref(),
-        Some("proj-a")
+        active_workspace(&desktop.app, cx),
+        None,
+        "the selected badge opens the column back up to every workspace"
     );
-    assert_eq!(active_session(&desktop.app, cx).as_deref(), Some("sess-a"));
-    let collapsed = cx.read_entity(&desktop.app, |app, _| {
-        app.state.collapsed_workspaces.clone()
-    });
-    assert!(collapsed.contains("proj-b"));
-    assert!(collapsed.contains(PROJECTS_LIST_KEY));
-    assert!(workspace_commands(&desktop.transport).is_empty());
-    click(cx, "toggle-proj-b");
-    let collapsed = cx.read_entity(&desktop.app, |app, _| {
-        app.state.collapsed_workspaces.clone()
-    });
-    assert!(!collapsed.contains("proj-b"));
+    assert!(mounted(cx, "sess-a") && mounted(cx, "sess-b") && mounted(cx, "sess-g"));
 }
 
 #[gpui::test]
-fn p3_session_list_keeps_a_choice_until_a_session_is_active(cx: &mut TestAppContext) {
+fn p3_the_rail_keeps_a_choice_until_a_session_is_active(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "all-projects");
-    click(cx, "choose-proj-b");
+    click(cx, "rail-proj-b");
     dispatch(
         &desktop.app,
         cx,
@@ -295,8 +275,8 @@ fn p3_session_list_keeps_a_choice_until_a_session_is_active(cx: &mut TestAppCont
 fn p4_snapshot_chooses_the_workspace(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "all-projects");
-    assert!(mounted(cx, "choose-proj-a"));
+    assert!(mounted(cx, "rail-proj-a"));
+    assert!(!mounted(cx, "rail-proj-c"));
     push(
         &desktop,
         cx,
@@ -320,9 +300,6 @@ fn p4_snapshot_chooses_the_workspace(cx: &mut TestAppContext) {
         active_workspace(&desktop.app, cx).as_deref(),
         Some("proj-c")
     );
-    assert!(!cx.read_entity(&desktop.app, |app, _| {
-        app.state.collapsed_workspaces.contains(PROJECTS_LIST_KEY)
-    }));
     push(
         &desktop,
         cx,
@@ -337,6 +314,7 @@ fn p4_snapshot_chooses_the_workspace(cx: &mut TestAppContext) {
         active_workspace(&desktop.app, cx).as_deref(),
         Some("proj-c")
     );
+    assert!(mounted(cx, "rail-proj-c"));
     assert_eq!(active_session(&desktop.app, cx), None);
     push(
         &desktop,
@@ -383,7 +361,6 @@ fn set_github_search(desktop: &Desktop, cx: &mut VisualTestContext, text: &str) 
 fn p5_github_field_sends_only_an_accepted_spec(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "all-projects");
     push(
         &desktop,
         cx,
@@ -392,7 +369,7 @@ fn p5_github_field_sends_only_an_accepted_spec(cx: &mut TestAppContext) {
         }),
     );
     desktop.transport.take_recorded();
-    click(cx, "github-project");
+    open_github(cx);
     assert!(cx.read_entity(&desktop.app, |app, _| app.state.github_clone_open));
     assert_eq!(
         workspace_commands(&desktop.transport),
@@ -442,7 +419,7 @@ fn p5_github_field_sends_only_an_accepted_spec(cx: &mut TestAppContext) {
         AppPage::Chat
     );
     assert!(file_lists(&desktop.transport).is_empty());
-    click(cx, "github-project");
+    open_github(cx);
     push(
         &desktop,
         cx,
@@ -517,33 +494,13 @@ fn p5_github_field_sends_only_an_accepted_spec(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn p6_marked_workspace_has_no_push_control(cx: &mut TestAppContext) {
-    let (desktop, cx) = boot(cx);
-    load(&desktop, cx);
-    dispatch(
-        &desktop.app,
-        cx,
-        ChatAction::WorkspaceUpsert {
-            workspace: workspace("proj-c", "acme/widgets", "github:acme/widgets"),
-        },
-    );
-    desktop.transport.take_recorded();
-    assert!(!mounted(cx, "push-active"));
-    click(cx, "all-projects");
-    assert!(!mounted(cx, "push-proj-c"));
-    assert!(!mounted(cx, "push-proj-a"));
-    assert!(workspace_commands(&desktop.transport).is_empty());
-}
-
-#[gpui::test]
 fn p7_add_github_opens_the_approval_page(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     load(&desktop, cx);
-    click(cx, "all-projects");
     assert!(!mounted(cx, "github-add"));
     desktop.transport.take_recorded();
-    click(cx, "github-project");
-    click(cx, "github-project");
+    open_github(cx);
+    open_github(cx);
     assert!(!cx.read_entity(&desktop.app, |app, _| app.state.github_clone_open));
     assert_eq!(
         workspace_commands(&desktop.transport),
@@ -578,7 +535,7 @@ fn p7_add_github_opens_the_approval_page(cx: &mut TestAppContext) {
     assert!(!mounted(cx, "github-login-code"));
     assert!(!cx.read_entity(&desktop.app, |app, _| app.state.github_clone_open));
     desktop.transport.take_recorded();
-    click(cx, "github-project");
+    open_github(cx);
     assert_eq!(
         workspace_commands(&desktop.transport),
         vec!["start-github-login".to_string()]

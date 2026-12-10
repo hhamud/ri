@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · left panel · variant C — today's panel, four fixes</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">left panel redesign</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html">Overview</a>
+      <a href="variant-a.html">A · Live sections</a>
+      <a href="variant-b.html">B · Rail</a>
+      <a href="variant-c.html" aria-current="page">C · Small patch</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <div class="lede">
+    <p><strong>Today's panel with four targeted fixes.</strong> Both modes, the day grouping and the 242px drawer stay exactly as they ship; the patch moves the three creation rows into the header menu, puts a running dot and session count on every section head, and adds one cross-workspace banner plus a ready marker.</p>
+  </div>
+
+  <div class="stage">
+    <div class="window">
+      <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+
+      <aside class="drawer">
+
+        <div class="dhead">
+          <span class="mark">RI</span>
+          <span class="dtitle">ri</span>
+          <span class="spacer"></span>
+          <button class="iconbtn" title="Previous session"><span class="ic" data-ic="chevron-left" data-size="16"></span></button>
+          <button class="iconbtn" title="Search sessions (⌘K)"><span class="ic" data-ic="search" data-size="16"></span></button>
+          <button class="newbtn" data-menu-toggle="new-menu" aria-expanded="false" title="New…">
+            <span class="ic" data-ic="plus" data-size="16"></span>
+            <span class="ic caret" data-ic="chevron-down" data-size="10"></span>
+          </button>
+
+          <div class="menu" id="new-menu" data-menu="new-menu" hidden style="top:52px;right:8px">
+            <button class="mrow"><span class="ic" data-ic="plus" data-size="12"></span>Session<span class="kbd">⌘N</span></button>
+            <button class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session<span class="kbd">⌘⇧F</span></button>
+            <div class="msep"></div>
+            <div class="mlabel">Add a workspace</div>
+            <button class="mrow"><span class="ic" data-ic="folder-plus" data-size="12"></span>New workspace…<span class="kbd">⌘⇧N</span></button>
+            <button class="mrow"><span class="ic" data-ic="git-branch" data-size="12"></span>From GitHub repository…</button>
+            <button class="mrow"><span class="ic" data-ic="globe" data-size="12"></span>Over SSH…</button>
+            <div class="msep"></div>
+            <button class="mrow"><span class="ic" data-ic="settings" data-size="12"></span>Manage workspaces…</button>
+          </div>
+        </div>
+
+        <button class="newrow" title="Switch to ri's sessions, grouped by day">
+          <span class="ic" data-ic="folder-open" data-size="14"></span>
+          <span>All projects</span>
+          <span class="ic caret" data-ic="chevron-down" data-size="12"></span>
+        </button>
+
+        <div class="kicker">Projects</div>
+
+        <div class="dsearch">
+          <span class="ic" data-ic="search" data-size="12"></span>
+          <input type="text" placeholder="Search sessions" aria-label="Search sessions">
+          <span class="kbd">⌘K</span>
+        </div>
+
+        <div class="banner" title="Only shown while another workspace is running a session">
+          <span class="live"></span>
+          <span>1 running in acme-web</span>
+          <span class="spacer"></span>
+          <span class="muted">jump</span>
+        </div>
+
+        <div class="dlist">
+
+          <section class="ws" data-open="1" data-active="true" data-ws="ri">
+            <div class="wshead" data-toggle-section>
+              <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+              <span class="badge">R</span>
+              <span class="wsname">ri</span>
+              <span class="live" title="1 running"></span>
+              <div class="wsmeta">
+                <span class="wscount">3</span>
+                <span class="wsacts">
+                  <button class="iconbtn" title="New session in ri"><span class="ic" data-ic="plus" data-size="12"></span></button>
+                  <button class="iconbtn" title="Workspace actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </span>
+              </div>
+            </div>
+            <div class="wspath">~/code/ri</div>
+            <div class="wsrows">
+              <div class="row is-sel">
+                <span class="dot run"></span>
+                <span class="col">
+                  <span class="ttl">Redesign the workspace panel</span>
+                  <span class="meta"><span>Running</span><span class="sep">·</span><span>34 messages</span><span class="sep">·</span><span class="when">2m</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+              <div class="kids">
+                <div class="row">
+                  <span class="dot run"></span>
+                  <span class="col">
+                    <span class="ttl">Mockup: live sections</span>
+                    <span class="meta"><span>Running</span><span class="sep">·</span><span>6 messages</span><span class="sep">·</span><span class="when">now</span></span>
+                  </span>
+                </div>
+                <div class="row">
+                  <span class="dot"></span>
+                  <span class="col">
+                    <span class="ttl">Mockup: rail variant</span>
+                    <span class="meta"><span>4 messages</span><span class="sep">·</span><span class="when">8m</span></span>
+                  </span>
+                </div>
+              </div>
+              <div class="row">
+                <span class="dot"></span>
+                <span class="col">
+                  <span class="ttl">Find a Rust 1.98+ toolchain on PATH</span>
+                  <span class="meta"><span>12 messages</span><span class="sep">·</span><span class="when">3h</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+              <div class="row">
+                <span class="dot"></span>
+                <span class="col">
+                  <span class="ttl">Report the real working-tree diff</span>
+                  <span class="meta"><span>8 messages</span><span class="sep">·</span><span class="when">yday</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="ws" data-open="1" data-ws="acme-web">
+            <div class="wshead" data-toggle-section>
+              <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+              <span class="badge">A</span>
+              <span class="wsname">acme-web</span>
+              <span class="live" title="1 running"></span>
+              <div class="wsmeta">
+                <span class="wscount">2</span>
+                <span class="wsacts">
+                  <button class="iconbtn" title="New session in acme-web"><span class="ic" data-ic="plus" data-size="12"></span></button>
+                  <button class="iconbtn" title="Workspace actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </span>
+              </div>
+            </div>
+            <div class="wspath">~/code/acme-web</div>
+            <div class="wsrows">
+              <div class="row">
+                <span class="dot run"></span>
+                <span class="col">
+                  <span class="ttl">Postgres migration dry run</span>
+                  <span class="meta"><span>Running</span><span class="sep">·</span><span>5 messages</span><span class="sep">·</span><span class="when">now</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+              <div class="row">
+                <span class="dot done"></span>
+                <span class="col">
+                  <span class="ttl">Tighten the checkout form</span>
+                  <span class="meta"><span class="tag">ready</span><span>21 messages</span><span class="sep">·</span><span class="when">4h</span></span>
+                </span>
+                <div class="rowacts">
+                  <button class="iconbtn" title="Pin session"><span class="ic" data-ic="pin" data-size="12"></span></button>
+                  <button class="iconbtn" title="Session actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="ws" data-open="0" data-ws="acme-api">
+            <div class="wshead" data-toggle-section>
+              <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+              <span class="badge">A</span>
+              <span class="wsname">acme-api</span>
+              <div class="wsmeta">
+                <span class="wscount">1</span>
+                <span class="wsacts">
+                  <button class="iconbtn" title="New session in acme-api"><span class="ic" data-ic="plus" data-size="12"></span></button>
+                  <button class="iconbtn" title="Workspace actions"><span class="ic" data-ic="more-horizontal" data-size="12"></span></button>
+                </span>
+              </div>
+            </div>
+            <div class="wspath">~/code/acme-api</div>
+            <div class="wsrows">
+              <div class="row">
+                <span class="dot"></span>
+                <span class="col">
+                  <span class="ttl">Rate limit the public endpoints</span>
+                  <span class="meta"><span>9 messages</span><span class="sep">·</span><span class="when">Mar 4</span></span>
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <div class="rule"></div>
+          <div class="arch">
+            <span class="ic chev" data-ic="chevron-right" data-size="12"></span>
+            Archived
+            <span class="n">3</span>
+          </div>
+        </div>
+
+        <div class="dfoot">
+          <span class="label">Local workspace</span>
+          <span class="spacer"></span>
+          <span class="branch"><span class="ic" data-ic="git-branch" data-size="12"></span><span class="ref">ri/session-6db3</span></span>
+          <button class="iconbtn" title="Settings"><span class="ic" data-ic="settings" data-size="14"></span></button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="mhead">
+          <span class="title">Redesign the workspace panel</span>
+          <span class="crumb">ri</span>
+          <span class="spacer"></span>
+          <span class="chip">Opus 4.5</span>
+          <span class="chip">High</span>
+          <button class="iconbtn" title="More"><span class="ic" data-ic="more-horizontal" data-size="16"></span></button>
+        </div>
+        <div class="mbody">
+          <div class="q">Keep the two modes for now. Stop spending three rows on new workspace / SSH / GitHub, and show me which workspace has something running without opening it.</div>
+          <div class="line w88"></div>
+          <div class="line w72"></div>
+          <span class="toolcard"><span class="ic" data-ic="file-code" data-size="13"></span>views/sessions/rows.rs<span class="add">+42</span><span class="del">−18</span></span>
+          <div class="line w54"></div>
+        </div>
+        <div class="composer">
+          <div class="cbox">Ask ri anything<span class="kbd">⌘↵</span><span class="send"><span class="ic" data-ic="send" data-size="14"></span></span></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Variant C — today's panel, four fixes</h2>
+    <div>
+      <ul>
+        <li><b>One dropdown, three rows gone.</b> The header <code>＋</code> holds Session, Full computer session, and under an "Add a workspace" label: New workspace…, From GitHub repository…, Over SSH…. The three full-width rows (New workspace, Add over SSH, Add repository) leave the list.</li>
+        <li><b>Running dot and count on section heads.</b> The count was already there; the green dot says a session in that section is live, open or collapsed. The "1 running in acme-web" banner above the list says the same thing for another workspace while you are scoped to ri.</li>
+        <li><b>Sticky section heads.</b> The name and count stay on screen while that workspace's rows scroll.</li>
+        <li><b>Ready marker.</b> A ring dot and a <code>ready</code> tag on "Tighten the checkout form": finished, not read yet.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>Both modes.</b> "All projects" is still a row under the header, and it still switches to ri's sessions grouped by day.</li>
+        <li><b>Day grouping</b> in one-workspace mode, where it is the only grouping that carries information.</li>
+        <li><b>The creation dropdown holds creation only</b>: no pin, archive or delete inside it.</li>
+        <li><b>No resizable drawer.</b> 242px, as today, with the sessions list keeping its 8px gutters.</li>
+        <li><b>No per-section new-session button</b> in the header, so the header keeps a single <code>＋</code>.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>Tracking still breaks in day mode.</b> Scoped to ri, only the banner tells you acme-web is running, and it says nothing about which session or how long.</li>
+        <li><b>The mode is still a sentinel key</b> in <code>collapsed_workspaces</code>, so mode and collapse state stay in one map that has to be decoded.</li>
+        <li><b>The <code>＋</code> ambiguity only partly goes.</b> The header <code>＋</code> opens a menu; a section <code>＋</code> starts a session in that workspace.</li>
+        <li><b>One more persistent row.</b> The banner costs about 30px above the sections whenever another workspace runs something.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="states">
+    <div class="statecard">
+      <div class="label">One dropdown in place of the three "＋" rows</div>
+      <div class="mini">
+        <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
+          <div class="dhead mini">
+            <span class="mark">RI</span><span class="dtitle">ri</span>
+          </div>
+          <div class="menu" style="position:static;min-width:0;margin:8px 8px 12px">
+            <div class="mrow"><span class="ic" data-ic="plus" data-size="12"></span>Session<span class="kbd">⌘N</span></div>
+            <div class="mrow"><span class="ic" data-ic="shield-check" data-size="12"></span>Full computer session<span class="kbd">⌘⇧F</span></div>
+            <div class="msep"></div>
+            <div class="mlabel">Add a workspace</div>
+            <div class="mrow"><span class="ic" data-ic="folder-plus" data-size="12"></span>New workspace…<span class="kbd">⌘⇧N</span></div>
+            <div class="mrow"><span class="ic" data-ic="git-branch" data-size="12"></span>From GitHub repository…</div>
+            <div class="mrow"><span class="ic" data-ic="globe" data-size="12"></span>Over SSH…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">Today's panel, for comparison</div>
+      <div class="mini">
+        <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
+          <div class="dhead mini">
+            <span class="mark">RI</span><span class="dtitle">ri</span>
+          </div>
+          <button class="newrow"><span class="ic" data-ic="plus" data-size="14"></span>New workspace</button>
+          <button class="newrow"><span class="ic" data-ic="plus" data-size="14"></span>Add over SSH</button>
+          <button class="newrow"><span class="ic" data-ic="plus" data-size="14"></span>Add repository</button>
+          <div class="kicker">Projects</div>
+          <div class="dlist">
+            <section class="ws" data-open="1">
+              <div class="wshead">
+                <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+                <span class="badge">A</span>
+                <span class="wsname">acme-web</span>
+                <div class="wsmeta">
+                  <span class="wscount">2</span>
+                </div>
+              </div>
+              <div class="wspath">~/code/acme-web</div>
+              <div class="wsrows">
+                <div class="row">
+                  <span class="dot run"></span>
+                  <span class="col">
+                    <span class="ttl">Postgres migration dry run</span>
+                    <span class="meta"><span>Running</span><span class="sep">·</span><span class="when">now</span></span>
+                  </span>
+                </div>
+                <div class="row">
+                  <span class="dot"></span>
+                  <span class="col">
+                    <span class="ttl">Tighten the checkout form</span>
+                    <span class="meta"><span>21 messages</span><span class="sep">·</span><span class="when">4h</span></span>
+                  </span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">Patch 3: running dot on a collapsed section</div>
+      <div class="mini">
+        <div class="drawer" style="width:100%;flex:1 1 auto;border-right:0">
+          <div class="dhead mini">
+            <span class="mark">RI</span><span class="dtitle">ri</span>
+          </div>
+          <div class="kicker">Projects</div>
+          <div class="dlist">
+            <section class="ws" data-open="0">
+              <div class="wshead">
+                <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+                <span class="badge">R</span>
+                <span class="wsname">ri</span>
+                <span class="live" title="1 running"></span>
+                <div class="wsmeta">
+                  <span class="wscount">3</span>
+                </div>
+              </div>
+            </section>
+            <section class="ws" data-open="0">
+              <div class="wshead">
+                <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+                <span class="badge">A</span>
+                <span class="wsname">acme-web</span>
+                <span class="live" title="1 running"></span>
+                <div class="wsmeta">
+                  <span class="wscount">2</span>
+                </div>
+              </div>
+            </section>
+            <section class="ws" data-open="0">
+              <div class="wshead">
+                <span class="ic chev" data-ic="chevron-down" data-size="12"></span>
+                <span class="badge">A</span>
+                <span class="wsname">acme-api</span>
+                <div class="wsmeta">
+                  <span class="wscount">1</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

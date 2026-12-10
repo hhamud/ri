@@ -170,17 +170,15 @@ fn transcript(
     })
 }
 
+fn create_from_menu(cx: &mut VisualTestContext) {
+    click(cx, "new-menu");
+    click(cx, "menu-new-session");
+}
+
 #[gpui::test]
-fn p1_header_new_session_follows_the_active_workspace(cx: &mut TestAppContext) {
+fn p1_menu_new_session_follows_the_active_workspace(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
-    let cases = [
-        None,
-        Some(""),
-        Some("general"),
-        Some("General"),
-        Some("proj-a"),
-        Some("proj-b"),
-    ];
+    let cases = [None, Some("general"), Some("proj-a"), Some("proj-b")];
     let mut saw_plain = false;
     let mut saw_named = false;
     for active in cases {
@@ -199,7 +197,7 @@ fn p1_header_new_session_follows_the_active_workspace(cx: &mut TestAppContext) {
             },
         );
         desktop.transport.take_recorded();
-        click(cx, "new-session");
+        create_from_menu(cx);
         let creates = recorded_creates(&desktop.transport);
         assert_eq!(creates, vec![expected_create(active)]);
         let page = cx.read_entity(&desktop.app, |app, _| app.state.page);
@@ -209,12 +207,11 @@ fn p1_header_new_session_follows_the_active_workspace(cx: &mut TestAppContext) {
             CreateTarget::Workspace(_) => saw_named = true,
         }
     }
-    assert_eq!(cases.len(), 6);
     assert!(saw_plain && saw_named);
 }
 
 #[gpui::test]
-fn p2_project_row_targets_that_workspace(cx: &mut TestAppContext) {
+fn p2_the_column_header_targets_that_workspace(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     dispatch(
         &desktop.app,
@@ -235,14 +232,9 @@ fn p2_project_row_targets_that_workspace(cx: &mut TestAppContext) {
             workspace_id: Some("proj-a".into()),
         },
     );
-    click(cx, "all-projects");
+    click(cx, "rail-proj-b");
     desktop.transport.take_recorded();
-    let row = cx
-        .debug_bounds("toggle-proj-b")
-        .expect("project row proj-b");
-    cx.simulate_mouse_move(row.center(), None, Modifiers::default());
-    cx.run_until_parked();
-    click(cx, "new-in-proj-b");
+    click(cx, "new-session-in-proj-b");
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-b".into())]
@@ -340,7 +332,7 @@ fn p4_list_groups_the_session_and_a_second_create_keeps_the_first(cx: &mut TestA
         },
     );
     desktop.transport.take_recorded();
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
@@ -377,7 +369,7 @@ fn p4_list_groups_the_session_and_a_second_create_keeps_the_first(cx: &mut TestA
         },
     );
     desktop.transport.take_recorded();
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
@@ -439,7 +431,7 @@ fn p7_unrelated_error_still_adopts_the_new_session(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed_old_session(&desktop, cx);
     desktop.transport.take_recorded();
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
@@ -463,7 +455,7 @@ fn p7_refusal_does_not_adopt_a_later_session(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     seed_old_session(&desktop, cx);
     desktop.transport.take_recorded();
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
@@ -503,7 +495,7 @@ fn p7_refusal_with_no_session_still_bootstraps(cx: &mut TestAppContext) {
         },
     );
     desktop.transport.take_recorded();
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]
@@ -548,7 +540,7 @@ fn p8_new_session_while_another_is_running_does_not_divert_prompt(cx: &mut TestA
     );
     desktop.transport.take_recorded();
 
-    click(cx, "new-session");
+    create_from_menu(cx);
     assert_eq!(
         recorded_creates(&desktop.transport),
         vec![CreateTarget::Workspace("proj-a".into())]

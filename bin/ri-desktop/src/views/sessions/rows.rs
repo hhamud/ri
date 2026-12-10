@@ -1,21 +1,63 @@
 use super::*;
-use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
+use crate::callbacks::{ClickHandler, OutsidePress, RailMoveHandler, StrHandler};
+use crate::components::{MENU_WIDTH, MenuRow, click_away, menu_label, menu_row, menu_shell};
 use crate::theme::Frost;
-use std::rc::Rc;
+use gpui::deferred;
 
 mod session;
 pub(in crate::views::sessions) use session::{
     SessionGroupHandlers, SessionRowHandlers, account_row, session_group,
 };
 
+/// The keys the app actually binds for the menu's first row, and for a new
+/// workspace. Both are checked against `bind_app_keys`.
+const SESSION_KEYS: &str = "⌘N";
+const WORKSPACE_KEYS: &str = "⌘⇧N";
+
+pub(in crate::views::sessions) struct HeaderHandlers {
+    pub(in crate::views::sessions) on_menu: ClickHandler,
+    pub(in crate::views::sessions) on_close: ClickHandler,
+    pub(in crate::views::sessions) on_back: ClickHandler,
+    pub(in crate::views::sessions) on_new: ClickHandler,
+    pub(in crate::views::sessions) on_new_host: ClickHandler,
+    pub(in crate::views::sessions) on_new_workspace: ClickHandler,
+    pub(in crate::views::sessions) on_github: ClickHandler,
+    pub(in crate::views::sessions) on_ssh: ClickHandler,
+    pub(in crate::views::sessions) on_manage: ClickHandler,
+    pub(in crate::views::sessions) on_press_away: OutsidePress,
+}
+
+struct CreationHandlers {
+    on_new: ClickHandler,
+    on_new_host: ClickHandler,
+    on_new_workspace: ClickHandler,
+    on_github: ClickHandler,
+    on_ssh: ClickHandler,
+    on_manage: ClickHandler,
+}
+
 pub(super) fn drawer_header(
     theme: Theme,
-    on_new: ClickHandler,
-    on_close: ClickHandler,
-    on_back: ClickHandler,
+    frost: Frost,
+    open: bool,
+    allow_host: bool,
+    handlers: HeaderHandlers,
 ) -> impl IntoElement {
-    div()
+    let HeaderHandlers {
+        on_menu,
+        on_close,
+        on_back,
+        on_new,
+        on_new_host,
+        on_new_workspace,
+        on_github,
+        on_ssh,
+        on_manage,
+        on_press_away,
+    } = handlers;
+    click_away(open, on_press_away)
         .id("drawer-header")
+        .relative()
         .h(px(TITLEBAR_HEIGHT))
         .pl(px(TRAFFIC_LIGHT_CLEARANCE))
         .pr(px(12.))
@@ -66,26 +108,115 @@ pub(super) fn drawer_header(
         ))
         .child(
             div()
-                .id("new-session")
-                .debug_selector(|| "new-session".into())
-                .size(px(28.))
+                .id("new-menu")
+                .debug_selector(|| "new-menu".into())
+                .h(px(26.))
                 .flex_shrink_0()
-                .rounded(px(8.))
                 .flex()
                 .items_center()
-                .justify_center()
+                .gap(px(1.))
+                .px(px(4.))
+                .rounded(px(7.))
                 .text_color(theme.muted_foreground)
                 .cursor_pointer()
+                .when(open, |el| el.bg(theme.accent).text_color(theme.foreground))
                 .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
-                .on_click(move |e, w, cx| on_new(e, w, cx))
-                .child(icon_at(Icon::Plus, ICON_MD).text_color(theme.muted_foreground)),
+                .on_click(move |e, w, cx| on_menu(e, w, cx))
+                .child(icon_at(Icon::Plus, ICON_MD))
+                .child(icon_at(Icon::ChevronDown, ICON_SM)),
         )
+        .when(open, move |el| {
+            el.child(deferred(creation_menu(
+                theme,
+                frost,
+                allow_host,
+                CreationHandlers {
+                    on_new,
+                    on_new_host,
+                    on_new_workspace,
+                    on_github,
+                    on_ssh,
+                    on_manage,
+                },
+            )))
+        })
+}
+
+fn creation_menu(
+    theme: Theme,
+    frost: Frost,
+    allow_host: bool,
+    handlers: CreationHandlers,
+) -> impl IntoElement {
+    let CreationHandlers {
+        on_new,
+        on_new_host,
+        on_new_workspace,
+        on_github,
+        on_ssh,
+        on_manage,
+    } = handlers;
+    menu_shell("creation-menu", theme, frost, MENU_WIDTH)
+        .debug_selector(|| "creation-menu".into())
+        .absolute()
+        .top(px(TITLEBAR_HEIGHT - 6.))
+        .right(px(8.))
+        .child(menu_label(theme, "New"))
+        .child(menu_row(
+            theme,
+            MenuRow::action("menu-new-session", Icon::Plus, "New session").shortcut(SESSION_KEYS),
+            on_new,
+        ))
+        .when(allow_host, |el| {
+            el.child(menu_row(
+                theme,
+                MenuRow::action(
+                    "menu-new-host-session",
+                    Icon::ShieldCheck,
+                    "New full-computer session",
+                ),
+                on_new_host,
+            ))
+        })
+        .child(div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(theme.border))
+        .child(menu_label(theme, "Add a workspace"))
+        .child(menu_row(
+            theme,
+            MenuRow::action("menu-new-workspace", Icon::FolderPlus, "New workspace…")
+                .shortcut(WORKSPACE_KEYS),
+            on_new_workspace,
+        ))
+        .child(menu_row(
+            theme,
+            MenuRow::action(
+                "menu-new-github",
+                Icon::GitBranch,
+                "From GitHub repository…",
+            ),
+            on_github,
+        ))
+        .child(menu_row(
+            theme,
+            MenuRow::action("menu-new-ssh", Icon::Globe, "Over SSH…"),
+            on_ssh,
+        ))
+        .child(div().mx(px(4.)).my(px(3.)).h(px(1.)).bg(theme.border))
+        .child(menu_row(
+            theme,
+            MenuRow::action(
+                "menu-manage-workspaces",
+                Icon::Settings,
+                "Manage workspaces…",
+            ),
+            on_manage,
+        ))
 }
 
 pub(super) fn workspace_card(
     theme: Theme,
     state: &AppState,
-    on_toggle: StrHandler,
+    on_new_in: StrHandler,
+    on_switch: ClickHandler,
 ) -> impl IntoElement {
     let workspace = state
         .active_workspace_id
@@ -94,54 +225,121 @@ pub(super) fn workspace_card(
     let name = workspace
         .map(|workspace| workspace.name.trim())
         .filter(|name| !name.is_empty())
-        .unwrap_or("Workspace");
+        .unwrap_or("All workspaces");
     let path = workspace
         .map(|workspace| display_root(&workspace.root_dir))
         .filter(|path| !path.is_empty());
+    let letter = workspace.and_then(|workspace| project_letter(workspace.name.trim()));
+    let count = state
+        .sessions
+        .iter()
+        .filter(|session| session_in_active_list(session, state.active_workspace_id.as_deref()))
+        .count();
+    let running = match state.active_workspace_id.as_deref() {
+        Some(id) => workspace_running(&state.sessions, id),
+        None => state
+            .sessions
+            .iter()
+            .filter(|session| !session.is_archived && session.run_state.is_running())
+            .count(),
+    };
+    // The head says what is happening, not how many rows there are: a running
+    // count is the one number you cannot get by glancing at the list.
+    let hint = if running > 0 {
+        format!("{running} running")
+    } else {
+        count.to_string()
+    };
+    let new_in = workspace.map(|workspace| workspace.id.clone());
     div()
         .px(px(12.))
         .pt(px(10.))
-        .pb(px(8.))
+        .pb(px(6.))
         .child(
             div()
-                .mx(px(10.))
-                .mb(px(9.))
-                .font_family(FONT_SANS)
-                .text_size(px(11.))
-                .text_color(theme.muted_foreground)
-                .child("Workspace"),
-        )
-        .child(
-            div()
-                .id("all-projects")
-                .debug_selector(|| "all-projects".into())
-                .mx(px(10.))
+                .id("workspace-scope")
+                .debug_selector(|| "workspace-scope".into())
+                .group("ws-title")
                 .flex()
                 .items_center()
-                .gap(px(7.))
+                .gap(px(6.))
+                .px(px(4.))
+                .py(px(2.))
+                .rounded(px(6.))
                 .cursor_pointer()
-                .on_click(move |event, window, cx| {
-                    on_toggle(PROJECTS_VIEW.to_string(), event, window, cx)
-                })
-                .child(icon_at(Icon::FolderOpen, ICON_SM).text_color(theme.muted_foreground))
+                .hover(|s| s.bg(theme.accent))
+                .on_click(move |e, w, cx| on_switch(e, w, cx))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
                         .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .font_family(FONT_SANS)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(13.))
-                        .text_color(theme.foreground)
-                        .child(name.to_string()),
-                ),
+                        .flex_1()
+                        .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(13.))
+                                .text_color(theme.foreground)
+                                .child(name.to_string()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(SECTION_LABEL))
+                        .text_color(theme.muted_foreground)
+                        .group_hover("ws-title", |s| s.opacity(0.))
+                        .child(hint),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(theme.muted_foreground)
+                        .child(icon_at(Icon::ChevronDown, ICON_SM)),
+                )
+                .when_some(new_in, |el, wid| {
+                    el.child(
+                        div()
+                            .id(format!("new-session-in-{wid}"))
+                            .debug_selector({
+                                let selector = format!("new-session-in-{wid}");
+                                move || selector
+                            })
+                            .size(px(22.))
+                            .flex_shrink_0()
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(0.)
+                            .group_hover("ws-title", |s| s.opacity(1.))
+                            .text_color(theme.muted_foreground)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
+                            .on_click({
+                                let cb = on_new_in;
+                                let id = wid.clone();
+                                move |e, w, cx| {
+                                    cx.stop_propagation();
+                                    cb(id.clone(), e, w, cx)
+                                }
+                            })
+                            .child(icon_at(Icon::Plus, ICON_SM)),
+                    )
+                }),
         )
         .when_some(path, |el, path| {
             el.child(
                 div()
-                    .mt(px(1.))
-                    .ml(px(31.))
-                    .mr(px(10.))
+                    .mt(px(2.))
+                    .ml(px(20.))
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
@@ -168,417 +366,277 @@ pub(super) fn display_root(root: &str) -> String {
     }
 }
 
-pub(super) fn projects_button(
+pub(in crate::views::sessions) struct RailHandlers {
+    pub(in crate::views::sessions) on_new_workspace: ClickHandler,
+    pub(in crate::views::sessions) on_settings: ClickHandler,
+    pub(in crate::views::sessions) on_choose: StrHandler,
+    pub(in crate::views::sessions) on_show_all: ClickHandler,
+    pub(in crate::views::sessions) on_move: RailMoveHandler,
+}
+
+/// A badge in flight. Doubles as the thing drawn under the pointer, so the drag
+/// shows the mark it is moving.
+#[derive(Clone)]
+pub(in crate::views::sessions) struct RailDrag {
+    from: usize,
+    mark: String,
     theme: Theme,
-    active: bool,
-    on_toggle: StrHandler,
-    on_new_workspace: ClickHandler,
+}
+
+impl Render for RailDrag {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .size(px(30.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(self.theme.foreground.opacity(0.24))
+            .bg(self.theme.card)
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(FONT_SANS)
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(11.))
+            .text_color(self.theme.foreground)
+            .child(self.mark.clone())
+    }
+}
+
+pub(super) fn workspace_rail(
+    theme: Theme,
+    frost: Frost,
+    state: &AppState,
+    handlers: RailHandlers,
 ) -> impl IntoElement {
+    let RailHandlers {
+        on_new_workspace,
+        on_settings,
+        on_choose,
+        on_show_all,
+        on_move,
+    } = handlers;
+    let active = state.active_workspace_id.clone();
+    let entries = state.rail_entries();
     div()
-        .id("all-projects")
-        .debug_selector(|| "all-projects".into())
-        .group("projects-row")
-        .mt(px(4.))
-        .mx(px(10.))
-        .mb(px(8.))
-        .px(px(8.))
-        .py(px(6.))
-        .rounded(px(8.))
+        .id("workspace-rail")
+        .debug_selector(|| "workspace-rail".into())
+        .w(px(RAIL_WIDTH))
+        .h_full()
+        .flex_shrink_0()
         .flex()
+        .flex_col()
         .items_center()
-        .gap(px(8.))
-        .text_color(theme.foreground)
-        .cursor_pointer()
-        .when(active, |el| el.bg(theme.secondary))
-        .hover(|s| s.bg(theme.accent))
-        .on_click({
-            let cb = on_toggle;
-            move |e, w, cx| cb(PROJECTS_VIEW.to_string(), e, w, cx)
-        })
-        .child(
-            icon_at(Icon::FolderOpen, ICON_MD)
-                .text_color(theme.foreground)
-                .flex_shrink_0(),
-        )
+        .gap(px(4.))
+        .py(px(8.))
+        .border_r_1()
+        .border_color(theme.sidebar_border)
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .font_family(FONT_SANS)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(13.))
-                .child("All projects"),
-        )
-        .child(
-            div()
-                .id("header-new-workspace")
-                .size(px(22.))
+                .id("rail-new-workspace")
+                .debug_selector(|| "rail-new-workspace".into())
+                .size(px(32.))
                 .flex_shrink_0()
-                .rounded(px(6.))
+                .rounded(px(9.))
+                .border_1()
+                .border_color(theme.sidebar_border)
                 .flex()
                 .items_center()
                 .justify_center()
-                .opacity(0.)
-                .group_hover("projects-row", |s| s.opacity(1.))
                 .text_color(theme.muted_foreground)
-                .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
-                .on_click({
-                    let cb = on_new_workspace;
-                    move |e, w, cx| {
-                        cx.stop_propagation();
-                        cb(e, w, cx);
-                    }
-                })
-                .child(icon_at(Icon::FolderPlus, ICON_SM).text_color(theme.muted_foreground)),
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
+                .on_click(move |e, w, cx| on_new_workspace(e, w, cx))
+                .child(icon_at(Icon::Plus, ICON_SM)),
+        )
+        .child(
+            div()
+                .h(px(1.))
+                .w(px(26.))
+                .my(px(1.))
+                .bg(theme.sidebar_border),
+        )
+        .children(
+            entries
+                .into_iter()
+                .enumerate()
+                .map(move |(index, (id, name))| {
+                    let running = workspace_running(&state.sessions, &id);
+                    let selected = active
+                        .as_deref()
+                        .is_some_and(|current| same_workspace(current, &id));
+                    let path = state
+                        .workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == id)
+                        .map(|workspace| display_root(&workspace.root_dir))
+                        .filter(|path| !path.is_empty());
+                    rail_badge(
+                        theme,
+                        frost,
+                        RailBadge {
+                            index,
+                            id,
+                            name,
+                            path,
+                            running,
+                            selected,
+                        },
+                        on_choose.clone(),
+                        on_show_all.clone(),
+                        on_move.clone(),
+                    )
+                }),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .id("rail-settings")
+                .debug_selector(|| "rail-settings".into())
+                .size(px(28.))
+                .flex_shrink_0()
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.muted_foreground)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
+                .on_click(move |e, w, cx| on_settings(e, w, cx))
+                .child(icon_at(Icon::Settings, ICON_MD)),
         )
 }
 
-pub(in crate::views::sessions) struct WorkspaceHandlers {
-    pub(in crate::views::sessions) on_select: StrHandler,
-    pub(in crate::views::sessions) on_pin: StrHandler,
-    pub(in crate::views::sessions) on_archive: StrHandler,
-    pub(in crate::views::sessions) on_unarchive: StrHandler,
-    pub(in crate::views::sessions) on_menu: StrHandler,
-    pub(in crate::views::sessions) on_request_delete: StrHandler,
-    pub(in crate::views::sessions) open_menu: Option<String>,
-    pub(in crate::views::sessions) collapsed_subagents: std::collections::HashSet<String>,
-    pub(in crate::views::sessions) on_new_in: StrHandler,
-    pub(in crate::views::sessions) on_agents: StrHandler,
-    pub(in crate::views::sessions) on_toggle: StrHandler,
-    pub(in crate::views::sessions) on_choose: StrHandler,
-    pub(in crate::views::sessions) on_toggle_subagents: StrHandler,
-    pub(in crate::views::sessions) on_press_away: OutsidePress,
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn workspace_block(
+fn rail_badge(
     theme: Theme,
     frost: Frost,
-    wid: String,
-    group: WorkspaceGroup,
-    is_collapsed: bool,
-    active: Option<String>,
-    now: DateTime<chrono::FixedOffset>,
-    handlers: WorkspaceHandlers,
+    badge: RailBadge,
+    on_choose: StrHandler,
+    on_show_all: ClickHandler,
+    on_move: RailMoveHandler,
 ) -> impl IntoElement {
-    let WorkspaceHandlers {
-        on_select,
-        on_pin,
-        on_archive,
-        on_unarchive,
-        on_menu,
-        on_request_delete,
-        open_menu,
-        collapsed_subagents,
-        on_new_in,
-        on_agents,
-        on_toggle,
-        on_choose,
-        on_toggle_subagents,
-        on_press_away,
-    } = handlers;
-    let name = group.name.clone();
-    let path = group.path.clone();
-    let count = group.sessions.len();
-    let folder = is_folder(&wid, &path);
-    let letter = project_letter(&name);
+    let RailBadge {
+        index,
+        id,
+        name,
+        path,
+        running,
+        selected,
+    } = badge;
+    let mark = rail_monogram(&name);
+    let drag = RailDrag {
+        from: index,
+        mark: mark.clone(),
+        theme,
+    };
+    let selector = format!("rail-{id}");
+    let label = name.clone();
     div()
-        .id(format!("ws-{wid}"))
-        .mb(px(2.))
+        .id(format!("rail-{id}"))
+        .debug_selector(move || selector.clone())
+        .relative()
+        .group("rail-badge")
+        .size(px(32.))
+        .flex_shrink_0()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(if selected {
+            theme.foreground.opacity(0.24)
+        } else {
+            theme.sidebar_border
+        })
+        .when(selected, |el| el.bg(theme.card))
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(if mark.chars().count() > 1 { 10. } else { 12. }))
+        .text_color(if selected {
+            theme.foreground
+        } else {
+            theme.muted_foreground
+        })
+        .cursor_pointer()
+        .aria_label(name)
+        .hover(|s| s.bg(theme.accent))
+        .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+        .can_drop(|_, _, _| true)
+        .on_drop({
+            let on_move = on_move.clone();
+            move |drag: &RailDrag, window, cx| on_move(drag.from, index, window, cx)
+        })
+        .on_click({
+            let choose = on_choose;
+            let show_all = on_show_all;
+            let wid = id.clone();
+            move |e, w, cx| {
+                cx.stop_propagation();
+                if selected {
+                    show_all(e, w, cx);
+                } else {
+                    choose(wid.clone(), e, w, cx);
+                }
+            }
+        })
+        .child(mark)
+        .when(running > 0, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .bottom(px(2.))
+                    .right(px(3.))
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(theme.success),
+            )
+        })
         .child(
             div()
-                .group("ws-row")
-                .w_full()
-                .h(px(32.))
+                .absolute()
+                .left(px(38.))
+                .top(px(-3.))
+                .w(px(150.))
                 .px(px(8.))
-                .rounded(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .hover(|s| s.bg(theme.accent))
+                .py(px(5.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.sidebar_border)
+                .bg(theme.surface_pop(frost))
+                .opacity(0.)
+                .group_hover("rail-badge", |s| s.opacity(1.))
+                .font_family(FONT_SANS)
+                .text_size(px(11.))
+                .text_color(theme.foreground)
                 .child(
                     div()
-                        .id(format!("toggle-{wid}"))
-                        .debug_selector({
-                            let selector = format!("toggle-{wid}");
-                            move || selector
-                        })
-                        .text_color(theme.muted_foreground)
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .on_click({
-                            let cb = on_toggle;
-                            let id = wid.clone();
-                            move |event, window, cx| cb(id.clone(), event, window, cx)
-                        })
-                        .child(
-                            icon_at(
-                                if is_collapsed {
-                                    Icon::ChevronRight
-                                } else {
-                                    Icon::ChevronDown
-                                },
-                                ICON_SM,
-                            )
-                            .text_color(theme.muted_foreground),
-                        ),
-                )
-                .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
-                .child(
-                    div()
-                        .id(format!("choose-{wid}"))
-                        .debug_selector({
-                            let selector = format!("choose-{wid}");
-                            move || selector
-                        })
-                        .flex_1()
-                        .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .font_family(FONT_SANS)
-                        .text_size(px(13.))
-                        .text_color(theme.foreground)
-                        .cursor_pointer()
-                        .on_click({
-                            let cb = on_choose;
-                            let id = wid.clone();
-                            move |event, window, cx| {
-                                cx.stop_propagation();
-                                cb(id.clone(), event, window, cx);
-                            }
-                        })
-                        .child(name.clone()),
+                        .child(label),
                 )
-                .child(
-                    div()
-                        .relative()
-                        .flex_shrink_0()
-                        .h(px(16.))
-                        .min_w(px(52.))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .child(
-                            div()
-                                .text_size(px(SECTION_LABEL))
-                                .text_color(theme.muted_foreground)
-                                .group_hover("ws-row", |s| s.opacity(0.))
-                                .child(count.to_string()),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .right_0()
-                                .top_0()
-                                .h_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(2.))
-                                .opacity(0.)
-                                .group_hover("ws-row", |s| s.opacity(1.))
-                                .child(hover_hit(
-                                    format!("agents-{wid}"),
-                                    theme,
-                                    {
-                                        let cb = on_agents;
-                                        let id = wid.clone();
-                                        Rc::new(move |e, w, cx| {
-                                            cx.stop_propagation();
-                                            cb(id.clone(), e, w, cx);
-                                        })
-                                    },
-                                    "Edit",
-                                ))
-                                .child(hover_hit(
-                                    format!("new-in-{wid}"),
-                                    theme,
-                                    {
-                                        let cb = on_new_in;
-                                        let id = wid.clone();
-                                        Rc::new(move |e, w, cx| {
-                                            cx.stop_propagation();
-                                            cb(id.clone(), e, w, cx);
-                                        })
-                                    },
-                                    "+",
-                                )),
-                        ),
-                ),
+                .when_some(path, |el, path| {
+                    el.child(
+                        div()
+                            .mt(px(1.))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .font_family(FONT_MONO)
+                            .text_size(px(9.))
+                            .text_color(theme.muted_foreground)
+                            .child(path),
+                    )
+                }),
         )
-        .when(!path.is_empty() && !is_collapsed, |el| {
-            el.child(
-                div()
-                    .px(px(8.))
-                    .pb(px(2.))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .font_family(FONT_MONO)
-                    .text_size(px(SECTION_LABEL))
-                    .text_color(theme.muted_foreground)
-                    .child(path),
-            )
-        })
-        .when(!folder && !is_collapsed, |el| {
-            el.child(
-                div()
-                    .px(px(8.))
-                    .pb(px(2.))
-                    .text_size(px(SECTION_LABEL))
-                    .text_color(theme.muted_foreground)
-                    .child("Chat only — add a folder for files"),
-            )
-        })
-        .when(!is_collapsed, |el| {
-            let row_workspace = name;
-            el.children(group.sessions.into_iter().map(move |nested| {
-                let collapsed = collapsed_subagents.contains(&nested.parent.session_id);
-                session_group(
-                    theme,
-                    frost,
-                    nested,
-                    Some(row_workspace.clone()),
-                    active.clone(),
-                    collapsed,
-                    now,
-                    SessionGroupHandlers {
-                        row: SessionRowHandlers {
-                            on_select: on_select.clone(),
-                            on_pin: on_pin.clone(),
-                            on_archive: on_archive.clone(),
-                            on_unarchive: on_unarchive.clone(),
-                            on_menu: on_menu.clone(),
-                            on_request_delete: on_request_delete.clone(),
-                            on_press_away: on_press_away.clone(),
-                        },
-                        on_toggle: on_toggle_subagents.clone(),
-                        open_menu: open_menu.clone(),
-                    },
-                )
-            }))
-        })
 }
 
-pub(super) fn new_session_top_row(theme: Theme, on_new: ClickHandler) -> impl IntoElement {
-    div().px(px(8.)).pt(px(6.)).pb(px(2.)).child(action_row(
-        theme,
-        "new-session-top",
-        14.,
-        icon_at(Icon::Plus, ICON_SM)
-            .text_color(theme.muted_foreground)
-            .debug_selector(|| "new-session-top-icon".into()),
-        "New session",
-        on_new,
-    ))
-}
-
-pub(super) fn new_host_session_row(theme: Theme, on_new_host: ClickHandler) -> impl IntoElement {
-    div().px(px(8.)).pb(px(2.)).child(
-        toned_action_row(
-            theme,
-            ActionTone::Destructive,
-            "new-host-session-top",
-            14.,
-            div()
-                .text_color(theme.destructive)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("⚡"),
-            "New Full Computer session",
-            on_new_host,
-        )
-        .text_color(theme.destructive),
-    )
-}
-
-pub(super) fn action_row(
-    theme: Theme,
-    id: &'static str,
-    inset: f32,
-    leading: impl IntoElement,
-    label: &'static str,
-    on_click: ClickHandler,
-) -> gpui::Stateful<gpui::Div> {
-    toned_action_row(
-        theme,
-        ActionTone::Accent,
-        id,
-        inset,
-        leading,
-        label,
-        on_click,
-    )
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ActionTone {
-    Accent,
-    Destructive,
-}
-
-fn toned_action_row(
-    theme: Theme,
-    tone: ActionTone,
-    id: &'static str,
-    inset: f32,
-    leading: impl IntoElement,
-    label: &'static str,
-    on_click: ClickHandler,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .w_full()
-        .h(px(32.))
-        .pl(px(inset))
-        .pr(px(8.))
-        .rounded(px(10.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .font_family(FONT_SANS)
-        .text_size(px(13.))
-        .text_color(theme.muted_foreground)
-        .cursor_pointer()
-        .hover(move |s| match tone {
-            ActionTone::Accent => s.bg(theme.accent).text_color(theme.foreground),
-            ActionTone::Destructive => s
-                .bg(theme.destructive.opacity(0.14))
-                .text_color(theme.destructive),
-        })
-        .on_click(move |event, window, cx| on_click(event, window, cx))
-        .child(leading)
-        .child(label)
-}
-
-pub(super) fn new_workspace_row(theme: Theme, on_new_workspace: ClickHandler) -> impl IntoElement {
-    action_row(
-        theme,
-        "new-workspace",
-        8.,
-        "+",
-        "New workspace",
-        on_new_workspace,
-    )
-    .mb(px(4.))
-}
-
-pub(super) fn ssh_row(theme: Theme, on_ssh: ClickHandler) -> impl IntoElement {
-    action_row(theme, "ssh-workspace", 8., "+", "Add over SSH", on_ssh).mb(px(4.))
-}
-
-pub(super) fn github_row(theme: Theme, on_github: ClickHandler) -> impl IntoElement {
-    action_row(
-        theme,
-        "github-project",
-        8.,
-        "+",
-        "Add repository",
-        on_github,
-    )
-    .mb(px(4.))
+/// Everything a badge draws, kept together because the rail builds one per slot
+/// and a bare argument list of six was already hard to read at the call site.
+struct RailBadge {
+    index: usize,
+    id: String,
+    name: String,
+    path: Option<String>,
+    running: usize,
+    selected: bool,
 }

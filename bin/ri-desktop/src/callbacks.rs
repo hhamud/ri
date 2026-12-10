@@ -29,6 +29,10 @@ pub type SessionAccessHandler = Rc<dyn Fn(SessionAccessPolicy, &ClickEvent, &mut
 pub type EditHandler = Rc<dyn Fn(String, usize, String, &ClickEvent, &mut Window, &mut App)>;
 pub type PathsHandler = Rc<dyn Fn(Vec<PathBuf>, &mut Window, &mut App)>;
 pub type NavHandler = Rc<dyn Fn(bool, &mut App)>;
+/// A rail badge dropped onto a slot: where it came from, where it landed.
+pub type RailMoveHandler = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
+/// A drag that is still moving: what the browser and drawer edges both take.
+pub type DragMoveHandler<T> = Rc<dyn Fn(&gpui::DragMoveEvent<T>, &mut Window, &mut App)>;
 pub type VerticalNavHandler = Rc<dyn Fn(i32, &str, &mut App) -> KeyHandled>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

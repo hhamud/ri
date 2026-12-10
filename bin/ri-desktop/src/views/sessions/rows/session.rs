@@ -24,6 +24,7 @@ pub(in crate::views::sessions) fn session_row(
     session: SessionSummaryData,
     workspace_name: Option<String>,
     selected: bool,
+    ready: bool,
     menu_open: bool,
     now: DateTime<chrono::FixedOffset>,
     handlers: SessionRowHandlers,
@@ -45,11 +46,9 @@ pub(in crate::views::sessions) fn session_row(
     let count = session.message_count;
     let running = session.run_state.is_running();
     let archived = session.is_archived;
-    let workspace = if archived {
-        workspace_name.as_deref()
-    } else {
-        None
-    };
+    // A scoped column passes no name, and an archived row always gets one, so
+    // the label follows the caller: the row never guesses at the scope.
+    let workspace = workspace_name.as_deref();
     let id = session.session_id.clone();
     let pin_id = format!("pin-{id}");
     let more_id = format!("more-{id}");
@@ -155,6 +154,7 @@ pub(in crate::views::sessions) fn session_row(
                     count,
                     running,
                     workspace,
+                    ready,
                     now,
                 )),
         )
@@ -381,6 +381,7 @@ pub(in crate::views::sessions) fn session_group(
     group: SessionGroup,
     workspace_name: Option<String>,
     active: Option<String>,
+    ready: bool,
     collapsed: bool,
     now: DateTime<chrono::FixedOffset>,
     handlers: SessionGroupHandlers,
@@ -411,6 +412,7 @@ pub(in crate::views::sessions) fn session_group(
         group.parent,
         workspace_name,
         selected,
+        ready,
         menu_open,
         now,
         SessionRowHandlers {
@@ -581,6 +583,7 @@ pub(in crate::views::sessions) fn child_session_row(
                     count,
                     running,
                     None,
+                    false,
                     now,
                 )),
         )

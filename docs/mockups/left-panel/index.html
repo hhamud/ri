@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · left panel redesign — overview</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">left panel redesign · mockups</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html" aria-current="page">Overview</a>
+      <a href="variant-a.html">A · Live sections</a>
+      <a href="variant-b.html">B · Rail</a>
+      <a href="variant-c.html">C · Small patch</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <div class="lede">
+    <p><strong>Three directions for the drawer.</strong> All three are static HTML at the app's real geometry — 242px drawer, 58px titlebar, the same colours from <code>theme/mod.rs</code> and the same lucide icons — so what you review is what the code would have to draw.</p>
+    <p>Light and Nord, menu states, collapsing and the drawer resize handle all work. Nothing in <code>crates/</code> or <code>bin/ri-desktop/</code> changed.</p>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="variant-a.html">
+      <span class="tagline">Alternative</span>
+      <h3>A · Live sections</h3>
+      <p>One list, grouped by workspace, always. The two modes disappear: scoping to a workspace is a picker, not a hidden sentinel. Sections with a running session open themselves, collapsed headers keep a green dot, and a "2 running" pill filters to live work.</p>
+      <span class="meta"><span>~1 redraw of the drawer</span><span>removes PROJECTS_LIST_KEY</span></span>
+    </a>
+    <a class="card" href="variant-b.html">
+      <span class="tagline">Chosen</span>
+      <h3>B · Workspace rail</h3>
+      <p>A 46px rail of workspace badges sits left of the session column, so every workspace and its activity is on screen at all times. The column underneath shows one workspace, day-grouped, exactly as today.</p>
+      <span class="meta"><span>costs 46px of width</span><span>two-letter rail badges</span><span>search, manager, ⌘1–⌘9</span></span>
+    </a>
+    <a class="card" href="variant-c.html">
+      <span class="tagline">Smallest diff</span>
+      <h3>C · Small patch</h3>
+      <p>Keep both modes and the day grouping. Replace the three creation rows with one dropdown, put running dots and counts on section headers, stick the headers, mark sessions that finished while you were away.</p>
+      <span class="meta"><span>4 files touched</span><span>tracking still breaks in day mode</span></span>
+    </a>
+  </div>
+
+  <div class="notes">
+    <div>
+      <h2>What the panel did before variant B</h2>
+      <ul>
+        <li>It draws one of two layouts, never both: the day-grouped view of the active workspace, or "All projects". The choice is a sentinel key stored in <code>collapsed_workspaces</code>, read by the drawer before it decides which layout to build.</li>
+        <li>In the workspace view, <code>session_in_active_list</code> drops every session outside the current workspace, so a run started in <code>acme-web</code> is invisible while you work in <code>ri</code>.</li>
+        <li>A workspace row shows one number — the total. It never says how many of those are running, and it looks identical whether or not work is happening inside.</li>
+        <li>Creating things costs five full-width rows: New session, New Full Computer session, New workspace, Add over SSH, Add repository. Three of them begin with a bare <code>+</code>.</li>
+        <li>A session row only names its workspace when it is archived, and the drawer is handed a search field it never renders: <code>let query = String::new()</code>.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What the redesign reads from the server</h2>
+      <ul>
+        <li><code>SessionSummaryData</code> already carries what the running signals need: <code>run_state</code>, <code>workspace_id</code>, <code>is_pinned</code>, <code>parent_session_id</code>.</li>
+        <li>The <code>ready</code> marker in A and C needs one new field: the time a run finished (<code>finished_at</code>) or the last time the user opened the session. B did not wait for it: the desktop notices <code>run_state</code> leaving running on a session that is not on screen.</li>
+        <li><code>WorkspaceSummary</code> has <code>session_count</code>, <code>open_todo_count</code> and <code>due_todo_count</code> but no order and no pin: a reorderable rail needs <code>position</code> on the workspace record.</li>
+        <li>The workspace picker in A wants the workspace kind (folder, chat-only, SSH, GitHub) to draw the right badge; today that is inferred from <code>is_folder(id, path)</code> and <code>ssh_command</code>. B's rail does not need it, so the helper went with this change.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Where this landed</h2>
+      <ul>
+        <li><strong>B shipped</strong>: the rail answers "what else is running" without a mode, and the column keeps the day headers that A gives up in the all-workspaces view.</li>
+        <li><strong>Everything the B page draws is in the app</strong>: an inline search field, grouped menu rows with real shortcuts, a workspace manager behind "Manage workspaces…", running counts in the scope head, hover names on rail badges, a ready chip on rows, drag-to-reorder for the rail, ⌘1–⌘9, and a draggable drawer edge.</li>
+        <li><strong>What is still open:</strong> the rail's order and the drawer's width live for the session only, because <code>preferences.json</code> has no field for either yet; deleting a workspace from the manager is not wired, though <code>delete_workspace</code> exists on the wire.</li>
+        <li>A's live sections stay the alternative if the workspace count drops back to four or so, where the rail's 46px costs more than it saves.</li>
+        <li>Both A and C wanted a scope value that is a real <code>Option&lt;WorkspaceId&gt;</code> instead of a magic string. B got that: <code>active_workspace_id</code> is the scope, and <code>None</code> is every workspace.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Open questions</h2>
+      <ul>
+        <li>Should the running pill filter the list, or is a visible dot on each header enough?</li>
+        <li>Does dropping day headers in the all-workspaces view lose anything you use? A brings them back as soon as you scope to one workspace.</li>
+        <li>Badge letters: resolved. The rail carries two letters (<code>AW</code>, <code>AA</code>) so workspaces that share an initial stay apart; the 16px chips on session rows keep one.</li>
+        <li>Should "Full computer session" stay one click away, or live inside the creation menu as it does in A and C?</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

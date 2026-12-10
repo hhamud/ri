@@ -275,6 +275,11 @@ pub const MIN_WINDOW_WIDTH: f32 = 480.0;
 pub const MIN_WINDOW_HEIGHT: f32 = 480.0;
 pub const NARROW_SHELL: f32 = 800.0;
 pub const SESSION_DRAWER_WIDTH: f32 = 242.0;
+/// How narrow and how wide the drawer's edge can be dragged.
+pub const DRAWER_MIN_WIDTH: f32 = 208.0;
+pub const DRAWER_MAX_WIDTH: f32 = 420.0;
+/// The drawer never grows past this much room for the conversation.
+pub const DRAWER_MIN_CHAT: f32 = 340.0;
 pub const FILES_COLUMN_WIDTH: f32 = 280.0;
 
 pub const EXECUTION_PANEL_WIDTH: f32 = 330.0;

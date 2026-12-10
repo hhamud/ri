@@ -1,4 +1,7 @@
 use super::*;
+use crate::state::DrawerWidth;
+use crate::theme::{DRAWER_MIN_CHAT, DRAWER_MIN_WIDTH};
+use crate::views::sessions::DrawerResizeDrag;
 use gpui::WeakEntity;
 
 impl RiApp {
@@ -23,14 +26,30 @@ impl RiApp {
                 let entity = entity.clone();
                 move |_, w, cx| {
                     entity
-                        .update(cx, |app, cx| app.new_session(&NewSession, w, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.new_session(&NewSession, w, cx)
+                        })
                         .ok();
                 }
             }),
             on_new_host: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.new_host_session(cx)).ok();
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.new_host_session(cx)
+                        })
+                        .ok();
+                }
+            }),
+            on_new_menu: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| app.dispatch(ChatAction::ToggleNewMenu, cx))
+                        .ok();
                 }
             }),
             on_close: Rc::new({
@@ -156,33 +175,28 @@ impl RiApp {
                 let entity = entity.clone();
                 move |_, window, cx| {
                     entity
-                        .update(cx, |app, cx| app.open_ssh_picker(window, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_ssh_picker(window, cx)
+                        })
                         .ok();
                 }
             }),
             on_new_workspace: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.open_dir_picker(cx)).ok();
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_dir_picker(cx)
+                        })
+                        .ok();
                 }
             }),
             on_agents: Rc::new({
                 let entity = entity.clone();
                 move |id, _, _, cx| {
                     entity.update(cx, |app, cx| app.edit_agents_md(id, cx)).ok();
-                }
-            }),
-            on_toggle_group: Rc::new({
-                let entity = entity.clone();
-                move |id, _, _, cx| {
-                    entity
-                        .update(cx, |app, cx| {
-                            app.dispatch(
-                                ChatAction::ToggleWorkspaceCollapsed { workspace_id: id },
-                                cx,
-                            )
-                        })
-                        .ok();
                 }
             }),
             on_toggle_subagents: Rc::new({
@@ -205,11 +219,60 @@ impl RiApp {
                         .ok();
                 }
             }),
+            on_show_all: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::SetActiveWorkspace { workspace_id: None }, cx)
+                        })
+                        .ok();
+                }
+            }),
             on_github: Rc::new({
                 let entity = entity.clone();
                 move |_, window, cx| {
                     entity
-                        .update(cx, |app, cx| app.open_github(window, cx))
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::CloseMenus, cx);
+                            app.open_github(window, cx)
+                        })
+                        .ok();
+                }
+            }),
+            on_manage: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::ToggleWorkspaceManager, cx)
+                        })
+                        .ok();
+                }
+            }),
+            on_rail_move: Rc::new({
+                let entity = entity.clone();
+                move |from, to, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::MoveRailSlot { from, to }, cx)
+                        })
+                        .ok();
+                }
+            }),
+            on_drawer_drag: Rc::new({
+                let entity = entity.clone();
+                move |event: &gpui::DragMoveEvent<DrawerResizeDrag>, window, cx| {
+                    // The drawer starts at the window's left edge, so the pointer
+                    // is the width the user is asking for.
+                    let pointer = f32::from(event.event.position.x);
+                    let available = f32::from(window.bounds().size.width);
+                    let ceiling = (available - DRAWER_MIN_CHAT).max(DRAWER_MIN_WIDTH);
+                    let width = DrawerWidth::new(pointer.min(ceiling));
+                    entity
+                        .update(cx, |app, cx| {
+                            app.dispatch(ChatAction::SetDrawerWidth { width: width.px() }, cx)
+                        })
                         .ok();
                 }
             }),

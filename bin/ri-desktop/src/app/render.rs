@@ -1,5 +1,9 @@
 use super::*;
 
+use crate::actions::{
+    NewWorkspace, RailSlot1, RailSlot2, RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7,
+    RailSlot8, RailSlot9,
+};
 use crate::views::limits::{LimitsHandlers, limits_page};
 
 fn covers_browser_pane(
@@ -643,15 +647,15 @@ impl Render for RiApp {
         let narrow_shell = width_px <= NARROW_SHELL;
         let drawer_docked = self.state.drawer_open && !narrow_shell;
         let content_px = if drawer_docked {
-            (width_px - SESSION_DRAWER_WIDTH).max(0.0)
+            (width_px - self.state.drawer_width.px()).max(0.0)
         } else {
             width_px
         };
         let mut docked_drawer = None;
         let mut overlay_drawer = None;
         if self.state.drawer_open || !narrow_shell {
-            let view =
-                session_drawer(theme, &self.state, self.search.clone(), drawer).into_any_element();
+            let view = session_drawer(theme, &self.state, self.drawer_search.clone(), drawer)
+                .into_any_element();
             if narrow_shell {
                 overlay_drawer = Some(view);
             } else {
@@ -678,6 +682,20 @@ impl Render for RiApp {
             .on_action(cx.listener(Self::toggle_checklist))
             .on_action(cx.listener(Self::open_search))
             .on_action(cx.listener(Self::new_session))
+            // The rail takes the keys the mockup promises: ⌘⇧N for a new
+            // workspace, ⌘1–⌘9 for its slots in the order they are drawn.
+            .on_action(cx.listener(|this, _: &NewWorkspace, _, cx| {
+                this.new_workspace_from_keys(cx)
+            }))
+            .on_action(cx.listener(|this, _: &RailSlot1, _, cx| this.select_rail_slot(0, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot2, _, cx| this.select_rail_slot(1, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot3, _, cx| this.select_rail_slot(2, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot4, _, cx| this.select_rail_slot(3, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot5, _, cx| this.select_rail_slot(4, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot6, _, cx| this.select_rail_slot(5, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot7, _, cx| this.select_rail_slot(6, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot8, _, cx| this.select_rail_slot(7, cx)))
+            .on_action(cx.listener(|this, _: &RailSlot9, _, cx| this.select_rail_slot(8, cx)))
             .on_action(cx.listener(Self::close_panel))
             .on_action(cx.listener(Self::export_session))
             .on_action(cx.listener(Self::save_settings))
@@ -1364,7 +1382,7 @@ impl Render for RiApp {
                                 .top_0()
                                 .left_0()
                                 .bottom_0()
-                                .w(px(SESSION_DRAWER_WIDTH))
+                                .w(px(self.state.drawer_width.px()))
                                 .child(drawer),
                         )
                     }),
