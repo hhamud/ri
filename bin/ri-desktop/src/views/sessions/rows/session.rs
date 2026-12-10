@@ -2,6 +2,7 @@ use super::*;
 use crate::callbacks::{ClickHandler, StrHandler};
 use crate::components::{MenuRow, click_away, menu_row, menu_shell, row_action};
 use crate::theme::Frost;
+use crate::views::Chrome;
 use gpui::deferred;
 use std::rc::Rc;
 
@@ -17,225 +18,269 @@ pub(in crate::views::sessions) struct SessionRowHandlers {
 
 const SESSION_MENU_WIDTH: f32 = 188.;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "row builder: chrome, the session being drawn, its selected and menu-open flags, the render clock and the handler bundle are independent inputs of one row"
-)]
-pub(in crate::views::sessions) fn session_row(
-    theme: Theme,
-    frost: Frost,
+pub(in crate::views::sessions) struct SessionRow {
+    chrome: Chrome,
     session: SessionSummaryData,
     workspace_name: Option<String>,
     selected: bool,
     menu_open: bool,
     now: DateTime<chrono::FixedOffset>,
     handlers: SessionRowHandlers,
-) -> impl IntoElement {
-    let SessionRowHandlers {
-        on_select,
-        on_pin,
-        on_archive,
-        on_unarchive,
-        on_menu,
-        on_request_delete,
-        on_press_away,
-    } = handlers;
-    let title = if session.name.is_empty() {
-        "Untitled".to_string()
-    } else {
-        session.name.replace("[fork] ", "")
-    };
-    let count = session.message_count;
-    let running = session.run_state.is_running();
-    let archived = session.is_archived;
-    let workspace = if archived {
-        workspace_name.as_deref()
-    } else {
-        None
-    };
-    let id = session.session_id.clone();
-    let pin_id = format!("pin-{id}");
-    let more_id = format!("more-{id}");
-    let letter = workspace_name.as_deref().and_then(project_letter);
-    let pinned = session.is_pinned;
-    let selector = id.clone();
-    let on_menu_click: ClickHandler = {
-        let cb = on_menu;
-        let id = id.clone();
-        Rc::new(move |e, w, cx| cb(id.clone(), e, w, cx))
-    };
-    let on_pin_click: ClickHandler = {
-        let cb = on_pin;
-        let id = id.clone();
-        Rc::new(move |e, w, cx| cb(id.clone(), e, w, cx))
-    };
-    let menu_id = id.clone();
-    div()
-        .id(id.clone())
-        .debug_selector(move || selector)
-        .group("session-row")
-        .w_full()
-        .px(px(12.))
-        .py(px(9.))
-        .rounded(px(5.))
-        .flex()
-        .items_start()
-        .gap(px(6.))
-        .when(selected, |el| {
-            el.bg(theme.card).border_l_2().border_color(theme.brand)
-        })
-        .when(!selected, |el| el.hover(|s| s.bg(theme.secondary)))
-        .text_color(theme.foreground)
-        .font_family(FONT_SANS)
-        .child(
-            div()
-                .id(format!("select-{id}"))
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .cursor_pointer()
-                .on_click({
-                    let cb = on_select;
-                    let id = id.clone();
-                    move |e, w, cx| cb(id.clone(), e, w, cx)
-                })
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .min_w_0()
-                        .when(running, |el| el.child(session_dot(theme, true, selected)))
-                        .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .text_size(px(12.))
-                                .child(title),
-                        )
-                        .when(
-                            session.access_mode != ri_sdk::protocol::SessionAccessMode::Workspace,
-                            |el| {
-                                let (badge_label, badge_color) = match session.access_mode {
-                                    ri_sdk::protocol::SessionAccessMode::FullHost => {
-                                        ("HOST", theme.destructive)
-                                    }
-                                    ri_sdk::protocol::SessionAccessMode::Custom => {
-                                        ("CUSTOM", theme.warning)
-                                    }
-                                    ri_sdk::protocol::SessionAccessMode::Workspace => {
-                                        ("", theme.muted_foreground)
-                                    }
-                                };
-                                el.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .px(px(4.))
-                                        .py(px(1.))
-                                        .rounded(px(3.))
-                                        .bg(badge_color.opacity(0.16))
-                                        .border_1()
-                                        .border_color(badge_color.opacity(0.45))
-                                        .font_family(FONT_MONO)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_size(px(8.5))
-                                        .text_color(badge_color)
-                                        .child(badge_label),
-                                )
-                            },
-                        ),
-                )
-                .child(session_meta(
-                    theme,
-                    &menu_id,
-                    &session.created_at,
-                    count,
-                    running,
-                    workspace,
-                    now,
-                )),
-        )
-        .child({
-            let strip_hover_bg = if selected {
-                theme.card
-            } else {
-                theme.secondary
-            };
-            let strip_rest_bg = if selected {
-                theme.card
-            } else if menu_open {
-                theme.secondary
-            } else {
-                theme.surface_chrome(frost)
-            };
-            click_away(menu_open, on_press_away)
-                .relative()
-                .flex_shrink_0()
-                .h(px(18.))
-                .flex()
-                .items_center()
-                .justify_end()
-                .child(
-                    div()
-                        .absolute()
-                        .right_0()
-                        .top(px(-1.))
-                        .h(px(20.))
-                        .pl(px(8.))
-                        .rounded(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(2.))
-                        .when(pinned || menu_open, |el| el.bg(strip_rest_bg))
-                        .group_hover("session-row", move |s| s.bg(strip_hover_bg))
-                        .child(row_action(
-                            pin_id,
-                            theme,
-                            if pinned {
-                                "Unpin session"
-                            } else {
-                                "Pin session"
-                            },
-                            pinned,
-                            "session-row",
-                            on_pin_click,
-                            icon_at(Icon::Pin, ICON_SM).text_color(if pinned {
-                                theme.foreground
-                            } else {
-                                theme.muted_foreground
-                            }),
-                        ))
-                        .child(row_action(
-                            more_id,
-                            theme,
-                            "Session actions",
-                            menu_open,
-                            "session-row",
-                            on_menu_click,
-                            icon_at(Icon::MoreHorizontal, ICON_SM)
-                                .text_color(theme.muted_foreground),
-                        )),
-                )
-                .when(menu_open, |el| {
-                    el.child(deferred(session_menu(
+}
+
+impl SessionRow {
+    pub(in crate::views::sessions) fn new(
+        chrome: Chrome,
+        session: SessionSummaryData,
+        now: DateTime<chrono::FixedOffset>,
+        handlers: SessionRowHandlers,
+    ) -> Self {
+        Self {
+            chrome,
+            session,
+            workspace_name: None,
+            selected: false,
+            menu_open: false,
+            now,
+            handlers,
+        }
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn workspace(mut self, workspace_name: Option<String>) -> Self {
+        self.workspace_name = workspace_name;
+        self
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn menu_open(mut self, menu_open: bool) -> Self {
+        self.menu_open = menu_open;
+        self
+    }
+
+    pub(in crate::views::sessions) fn render(self) -> impl IntoElement {
+        let Self {
+            chrome: Chrome { theme, frost },
+            session,
+            workspace_name,
+            selected,
+            menu_open,
+            now,
+            handlers,
+        } = self;
+        let SessionRowHandlers {
+            on_select,
+            on_pin,
+            on_archive,
+            on_unarchive,
+            on_menu,
+            on_request_delete,
+            on_press_away,
+        } = handlers;
+        let title = if session.name.is_empty() {
+            "Untitled".to_string()
+        } else {
+            session.name.replace("[fork] ", "")
+        };
+        let count = session.message_count;
+        let running = session.run_state.is_running();
+        let archived = session.is_archived;
+        let workspace = if archived {
+            workspace_name.as_deref()
+        } else {
+            None
+        };
+        let id = session.session_id.clone();
+        let pin_id = format!("pin-{id}");
+        let more_id = format!("more-{id}");
+        let letter = workspace_name.as_deref().and_then(project_letter);
+        let pinned = session.is_pinned;
+        let selector = id.clone();
+        let on_menu_click: ClickHandler = {
+            let cb = on_menu;
+            let id = id.clone();
+            Rc::new(move |e, w, cx| cb(id.clone(), e, w, cx))
+        };
+        let on_pin_click: ClickHandler = {
+            let cb = on_pin;
+            let id = id.clone();
+            Rc::new(move |e, w, cx| cb(id.clone(), e, w, cx))
+        };
+        let menu_id = id.clone();
+        div()
+            .id(id.clone())
+            .debug_selector(move || selector)
+            .group("session-row")
+            .w_full()
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(5.))
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .when(selected, |el| {
+                el.bg(theme.card).border_l_2().border_color(theme.brand)
+            })
+            .when(!selected, |el| el.hover(|s| s.bg(theme.secondary)))
+            .text_color(theme.foreground)
+            .font_family(FONT_SANS)
+            .child(
+                div()
+                    .id(format!("select-{id}"))
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .on_click({
+                        let cb = on_select;
+                        let id = id.clone();
+                        move |e, w, cx| cb(id.clone(), e, w, cx)
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .when(running, |el| el.child(session_dot(theme, true, selected)))
+                            .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_size(px(12.))
+                                    .child(title),
+                            )
+                            .when(
+                                session.access_mode
+                                    != ri_sdk::protocol::SessionAccessMode::Workspace,
+                                |el| {
+                                    let (badge_label, badge_color) = match session.access_mode {
+                                        ri_sdk::protocol::SessionAccessMode::FullHost => {
+                                            ("HOST", theme.destructive)
+                                        }
+                                        ri_sdk::protocol::SessionAccessMode::Custom => {
+                                            ("CUSTOM", theme.warning)
+                                        }
+                                        ri_sdk::protocol::SessionAccessMode::Workspace => {
+                                            ("", theme.muted_foreground)
+                                        }
+                                    };
+                                    el.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px(px(4.))
+                                            .py(px(1.))
+                                            .rounded(px(3.))
+                                            .bg(badge_color.opacity(0.16))
+                                            .border_1()
+                                            .border_color(badge_color.opacity(0.45))
+                                            .font_family(FONT_MONO)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(8.5))
+                                            .text_color(badge_color)
+                                            .child(badge_label),
+                                    )
+                                },
+                            ),
+                    )
+                    .child(session_meta(
                         theme,
-                        frost,
                         &menu_id,
-                        archived,
-                        SessionMenuHandlers {
-                            on_archive,
-                            on_unarchive,
-                            on_request_delete,
-                        },
-                    )))
-                })
-        })
+                        &session.created_at,
+                        count,
+                        running,
+                        workspace,
+                        now,
+                    )),
+            )
+            .child({
+                let strip_hover_bg = if selected {
+                    theme.card
+                } else {
+                    theme.secondary
+                };
+                let strip_rest_bg = if selected {
+                    theme.card
+                } else if menu_open {
+                    theme.secondary
+                } else {
+                    theme.surface_chrome(frost)
+                };
+                click_away(menu_open, on_press_away)
+                    .relative()
+                    .flex_shrink_0()
+                    .h(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top(px(-1.))
+                            .h(px(20.))
+                            .pl(px(8.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .when(pinned || menu_open, |el| el.bg(strip_rest_bg))
+                            .group_hover("session-row", move |s| s.bg(strip_hover_bg))
+                            .child(row_action(
+                                pin_id,
+                                theme,
+                                if pinned {
+                                    "Unpin session"
+                                } else {
+                                    "Pin session"
+                                },
+                                pinned,
+                                "session-row",
+                                on_pin_click,
+                                icon_at(Icon::Pin, ICON_SM).text_color(if pinned {
+                                    theme.foreground
+                                } else {
+                                    theme.muted_foreground
+                                }),
+                            ))
+                            .child(row_action(
+                                more_id,
+                                theme,
+                                "Session actions",
+                                menu_open,
+                                "session-row",
+                                on_menu_click,
+                                icon_at(Icon::MoreHorizontal, ICON_SM)
+                                    .text_color(theme.muted_foreground),
+                            )),
+                    )
+                    .when(menu_open, |el| {
+                        el.child(deferred(session_menu(
+                            theme,
+                            frost,
+                            &menu_id,
+                            archived,
+                            SessionMenuHandlers {
+                                on_archive,
+                                on_unarchive,
+                                on_request_delete,
+                            },
+                        )))
+                    })
+            })
+    }
 }
 
 struct SessionMenuHandlers {
@@ -377,152 +422,198 @@ pub(in crate::views::sessions) struct SessionGroupHandlers {
     pub(in crate::views::sessions) open_menu: Option<String>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "group builder: chrome, the session group being drawn, the active session, its collapsed flag, the render clock and the handler bundle are independent inputs of one group"
-)]
-pub(in crate::views::sessions) fn session_group(
-    theme: Theme,
-    frost: Frost,
+pub(in crate::views::sessions) struct SessionGroupBlock {
+    chrome: Chrome,
     group: SessionGroup,
     workspace_name: Option<String>,
     active: Option<String>,
     collapsed: bool,
     now: DateTime<chrono::FixedOffset>,
     handlers: SessionGroupHandlers,
-) -> impl IntoElement {
-    let SessionGroupHandlers {
-        row,
-        on_toggle,
-        open_menu,
-    } = handlers;
-    let SessionRowHandlers {
-        on_select,
-        on_pin,
-        on_archive,
-        on_unarchive,
-        on_menu,
-        on_request_delete,
-        on_press_away,
-    } = row;
-    let parent_id = group.parent.session_id.clone();
-    let selected = active.as_deref() == Some(parent_id.as_str());
-    let has_children = !group.children.is_empty();
-    let summary = group.summary();
-    let children_id = format!("subagents-{parent_id}");
-    let menu_open = open_menu.as_deref() == Some(parent_id.as_str());
-    let parent = session_row(
-        theme,
-        frost,
-        group.parent,
-        workspace_name,
-        selected,
-        menu_open,
-        now,
-        SessionRowHandlers {
-            on_select: on_select.clone(),
+}
+
+impl SessionGroupBlock {
+    pub(in crate::views::sessions) fn new(
+        chrome: Chrome,
+        group: SessionGroup,
+        now: DateTime<chrono::FixedOffset>,
+        handlers: SessionGroupHandlers,
+    ) -> Self {
+        Self {
+            chrome,
+            group,
+            workspace_name: None,
+            active: None,
+            collapsed: false,
+            now,
+            handlers,
+        }
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn workspace(mut self, workspace_name: Option<String>) -> Self {
+        self.workspace_name = workspace_name;
+        self
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn active(mut self, active: Option<String>) -> Self {
+        self.active = active;
+        self
+    }
+
+    #[must_use]
+    pub(in crate::views::sessions) fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
+    }
+
+    pub(in crate::views::sessions) fn render(self) -> impl IntoElement {
+        let Self {
+            chrome,
+            group,
+            workspace_name,
+            active,
+            collapsed,
+            now,
+            handlers,
+        } = self;
+        let theme = chrome.theme;
+        let SessionGroupHandlers {
+            row,
+            on_toggle,
+            open_menu,
+        } = handlers;
+        let SessionRowHandlers {
+            on_select,
             on_pin,
             on_archive,
             on_unarchive,
             on_menu,
             on_request_delete,
             on_press_away,
-        },
-    );
-    div()
-        .id(format!("group-{parent_id}"))
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .relative()
-                .when(has_children, |el| {
-                    let cb = on_toggle.clone();
-                    let id = parent_id.clone();
-                    el.child(
-                        div()
-                            .id(format!("disclose-{parent_id}"))
-                            .debug_selector({
-                                let selector = format!("disclose-{parent_id}");
-                                move || selector
-                            })
-                            .absolute()
-                            .left(px(1.))
-                            .top_0()
-                            .h_full()
-                            .w(px(11.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(3.))
-                            .text_color(theme.muted_foreground)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.accent))
-                            .on_click(move |event, window, cx| cb(id.clone(), event, window, cx))
-                            .child(
-                                icon_at(
-                                    if collapsed {
-                                        Icon::ChevronRight
-                                    } else {
-                                        Icon::ChevronDown
-                                    },
-                                    ICON_XS,
-                                )
-                                .text_color(theme.muted_foreground),
-                            ),
-                    )
-                })
-                .child(parent),
+        } = row;
+        let parent_id = group.parent.session_id.clone();
+        let selected = active.as_deref() == Some(parent_id.as_str());
+        let has_children = !group.children.is_empty();
+        let summary = group.summary();
+        let children_id = format!("subagents-{parent_id}");
+        let menu_open = open_menu.as_deref() == Some(parent_id.as_str());
+        let parent = SessionRow::new(
+            chrome,
+            group.parent,
+            now,
+            SessionRowHandlers {
+                on_select: on_select.clone(),
+                on_pin,
+                on_archive,
+                on_unarchive,
+                on_menu,
+                on_request_delete,
+                on_press_away,
+            },
         )
-        .when(has_children && collapsed, |el| {
-            let cb = on_toggle.clone();
-            let id = parent_id.clone();
-            el.child(
+        .workspace(workspace_name)
+        .selected(selected)
+        .menu_open(menu_open)
+        .render();
+        div()
+            .id(format!("group-{parent_id}"))
+            .flex()
+            .flex_col()
+            .child(
                 div()
-                    .id(format!("summary-{parent_id}"))
-                    .debug_selector({
-                        let selector = format!("summary-{parent_id}");
-                        move || selector
+                    .relative()
+                    .when(has_children, |el| {
+                        let cb = on_toggle.clone();
+                        let id = parent_id.clone();
+                        el.child(
+                            div()
+                                .id(format!("disclose-{parent_id}"))
+                                .debug_selector({
+                                    let selector = format!("disclose-{parent_id}");
+                                    move || selector
+                                })
+                                .absolute()
+                                .left(px(1.))
+                                .top_0()
+                                .h_full()
+                                .w(px(11.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(3.))
+                                .text_color(theme.muted_foreground)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(theme.accent))
+                                .on_click(move |event, window, cx| {
+                                    cb(id.clone(), event, window, cx)
+                                })
+                                .child(
+                                    icon_at(
+                                        if collapsed {
+                                            Icon::ChevronRight
+                                        } else {
+                                            Icon::ChevronDown
+                                        },
+                                        ICON_XS,
+                                    )
+                                    .text_color(theme.muted_foreground),
+                                ),
+                        )
                     })
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .ml(px(18.))
-                    .pl(px(10.))
-                    .pr(px(6.))
-                    .py(px(3.))
-                    .rounded(px(4.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.secondary))
-                    .on_click(move |event, window, cx| cb(id.clone(), event, window, cx))
-                    .font_family(FONT_SANS)
-                    .text_size(px(11.))
-                    .text_color(theme.muted_foreground)
-                    .child(icon_at(Icon::GitBranch, ICON_XS).text_color(theme.faint))
-                    .child(summary),
+                    .child(parent),
             )
-        })
-        .when(has_children && !collapsed, |el| {
-            el.child(
-                div()
-                    .id(children_id.clone())
-                    .debug_selector({
-                        let selector = children_id.clone();
-                        move || selector.clone()
-                    })
-                    .ml(px(20.))
-                    .pl(px(10.))
-                    .pb(px(2.))
-                    .border_l_1()
-                    .border_color(theme.sidebar_border)
-                    .flex()
-                    .flex_col()
-                    .children(group.children.into_iter().map(move |child| {
-                        let selected = active.as_deref() == Some(child.session_id.as_str());
-                        child_session_row(theme, child, selected, now, on_select.clone())
-                    })),
-            )
-        })
+            .when(has_children && collapsed, |el| {
+                let cb = on_toggle.clone();
+                let id = parent_id.clone();
+                el.child(
+                    div()
+                        .id(format!("summary-{parent_id}"))
+                        .debug_selector({
+                            let selector = format!("summary-{parent_id}");
+                            move || selector
+                        })
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .ml(px(18.))
+                        .pl(px(10.))
+                        .pr(px(6.))
+                        .py(px(3.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.secondary))
+                        .on_click(move |event, window, cx| cb(id.clone(), event, window, cx))
+                        .font_family(FONT_SANS)
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .child(icon_at(Icon::GitBranch, ICON_XS).text_color(theme.faint))
+                        .child(summary),
+                )
+            })
+            .when(has_children && !collapsed, |el| {
+                el.child(
+                    div()
+                        .id(children_id.clone())
+                        .debug_selector({
+                            let selector = children_id.clone();
+                            move || selector.clone()
+                        })
+                        .ml(px(20.))
+                        .pl(px(10.))
+                        .pb(px(2.))
+                        .border_l_1()
+                        .border_color(theme.sidebar_border)
+                        .flex()
+                        .flex_col()
+                        .children(group.children.into_iter().map(move |child| {
+                            let selected = active.as_deref() == Some(child.session_id.as_str());
+                            child_session_row(theme, child, selected, now, on_select.clone())
+                        })),
+                )
+            })
+    }
 }
 
 pub(in crate::views::sessions) fn child_session_row(

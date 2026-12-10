@@ -37,10 +37,11 @@ use crate::views::browser::{
     BrowserHandlers, BrowserPane, PaneDrawing, browser_panel, browser_resize_handle,
 };
 use crate::views::chat::{
-    ComposerHandlers, HeaderHandlers, LatestPill, ListFrame, MessageHandlers, RunContext,
-    TranscriptAccessors, chat_header, composer_chrome, context_bar, distance_from_tail,
-    execution_panel_resize_handle, host_access_banner, latest_pill, latest_pill_button,
-    message_list, run_forced_open, undo_conflict_banner,
+    ComposerChrome, ComposerHandlers, ExecutionChecklist, ExecutionChecklistHandlers,
+    HeaderHandlers, LatestPill, ListFrame, MessageHandlers, RunContext, TranscriptAccessors,
+    chat_header, context_bar, distance_from_tail, execution_panel_resize_handle,
+    host_access_banner, latest_pill, latest_pill_button, message_list, run_forced_open,
+    undo_conflict_banner,
 };
 use crate::views::diff::{DiffHandlers, git_diff_panel};
 use crate::views::files::{FilesHandlers, files_page};

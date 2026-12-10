@@ -960,17 +960,20 @@ pub fn git_diff_panel(
         });
 
     let undo_section = (!undo_turns.is_empty()).then(|| {
-        undo_history_section(
+        UndoHistory::new(
             theme,
             state,
             undo_turns,
-            on_toggle_undo_history,
-            on_toggle_undo_turn,
-            on_undo_turn,
-            on_redo_turn,
-            on_undo_step,
-            on_undo_file,
+            UndoHistoryHandlers {
+                on_toggle_history: on_toggle_undo_history,
+                on_toggle_turn: on_toggle_undo_turn,
+                on_undo_turn,
+                on_redo_turn,
+                on_undo_step,
+                on_undo_file,
+            },
         )
+        .render()
     });
 
     div()
@@ -1041,35 +1044,66 @@ fn undo_kind_meta(theme: Theme, kind: UndoChangeKind) -> (&'static str, gpui::Rg
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "element builder: the five undo callbacks sit beside the turns being rendered, the theme and the app state they read their open/pending flags from"
-)]
-fn undo_history_section(
-    theme: Theme,
-    state: &AppState,
-    turns: &[UndoTurnSummary],
+struct UndoHistoryHandlers {
     on_toggle_history: ClickHandler,
     on_toggle_turn: StrHandler,
     on_undo_turn: StrHandler,
     on_redo_turn: StrHandler,
     on_undo_step: StepHandler,
     on_undo_file: UndoFileHandler,
-) -> impl IntoElement {
-    let open = state.undo_history_open;
-    let pending = state.undo_pending();
-    let active_turns = turns.iter().filter(|t| !t.undone).count();
-    let count_label = if active_turns == turns.len() {
-        format!(
-            "{} turn{}",
-            turns.len(),
-            if turns.len() == 1 { "" } else { "s" }
-        )
-    } else {
-        format!("{active_turns}/{} active", turns.len())
-    };
+}
 
-    div()
+struct UndoHistory<'a> {
+    theme: Theme,
+    state: &'a AppState,
+    turns: &'a [UndoTurnSummary],
+    handlers: UndoHistoryHandlers,
+}
+
+impl<'a> UndoHistory<'a> {
+    fn new(
+        theme: Theme,
+        state: &'a AppState,
+        turns: &'a [UndoTurnSummary],
+        handlers: UndoHistoryHandlers,
+    ) -> Self {
+        Self {
+            theme,
+            state,
+            turns,
+            handlers,
+        }
+    }
+
+    fn render(self) -> impl IntoElement {
+        let Self {
+            theme,
+            state,
+            turns,
+            handlers,
+        } = self;
+        let UndoHistoryHandlers {
+            on_toggle_history,
+            on_toggle_turn,
+            on_undo_turn,
+            on_redo_turn,
+            on_undo_step,
+            on_undo_file,
+        } = handlers;
+        let open = state.undo_history_open;
+        let pending = state.undo_pending();
+        let active_turns = turns.iter().filter(|t| !t.undone).count();
+        let count_label = if active_turns == turns.len() {
+            format!(
+                "{} turn{}",
+                turns.len(),
+                if turns.len() == 1 { "" } else { "s" }
+            )
+        } else {
+            format!("{active_turns}/{} active", turns.len())
+        };
+
+        div()
         .id("diff-undo-history")
         .debug_selector(|| "diff-undo-history".to_string())
         .border_b_1()
@@ -1461,6 +1495,7 @@ fn undo_history_section(
                     })),
             )
         })
+    }
 }
 
 #[cfg(test)]

@@ -121,7 +121,7 @@ mod tools;
 mod turns;
 mod worklog;
 pub use execution::{
-    execution_checklist, execution_checklist_with_plan, execution_panel_resize_handle,
+    ExecutionChecklist, ExecutionChecklistHandlers, execution_panel_resize_handle,
     has_execution_plan, latest_plan,
 };
 
@@ -129,7 +129,7 @@ pub use execution::{
 use bubble::line_color_spans;
 pub use bubble::message_bubble;
 use bubble::{READING_PX, drawn_text};
-pub use composer::{composer_chrome, context_bar, queued_arrow};
+pub use composer::{ComposerChrome, context_bar, queued_arrow};
 pub(crate) use composer::{filtered_models, model_filter_shown, model_row_item_index};
 pub use header::{chat_header, host_access_banner, undo_conflict_banner};
 pub use latest::{LatestPill, distance_from_tail, latest_pill, latest_pill_button};

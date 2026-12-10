@@ -1,11 +1,11 @@
 use super::*;
 use crate::callbacks::{ClickHandler, OutsidePress, StrHandler};
-use crate::theme::Frost;
+use crate::views::Chrome;
 use std::rc::Rc;
 
 mod session;
 pub(in crate::views::sessions) use session::{
-    SessionGroupHandlers, SessionRowHandlers, account_row, session_group,
+    SessionGroupBlock, SessionGroupHandlers, SessionRowHandlers, account_row,
 };
 
 pub(super) fn drawer_header(
@@ -253,218 +253,257 @@ pub(in crate::views::sessions) struct WorkspaceHandlers {
     pub(in crate::views::sessions) on_press_away: OutsidePress,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "row builder: chrome, the workspace group being drawn, its collapsed and active flags, the render clock and the handler bundle are independent inputs of one row"
-)]
-pub(super) fn workspace_block(
-    theme: Theme,
-    frost: Frost,
+pub(super) struct WorkspaceBlock {
+    chrome: Chrome,
     wid: String,
     group: WorkspaceGroup,
     is_collapsed: bool,
     active: Option<String>,
     now: DateTime<chrono::FixedOffset>,
     handlers: WorkspaceHandlers,
-) -> impl IntoElement {
-    let WorkspaceHandlers {
-        on_select,
-        on_pin,
-        on_archive,
-        on_unarchive,
-        on_menu,
-        on_request_delete,
-        open_menu,
-        collapsed_subagents,
-        on_new_in,
-        on_agents,
-        on_toggle,
-        on_choose,
-        on_toggle_subagents,
-        on_press_away,
-    } = handlers;
-    let name = group.name.clone();
-    let path = group.path.clone();
-    let count = group.sessions.len();
-    let folder = is_folder(&wid, &path);
-    let letter = project_letter(&name);
-    div()
-        .id(format!("ws-{wid}"))
-        .mb(px(2.))
-        .child(
-            div()
-                .group("ws-row")
-                .w_full()
-                .h(px(32.))
-                .px(px(8.))
-                .rounded(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .hover(|s| s.bg(theme.accent))
-                .child(
-                    div()
-                        .id(format!("toggle-{wid}"))
-                        .debug_selector({
-                            let selector = format!("toggle-{wid}");
-                            move || selector
-                        })
-                        .text_color(theme.muted_foreground)
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .on_click({
-                            let cb = on_toggle;
-                            let id = wid.clone();
-                            move |event, window, cx| cb(id.clone(), event, window, cx)
-                        })
-                        .child(
-                            icon_at(
-                                if is_collapsed {
-                                    Icon::ChevronRight
-                                } else {
-                                    Icon::ChevronDown
-                                },
-                                ICON_SM,
+}
+
+impl WorkspaceBlock {
+    pub(super) fn new(
+        chrome: Chrome,
+        wid: String,
+        group: WorkspaceGroup,
+        now: DateTime<chrono::FixedOffset>,
+        handlers: WorkspaceHandlers,
+    ) -> Self {
+        Self {
+            chrome,
+            wid,
+            group,
+            is_collapsed: false,
+            active: None,
+            now,
+            handlers,
+        }
+    }
+
+    #[must_use]
+    pub(super) fn collapsed(mut self, is_collapsed: bool) -> Self {
+        self.is_collapsed = is_collapsed;
+        self
+    }
+
+    #[must_use]
+    pub(super) fn active(mut self, active: Option<String>) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub(super) fn render(self) -> impl IntoElement {
+        let Self {
+            chrome,
+            wid,
+            group,
+            is_collapsed,
+            active,
+            now,
+            handlers,
+        } = self;
+        let theme = chrome.theme;
+        let WorkspaceHandlers {
+            on_select,
+            on_pin,
+            on_archive,
+            on_unarchive,
+            on_menu,
+            on_request_delete,
+            open_menu,
+            collapsed_subagents,
+            on_new_in,
+            on_agents,
+            on_toggle,
+            on_choose,
+            on_toggle_subagents,
+            on_press_away,
+        } = handlers;
+        let name = group.name.clone();
+        let path = group.path.clone();
+        let count = group.sessions.len();
+        let folder = is_folder(&wid, &path);
+        let letter = project_letter(&name);
+        div()
+            .id(format!("ws-{wid}"))
+            .mb(px(2.))
+            .child(
+                div()
+                    .group("ws-row")
+                    .w_full()
+                    .h(px(32.))
+                    .px(px(8.))
+                    .rounded(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .hover(|s| s.bg(theme.accent))
+                    .child(
+                        div()
+                            .id(format!("toggle-{wid}"))
+                            .debug_selector({
+                                let selector = format!("toggle-{wid}");
+                                move || selector
+                            })
+                            .text_color(theme.muted_foreground)
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .on_click({
+                                let cb = on_toggle;
+                                let id = wid.clone();
+                                move |event, window, cx| cb(id.clone(), event, window, cx)
+                            })
+                            .child(
+                                icon_at(
+                                    if is_collapsed {
+                                        Icon::ChevronRight
+                                    } else {
+                                        Icon::ChevronDown
+                                    },
+                                    ICON_SM,
+                                )
+                                .text_color(theme.muted_foreground),
+                            ),
+                    )
+                    .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
+                    .child(
+                        div()
+                            .id(format!("choose-{wid}"))
+                            .debug_selector({
+                                let selector = format!("choose-{wid}");
+                                move || selector
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .font_family(FONT_SANS)
+                            .text_size(px(13.))
+                            .text_color(theme.foreground)
+                            .cursor_pointer()
+                            .on_click({
+                                let cb = on_choose;
+                                let id = wid.clone();
+                                move |event, window, cx| {
+                                    cx.stop_propagation();
+                                    cb(id.clone(), event, window, cx);
+                                }
+                            })
+                            .child(name.clone()),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex_shrink_0()
+                            .h(px(16.))
+                            .min_w(px(52.))
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .text_size(px(SECTION_LABEL))
+                                    .text_color(theme.muted_foreground)
+                                    .group_hover("ws-row", |s| s.opacity(0.))
+                                    .child(count.to_string()),
                             )
-                            .text_color(theme.muted_foreground),
-                        ),
-                )
-                .when_some(letter, |el, ch| el.child(letter_badge(theme, ch)))
-                .child(
+                            .child(
+                                div()
+                                    .absolute()
+                                    .right_0()
+                                    .top_0()
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(2.))
+                                    .opacity(0.)
+                                    .group_hover("ws-row", |s| s.opacity(1.))
+                                    .child(hover_hit(
+                                        format!("agents-{wid}"),
+                                        theme,
+                                        {
+                                            let cb = on_agents;
+                                            let id = wid.clone();
+                                            Rc::new(move |e, w, cx| {
+                                                cx.stop_propagation();
+                                                cb(id.clone(), e, w, cx);
+                                            })
+                                        },
+                                        "Edit",
+                                    ))
+                                    .child(hover_hit(
+                                        format!("new-in-{wid}"),
+                                        theme,
+                                        {
+                                            let cb = on_new_in;
+                                            let id = wid.clone();
+                                            Rc::new(move |e, w, cx| {
+                                                cx.stop_propagation();
+                                                cb(id.clone(), e, w, cx);
+                                            })
+                                        },
+                                        "+",
+                                    )),
+                            ),
+                    ),
+            )
+            .when(!path.is_empty() && !is_collapsed, |el| {
+                el.child(
                     div()
-                        .id(format!("choose-{wid}"))
-                        .debug_selector({
-                            let selector = format!("choose-{wid}");
-                            move || selector
-                        })
-                        .flex_1()
+                        .px(px(8.))
+                        .pb(px(2.))
                         .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .font_family(FONT_SANS)
-                        .text_size(px(13.))
-                        .text_color(theme.foreground)
-                        .cursor_pointer()
-                        .on_click({
-                            let cb = on_choose;
-                            let id = wid.clone();
-                            move |event, window, cx| {
-                                cx.stop_propagation();
-                                cb(id.clone(), event, window, cx);
-                            }
-                        })
-                        .child(name.clone()),
+                        .font_family(FONT_MONO)
+                        .text_size(px(SECTION_LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child(path),
                 )
-                .child(
+            })
+            .when(!folder && !is_collapsed, |el| {
+                el.child(
                     div()
-                        .relative()
-                        .flex_shrink_0()
-                        .h(px(16.))
-                        .min_w(px(52.))
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .child(
-                            div()
-                                .text_size(px(SECTION_LABEL))
-                                .text_color(theme.muted_foreground)
-                                .group_hover("ws-row", |s| s.opacity(0.))
-                                .child(count.to_string()),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .right_0()
-                                .top_0()
-                                .h_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(2.))
-                                .opacity(0.)
-                                .group_hover("ws-row", |s| s.opacity(1.))
-                                .child(hover_hit(
-                                    format!("agents-{wid}"),
-                                    theme,
-                                    {
-                                        let cb = on_agents;
-                                        let id = wid.clone();
-                                        Rc::new(move |e, w, cx| {
-                                            cx.stop_propagation();
-                                            cb(id.clone(), e, w, cx);
-                                        })
-                                    },
-                                    "Edit",
-                                ))
-                                .child(hover_hit(
-                                    format!("new-in-{wid}"),
-                                    theme,
-                                    {
-                                        let cb = on_new_in;
-                                        let id = wid.clone();
-                                        Rc::new(move |e, w, cx| {
-                                            cx.stop_propagation();
-                                            cb(id.clone(), e, w, cx);
-                                        })
-                                    },
-                                    "+",
-                                )),
-                        ),
-                ),
-        )
-        .when(!path.is_empty() && !is_collapsed, |el| {
-            el.child(
-                div()
-                    .px(px(8.))
-                    .pb(px(2.))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .font_family(FONT_MONO)
-                    .text_size(px(SECTION_LABEL))
-                    .text_color(theme.muted_foreground)
-                    .child(path),
-            )
-        })
-        .when(!folder && !is_collapsed, |el| {
-            el.child(
-                div()
-                    .px(px(8.))
-                    .pb(px(2.))
-                    .text_size(px(SECTION_LABEL))
-                    .text_color(theme.muted_foreground)
-                    .child("Chat only — add a folder for files"),
-            )
-        })
-        .when(!is_collapsed, |el| {
-            let row_workspace = name;
-            el.children(group.sessions.into_iter().map(move |nested| {
-                let collapsed = collapsed_subagents.contains(&nested.parent.session_id);
-                session_group(
-                    theme,
-                    frost,
-                    nested,
-                    Some(row_workspace.clone()),
-                    active.clone(),
-                    collapsed,
-                    now,
-                    SessionGroupHandlers {
-                        row: SessionRowHandlers {
-                            on_select: on_select.clone(),
-                            on_pin: on_pin.clone(),
-                            on_archive: on_archive.clone(),
-                            on_unarchive: on_unarchive.clone(),
-                            on_menu: on_menu.clone(),
-                            on_request_delete: on_request_delete.clone(),
-                            on_press_away: on_press_away.clone(),
-                        },
-                        on_toggle: on_toggle_subagents.clone(),
-                        open_menu: open_menu.clone(),
-                    },
+                        .px(px(8.))
+                        .pb(px(2.))
+                        .text_size(px(SECTION_LABEL))
+                        .text_color(theme.muted_foreground)
+                        .child("Chat only — add a folder for files"),
                 )
-            }))
-        })
+            })
+            .when(!is_collapsed, |el| {
+                let row_workspace = name;
+                el.children(group.sessions.into_iter().map(move |nested| {
+                    let collapsed = collapsed_subagents.contains(&nested.parent.session_id);
+                    SessionGroupBlock::new(
+                        chrome,
+                        nested,
+                        now,
+                        SessionGroupHandlers {
+                            row: SessionRowHandlers {
+                                on_select: on_select.clone(),
+                                on_pin: on_pin.clone(),
+                                on_archive: on_archive.clone(),
+                                on_unarchive: on_unarchive.clone(),
+                                on_menu: on_menu.clone(),
+                                on_request_delete: on_request_delete.clone(),
+                                on_press_away: on_press_away.clone(),
+                            },
+                            on_toggle: on_toggle_subagents.clone(),
+                            open_menu: open_menu.clone(),
+                        },
+                    )
+                    .workspace(Some(row_workspace.clone()))
+                    .active(active.clone())
+                    .collapsed(collapsed)
+                    .render()
+                }))
+            })
+    }
 }
 
 pub(super) fn new_session_top_row(theme: Theme, on_new: ClickHandler) -> impl IntoElement {
