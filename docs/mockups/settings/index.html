@@ -62,7 +62,7 @@
         <li>Money is not here. <code>Usage</code> and <code>Limits</code> are separate <code>AppPage</code>s, reachable from a “Workspace Shortcuts” card inside General and from each other. <code>Files</code> is a third page linked from the same card.</li>
         <li>Two save models run side by side. Thirteen draft fields are dirty-tracked per section, with an error that waits until you leave the field (<code>settings_draft.rs</code>); model, thinking level, net posture, notification and cage rules save the moment you click them.</li>
         <li>The provider form is a single embedded panel: sign-in buttons, a name/URL/key form, then a list of connections with Edit, Refresh models and Remove. Nothing there says what an account costs, which models it serves, or when its token expires beyond a status string.</li>
-        <li>Audit shows the last 40 events as badges, with no filter, no search and no export.</li>
+        <li>Audit shows the last 40 events as badges, with no filter, no search and no export. The event carries <code>session_id</code>, <code>pid</code>, <code>ts</code> and <code>tool</code>; the row draws the badge, the hook and the path and drops the rest, and neither the model nor the thinking level is in the event at all.</li>
       </ul>
     </div>
     <div>
