@@ -474,6 +474,7 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         ChatAction::SetSettingsSection { section } => AppState {
             settings_section: section,
             settings_save_attempted: false,
+            settings_saved: false,
             ..state
         },
         ChatAction::SettingsSaved => AppState {

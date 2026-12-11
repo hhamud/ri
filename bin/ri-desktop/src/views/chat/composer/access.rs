@@ -597,7 +597,7 @@ fn full_host_subpanel(
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.88))
                     .on_click(move |e, w, cx| on_open_dev_settings(e, w, cx))
-                    .child("Open Development settings"),
+                    .child("Open Machine settings"),
             );
     }
 

@@ -1,0 +1,2791 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings redesign</title>
+<style>
+/* ri · settings mockup kit
+ *
+ * Self-contained: this page loads no external stylesheet or script, so the
+ * file opens from anywhere and nothing goes missing beside it. The style
+ * block and the script block are identical in index.html and original.html
+ * — edit both or neither.
+ *
+ * The tokens below are ri's own, copied from `bin/ri-desktop/src/theme/mod.rs`
+ * (`LIGHT` and `NORD`): a cool neutral surface ladder, one teal accent used only
+ * for interaction, 4px radii, Geist and Geist Mono. Hairline borders carry depth;
+ * shadows are only on the window frame and on popovers. Type is 13px UI on a
+ * 10/11/12/13/15/20/22 scale; tracking is negative on headings and positive only
+ * on uppercase micro labels.
+ *
+ * The window is drawn at 1180×760 for review — the app's default is 1440×900 —
+ * with a 46px title bar and a 216px sidebar.
+ *
+ * The file holds two views, one shown at a time: `[data-viewpanel="design"]`
+ * and `[data-viewpanel="original"]`, switched by the header's Design/Original
+ * buttons. Rules that only one view needs are scoped to it, below.
+ *
+ * Component contract — both views use these class names and no others:
+ *   page      .page .page-head .wordmark .mark .sub .tabs .theme-switch .spacer
+ *             .cards .card .card .tagline .meta .notes .caption .states
+ *   window    .window .wbar .lights .light .wback .wtitle .wstatus .wclosed .shell
+ *   nav       .snav .snav-label .snav-item .snav-item .nm .badge-n .sd .snav-foot
+ *   pane      .spane .pane-head .pane-title .pane-desc .pane-acts .pane-body
+ *   cards     .setcard .chead .ctitle .chint .cbody .crow .cmeta
+ *             .clabel .cdesc .cctl .hr .setcard.danger
+ *   controls  .btn .field .seg .switch .switch-row .chip .pill .kbd .cb
+ *   data      .tbl .thead .trow .num .bar .ring .tiles .tile
+ *   accounts  .pmark
+ *   sheet     .scrim .sheet .sheet-head .sheet-tabs .sheet-body .sheet-foot
+ *   misc      .savebar .ev .callout .empty .kv .sd
+ */
+
+@font-face {
+  font-family: "Geist";
+  src: url("../../../bin/ri-desktop/assets/fonts/Geist-Variable.ttf") format("truetype-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../../../bin/ri-desktop/assets/fonts/GeistMono-Variable.ttf") format("truetype-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: "Geist", ui-sans-serif, -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* the review page around the mock window — chrome, not app */
+  --page-bg: #eceff0;
+  --page-fg: #172329;
+  --page-muted: #5b6b72;
+  --page-card: #ffffff;
+  --page-line: #d8e0e2;
+
+  /* app surfaces, one step per elevation: `theme::LIGHT` */
+  --bg: #f3f5f5;
+  --fg: #172329;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --sidebar: #edf1f2;
+  --sidebar-border: #d8e0e2;
+  --secondary: #e7eff1;
+  --muted: #f5f7f7;
+  --subtle: #f6f8f8;
+  --well: rgba(23, 35, 41, 0.05);
+  --accent: rgba(23, 35, 41, 0.05);
+
+  /* text ramp */
+  --muted-fg: #5b6b72;
+  --faint: #7a8b92;
+  --disabled-fg: #a8b6bb;
+
+  /* lines */
+  --border: #d8e0e2;
+  --border-strong: #c3d0d3;
+
+  /* one accent, for interaction only: `primary` / `brand` */
+  --brand: #176b86;
+  --brand-fg: #ffffff;
+  --brand-soft: rgba(23, 107, 134, 0.08);
+  --ring: 0 0 0 3px rgba(23, 107, 134, 0.28);
+
+  /* state, never decoration */
+  --success: #287553;
+  --warning: #b4832e;
+  --destructive: #a44440;
+  --destructive-fg: #ffffff;
+  --danger-bg: #fbefed;
+  --bubble: #edf4f6;
+  --code-bg: #f5f7f7;
+
+  --scroll-thumb: rgba(23, 35, 41, 0.18);
+  --shadow-pop: 0 12px 32px -10px rgba(23, 35, 41, 0.18), 0 0 0 1px rgba(23, 35, 41, 0.06);
+  --shadow-window: 0 28px 64px -28px rgba(23, 35, 41, 0.24), 0 0 0 1px var(--page-line);
+}
+
+[data-theme="nord"] {
+  --page-bg: #080c0e;
+  --page-fg: #e6eef1;
+  --page-muted: #97a8b0;
+  --page-card: #152027;
+  --page-line: #2c3b43;
+
+  --bg: #0e151a;
+  --fg: #e6eef1;
+  --card: #152027;
+  --popover: #152027;
+  --sidebar: #101a20;
+  --sidebar-border: #2c3b43;
+  --secondary: #233741;
+  --muted: #101b20;
+  --subtle: #19262d;
+  --well: rgba(230, 238, 241, 0.06);
+  --accent: rgba(230, 238, 241, 0.06);
+
+  --muted-fg: #97a8b0;
+  --faint: #7d919a;
+  --disabled-fg: #5c6b73;
+
+  --border: #2c3b43;
+  --border-strong: #3a4d57;
+
+  --brand: #77b9cf;
+  --brand-fg: #0e151a;
+  --brand-soft: rgba(119, 185, 207, 0.12);
+  --ring: 0 0 0 3px rgba(119, 185, 207, 0.32);
+
+  --success: #8ed9b4;
+  --warning: #c4a15a;
+  --destructive: #f0a09b;
+  --destructive-fg: #0e151a;
+  --danger-bg: #3b2729;
+  --bubble: #1c3039;
+  --code-bg: #101b20;
+
+  --scroll-thumb: rgba(230, 238, 241, 0.14);
+  --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.66), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-window: 0 28px 64px -28px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--page-line);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--page-bg);
+  color: var(--page-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: -0.006em;
+}
+
+/* helpers ------------------------------------------------------------- */
+
+.mono { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+.muted { color: var(--muted-fg); }
+.faint { color: var(--faint); }
+.right { text-align: right; }
+.grow { flex: 1; min-width: 0; }
+.num { font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+
+/* ── mockup page chrome ───────────────────────────────────────────────── */
+
+.page { padding: 28px 32px 64px; max-width: 1360px; margin: 0 auto; }
+
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--page-line);
+  flex-wrap: wrap;
+}
+.page-head .wordmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 590;
+  letter-spacing: -0.01em;
+}
+.page-head .mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--page-fg);
+  color: var(--page-bg);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 590;
+  letter-spacing: 0.06em;
+}
+.page-head .sub { color: var(--page-muted); font-size: 12px; }
+
+.tabs { display: flex; gap: 1px; }
+.tabs button {
+  border: 0;
+  background: none;
+  padding: 4px 9px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--page-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.tabs button:hover { color: var(--page-fg); background: rgba(26, 27, 30, 0.05); }
+[data-theme="nord"] .tabs button:hover { background: rgba(236, 237, 238, 0.07); }
+.tabs button[aria-current="page"] { background: var(--page-card); color: var(--page-fg); box-shadow: 0 0 0 1px var(--page-line); }
+
+.theme-switch { display: flex; gap: 1px; padding: 2px; border-radius: 4px; background: rgba(26, 27, 30, 0.05); }
+[data-theme="nord"] .theme-switch { background: rgba(236, 237, 238, 0.07); }
+.theme-switch button {
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--page-muted);
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+.theme-switch button:hover { color: var(--page-fg); }
+.theme-switch button[aria-pressed="true"] { background: var(--page-card); color: var(--page-fg); box-shadow: 0 1px 2px rgba(20, 21, 24, 0.08); }
+
+.page-title { font-size: 22px; font-weight: 590; letter-spacing: -0.02em; margin: 24px 0 6px; }
+.page-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 22px; max-width: 74ch; line-height: 1.55; }
+
+/* a grid of linked cards, for a landing page */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 4px;
+  background: var(--page-card);
+  box-shadow: 0 0 0 1px var(--page-line);
+  text-decoration: none;
+  color: var(--page-fg);
+  transition: box-shadow 140ms ease-out, transform 140ms ease-out;
+}
+.card:hover { box-shadow: 0 0 0 1px var(--border-strong); }
+.card .tagline {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 510;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--page-muted);
+}
+.card h3 { margin: 0; font-size: 13px; font-weight: 590; letter-spacing: -0.01em; }
+.card p { margin: 0; font-size: 13px; color: var(--page-muted); line-height: 1.55; }
+.card .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 10px; }
+.card .meta span { font-size: 11px; color: var(--page-muted); background: var(--page-bg); border-radius: 4px; padding: 2px 6px; }
+
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; }
+.notes h2 { margin: 0 0 8px; font-size: 12px; font-weight: 590; letter-spacing: 0.02em; text-transform: uppercase; color: var(--page-muted); }
+.notes ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+.notes li { font-size: 13px; color: var(--page-muted); line-height: 1.55; padding-left: 12px; position: relative; }
+.notes li::before { content: ""; position: absolute; left: 0; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--border-strong); }
+
+/* the long-form caption under a page */
+.caption { margin: 28px 0 0; }
+.caption.wide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 36px; border-top: 1px solid var(--page-line); padding-top: 24px; }
+.caption > div { min-width: 0; }
+.caption.wide > h2:first-child,
+.caption h2 { grid-column: 1 / -1; margin: 0 0 2px; font-size: 15px; font-weight: 590; letter-spacing: -0.01em; }
+.caption.wide h3 { margin: 0 0 8px; font-size: 11px; font-weight: 510; letter-spacing: 0.05em; text-transform: uppercase; color: var(--page-muted); }
+.caption ol, .caption ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.caption li { font-size: 13px; color: var(--page-muted); line-height: 1.55; }
+.caption li b { color: var(--page-fg); font-weight: 510; }
+
+/* ── the app window ───────────────────────────────────────────────────── */
+
+.window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 1180px;
+  height: 760px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-window);
+}
+
+.wbar {
+  position: relative;
+  flex: 0 0 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 78px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.lights { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: flex; gap: 7px; }
+.light { width: 11px; height: 11px; border-radius: 50%; background: var(--border-strong); }
+.light.r { background: color-mix(in srgb, var(--destructive) 62%, var(--bg)); }
+.light.y { background: color-mix(in srgb, var(--warning) 62%, var(--bg)); }
+.light.g { background: color-mix(in srgb, var(--success) 62%, var(--bg)); }
+.wtitle { font-size: 13px; font-weight: 510; color: var(--fg); }
+.wback {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-fg);
+  cursor: pointer;
+}
+.wback:hover { background: var(--accent); color: var(--fg); }
+.wstatus { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--faint); }
+.wclosed { flex: 1; min-height: 0; display: grid; place-items: center; background: var(--bg); }
+.wclosed .empty { max-width: 42ch; }
+
+/* ── shell: nav + pane ────────────────────────────────────────────────── */
+
+.shell { flex: 1; min-height: 0; display: flex; }
+
+.snav {
+  flex: 0 0 216px;
+  width: 216px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px;
+  border-right: 1px solid var(--sidebar-border);
+  background: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.snav::-webkit-scrollbar { width: 8px; }
+.snav::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+
+.snav-label {
+  margin: 14px 0 4px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 510;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.snav-label:first-child { margin-top: 2px; }
+
+.snav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+}
+.snav-item:hover { background: var(--accent); color: var(--fg); }
+.snav-item[aria-current="true"] { background: var(--card); color: var(--fg); font-weight: 510; box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(20, 21, 24, 0.04); }
+.snav-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snav-item .badge-n { flex: 0 0 auto; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.snav-item[aria-current="true"] .badge-n { color: var(--muted-fg); }
+.snav-item.danger .nm { color: var(--destructive); }
+.snav-item .ic { color: var(--faint); flex: 0 0 auto; }
+.snav-item[aria-current="true"] .ic { color: var(--muted-fg); }
+.snav-foot { margin-top: auto; padding: 8px 8px 2px; border-top: 1px solid var(--sidebar-border); font-size: 11px; color: var(--faint); }
+
+.spane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+
+.pane-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 24px 13px;
+  border-bottom: 1px solid var(--border);
+}
+.pane-head .titles { min-width: 0; flex: 1; }
+.pane-title { font-size: 15px; font-weight: 590; letter-spacing: -0.012em; }
+.pane-desc { margin-top: 3px; font-size: 12px; color: var(--muted-fg); max-width: 74ch; line-height: 1.5; }
+.pane-acts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* Cards keep their height and let the body scroll: as flex items in a
+ * fixed-height column they would shrink and clip their own rows. */
+.pane-body > * { flex: 0 0 auto; }
+.pane-body::-webkit-scrollbar { width: 10px; }
+.pane-body::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; border: 3px solid transparent; background-clip: padding-box; }
+.pane-body.narrow { padding-left: 24px; padding-right: 24px; }
+.pane-body > .pane-title { margin-bottom: -2px; }
+
+/* ── cards and rows ───────────────────────────────────────────────────── */
+
+.setcard {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+  overflow: hidden;
+}
+.setcard.danger { border-color: color-mix(in srgb, var(--destructive) 45%, var(--border)); }
+
+.chead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.chead .titles { flex: 1; min-width: 0; }
+.ctitle { font-size: 13px; font-weight: 590; letter-spacing: -0.006em; display: flex; align-items: center; gap: 7px; }
+.ctitle .ic { color: var(--faint); }
+.chint { margin-top: 2px; font-size: 12px; color: var(--muted-fg); line-height: 1.45; }
+.cbody { padding: 2px 16px 12px; }
+.cbody.flush { padding: 0; }
+/* A stacked row reads top to bottom, so its control starts under the label
+ * instead of leaving the label's width empty on the left. */
+.crow.wide .cctl { justify-content: flex-start; }
+
+/* The label takes the room it needs and the control sits against the right
+ * edge, so a one-line label stays one line whatever the card is docked to. */
+.crow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  gap: 8px 20px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.crow:last-child { border-bottom: 0; }
+.crow.wide { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+.cmeta { min-width: 0; }
+.clabel { font-size: 13px; font-weight: 510; display: flex; align-items: center; gap: 6px; }
+.cdesc { margin-top: 2px; font-size: 12px; color: var(--faint); line-height: 1.5; }
+
+.cctl { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.cctl.end { justify-content: flex-end; }
+.cctl.start { justify-content: flex-start; }
+.cctl.stretch > * { flex: 1 1 auto; }
+.cctl > .field { max-width: 300px; }
+
+.hr { height: 1px; margin: 12px 0; background: var(--border); }
+
+.note-line {
+  font-size: 12px;
+  color: var(--muted-fg);
+  line-height: 1.55;
+  padding: 10px 0 4px;
+  max-width: 82ch;
+}
+.note-line a { color: var(--brand); text-decoration: none; }
+
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stack.tight { gap: 6px; }
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.row.nowrap { flex-wrap: nowrap; }
+.row.top { align-items: flex-start; }
+.chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.sticky-head { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bg); }
+.section-anchor { scroll-margin-top: 12px; }
+
+/* ── controls ─────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 510;
+  letter-spacing: -0.004em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease-out, border-color 110ms ease-out, transform 90ms ease-out;
+}
+.btn:hover { background: var(--secondary); }
+.btn:active { transform: scale(0.98); }
+.btn:focus-visible { outline: none; box-shadow: var(--ring); }
+/* Keyboard-first, as the kit's rules ask: every control shows focus, not only
+   the button family. `:where` keeps this at zero specificity so each component
+   still owns its own outline. */
+:where(.snav-item, button.trow, .switch, .cb, .seg button, .sheet-tabs button,
+  .tabs button, .theme-switch button, .ltile, .scut, .signin button,
+  [data-toggle-pressed]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.btn.primary { background: var(--brand); border-color: transparent; color: var(--brand-fg); }
+.btn.primary:hover { background: color-mix(in srgb, var(--brand) 88%, var(--fg)); }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted-fg); }
+.btn.ghost:hover { background: var(--accent); color: var(--fg); }
+.btn.ghost.danger { color: var(--destructive); }
+.btn.ghost.danger:hover { background: var(--danger-bg); }
+.btn.danger { border-color: color-mix(in srgb, var(--destructive) 40%, var(--border)); color: var(--destructive); background: transparent; }
+.btn.danger.solid { background: var(--destructive); color: var(--destructive-fg); border-color: transparent; }
+.btn.sm { height: 24px; padding: 0 8px; font-size: 12px; }
+.btn.icon { width: 26px; padding: 0; }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn[disabled]:hover { background: var(--card); }
+.btn.primary[disabled]:hover { background: var(--brand); }
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 0;
+  flex: 1 1 200px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--fg);
+  transition: border-color 110ms ease-out, box-shadow 110ms ease-out;
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: -0.004em;
+  color: var(--fg);
+  outline: none;
+}
+.field input::placeholder { color: var(--faint); }
+.field.mono input { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+.field:focus-within { border-color: var(--brand); box-shadow: var(--ring); }
+.field.err { border-color: var(--destructive); }
+.field .suffix { font-size: 11px; color: var(--faint); font-family: var(--font-mono); }
+.field .ic { color: var(--faint); }
+.input-hint { font-size: 12px; color: var(--muted-fg); }
+.input-err { font-size: 12px; color: var(--destructive); display: flex; gap: 5px; align-items: center; }
+.field-block { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 220px; }
+
+.seg {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 4px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+}
+.seg button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 510;
+  letter-spacing: -0.004em;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-fg);
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--fg); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--fg);
+  font-weight: 510;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(20, 21, 24, 0.06);
+}
+
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background-color 130ms ease-out;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(20, 21, 24, 0.24);
+  transition: transform 130ms ease-out;
+}
+.switch[aria-checked="true"] { background: var(--brand); }
+.switch[aria-checked="true"]::after { transform: translateX(12px); }
+.switch.danger[aria-checked="true"] { background: var(--destructive); }
+.switch-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.switch-row:last-child { border-bottom: 0; }
+
+.cb {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--card);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.cb[aria-checked="true"] { background: var(--brand); border-color: var(--brand); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 510;
+  color: var(--muted-fg);
+  white-space: nowrap;
+  background: var(--well);
+}
+.chip.ok { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
+.chip.warn { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.chip.err { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+.chip.info { color: var(--brand); background: var(--brand-soft); }
+.chip.mono { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0; }
+.chip.on { color: var(--brand); background: var(--brand-soft); }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out;
+}
+.pill:hover { background: var(--secondary); color: var(--fg); }
+.pill[aria-pressed="true"] { background: var(--card); color: var(--fg); border-color: var(--border-strong); }
+
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted-fg);
+}
+
+.sd { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); flex: 0 0 auto; display: inline-block; }
+.sd.ok { background: var(--success); }
+.sd.warn { background: var(--warning); }
+.sd.err { background: var(--destructive); }
+.sd.idle { background: var(--faint); }
+
+.tag {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--brand);
+  background: var(--brand-soft);
+  line-height: 15px;
+}
+.tag.err { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+.tag.warn { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.tag.ok { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
+
+/* ── data ─────────────────────────────────────────────────────────────── */
+
+.tbl { width: 100%; display: flex; flex-direction: column; }
+.thead, .trow {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px;
+  font-size: 12px;
+}
+.thead {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 510;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border);
+  padding-top: 9px;
+  padding-bottom: 7px;
+}
+.trow { border-bottom: 1px solid var(--border); min-height: 34px; color: var(--fg); }
+.trow:last-child { border-bottom: 0; }
+.trow:hover { background: var(--subtle); }
+.trow .num, .thead .num { text-align: right; font-variant-numeric: tabular-nums; }
+.trow .strong { font-weight: 510; }
+.tbl.cols-3 .thead, .tbl.cols-3 .trow { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
+.tbl.cols-4 .thead, .tbl.cols-4 .trow { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); }
+.tbl.cols-5 .thead, .tbl.cols-5 .trow { grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)); }
+
+.bar { height: 4px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+.bar.warn > i { background: var(--warning); }
+.bar.err > i { background: var(--destructive); }
+.bar > i.ok { background: var(--success); }
+
+.ring {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: conic-gradient(var(--brand) calc(var(--p, 60) * 1%), var(--border) 0);
+  display: grid;
+  place-items: center;
+}
+.ring::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--card); }
+.ring > span { position: relative; z-index: 1; font-size: 11px; font-weight: 510; font-variant-numeric: tabular-nums; }
+.ring.warn { background: conic-gradient(var(--warning) calc(var(--p, 60) * 1%), var(--border) 0); }
+.ring.err { background: conic-gradient(var(--destructive) calc(var(--p, 60) * 1%), var(--border) 0); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tile {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+  padding: 12px 14px;
+  min-width: 0;
+}
+.tile .k { font-size: 11px; font-weight: 510; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); }
+.tile .v { margin-top: 5px; font-size: 20px; font-weight: 590; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.tile .d { margin-top: 3px; font-size: 12px; color: var(--muted-fg); display: flex; align-items: center; gap: 5px; }
+.tile .d.up { color: var(--success); }
+.tile .d.down { color: var(--destructive); }
+
+.kv { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 0; }
+.kv dt { color: var(--muted-fg); }
+.kv dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.empty { padding: 32px 16px; text-align: center; color: var(--muted-fg); font-size: 13px; }
+.empty .title { color: var(--fg); font-size: 13px; font-weight: 510; margin-bottom: 4px; }
+.empty p { margin: 0 auto 12px; max-width: 44ch; line-height: 1.55; }
+
+/* ── accounts ─────────────────────────────────────────────────────────── */
+
+.pmark {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 590;
+  letter-spacing: 0.03em;
+  background: var(--secondary);
+  color: var(--muted-fg);
+  text-transform: uppercase;
+}
+/* A provider mark carries no hue of its own. Identity is typographic; colour is
+ * reserved for state, which is what --brand and --success mean everywhere else. */
+.pmark.local { background: var(--well); color: var(--faint); }
+.trow:hover .pmark { background: var(--accent); color: var(--fg); }
+
+/* ── sheet ────────────────────────────────────────────────────────────── */
+
+.window.sheeted .scrim { display: block; }
+.scrim { position: absolute; inset: 0; display: none; z-index: 40; background: rgba(12, 13, 15, 0.28); backdrop-filter: blur(1.5px); }
+.sheet {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+}
+.sheet-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.sheet-head .titles { flex: 1; min-width: 0; }
+.sheet-title { font-size: 13px; font-weight: 590; }
+.sheet-sub { margin-top: 2px; font-size: 12px; color: var(--muted-fg); }
+.sheet-tabs { display: flex; gap: 2px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.sheet-tabs button {
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted-fg);
+  cursor: pointer;
+}
+.sheet-tabs button:hover { background: var(--accent); color: var(--fg); }
+.sheet-tabs button[aria-current="true"] { background: var(--accent); color: var(--fg); font-weight: 510; }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.sheet-body::-webkit-scrollbar { width: 10px; }
+.sheet-body::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; border: 3px solid transparent; background-clip: padding-box; }
+.sheet-foot { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+
+/* ── save bar ─────────────────────────────────────────────────────────── */
+
+.savebar {
+  flex: 0 0 auto;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  height: 44px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  font-size: 12px;
+}
+.window.dirty .savebar { display: flex; }
+.savebar .msg { color: var(--fg); font-weight: 510; }
+.savebar .msg.err { color: var(--destructive); }
+.savebar .where { color: var(--faint); }
+
+/* ── audit rows ───────────────────────────────────────────────────────── */
+
+/* The shipped row (original.html) is one line: badge, hook, path. */
+.ev {
+  display: grid;
+  grid-template-columns: 96px 148px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  min-height: 30px;
+}
+.ev:last-child { border-bottom: 0; }
+.ev .path { font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .when { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ev .hook { font-family: var(--font-mono); font-size: 11px; color: var(--muted-fg); }
+
+/* The redesigned row puts provenance under the decision — which hook
+ * decided, which model and thinking level were in force, which session it
+ * came from — so the target keeps the full width instead of splitting it
+ * across six columns. */
+.ev.stack {
+  --evt: 40px;
+  --evd: 92px;
+  display: flex;
+  flex-direction: column;
+  /* .ev centers its grid items; a column of tiers has to stretch, or both
+   * lines size to their content and sit centred, off their own columns. */
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 16px;
+  min-height: 0;
+}
+.ev-top {
+  display: grid;
+  grid-template-columns: var(--evt) var(--evd) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.ev-meta {
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--evt) + var(--evd) + 24px);
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.ev-meta > * { flex: 0 0 auto; min-width: 0; }
+.ev-meta > * + *::before { content: "·"; padding: 0 6px; color: var(--border-strong); }
+.ev-meta .hook,
+.ev-meta .mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0; color: var(--muted-fg); }
+.ev-meta .k { color: var(--faint); }
+.ev-meta .v { color: var(--muted-fg); }
+.ev-meta .sess { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
+.ev-meta .sess .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); }
+.ev-meta .sess .sid { font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
+
+/* A run of events from one session, when the log is grouped instead of flat. */
+.evgrp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--subtle);
+  font-size: 11px;
+  color: var(--faint);
+}
+.evgrp .nm { font-weight: 510; color: var(--fg); }
+.evgrp .mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0; }
+.evgrp .k { color: var(--faint); }
+.evgrp .v { color: var(--muted-fg); }
+.evgrp .spacer { flex: 1; }
+
+.callout {
+  display: flex;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--subtle);
+  font-size: 12px;
+  color: var(--fg);
+  line-height: 1.55;
+}
+.callout .ic { flex: 0 0 auto; color: var(--muted-fg); margin-top: 1px; }
+.callout.warn { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); }
+.callout.warn .ic { color: var(--warning); }
+.callout.danger { border-color: color-mix(in srgb, var(--destructive) 40%, var(--border)); background: var(--danger-bg); }
+.callout.danger .ic { color: var(--destructive); }
+.callout.info .ic { color: var(--brand); }
+
+/* ── states strip ─────────────────────────────────────────────────────── */
+
+.states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.statecard { border: 1px solid var(--page-line); border-radius: 4px; background: var(--page-card); overflow: hidden; }
+.statecard .label {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--page-line);
+  font-size: 11px;
+  font-weight: 510;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--page-muted);
+}
+.statecard .mini { padding: 12px; background: var(--page-bg); }
+.statecard .mini .pane-body { max-height: 190px; overflow: hidden; padding: 0; }
+.statecard .mini .setcard { box-shadow: none; }
+.statecard .mini .savebar { display: flex; height: 36px; }
+
+/* ── the review pages' own chrome (tour) ──────────────────────────────── */
+
+.vstage { background: var(--page-bg); }
+</style>
+<style>
+  /* page-local rules, scoped to the view they belong to */
+  [data-viewpanel="design"] [data-tabscope] > [data-tabpanel] { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  [data-viewpanel="design"] .wbar .seg { position: absolute; left: 50%; transform: translateX(-50%); }
+  [data-viewpanel="design"] button.trow { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  [data-viewpanel="design"] .window.sheetonly { width: 430px; height: 620px; background: var(--card); }
+  [data-viewpanel="design"] .window.sheetonly .sheet { border-left: 0; box-shadow: none; }
+  [data-viewpanel="design"] .filters { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
+  [data-viewpanel="design"] .footrow { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--border); }
+  [data-viewpanel="design"] .savebar.on { display: flex; }
+  /* the grid needs air between the card head's rule and the first row */
+  [data-viewpanel="design"] .cbody > .grid2 { margin-top: 10px; }
+
+  /* Today's nav is 180px wide and has no icons or group labels (views/settings.rs). */
+  [data-viewpanel="original"] .snav.today { flex: 0 0 180px; width: 180px; }
+  [data-viewpanel="original"] .snav.today .snav-item { justify-content: space-between; }
+  [data-viewpanel="original"] .snav.today .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); flex: 0 0 auto; }
+  /* Pieces the shipped page has and the kit has no class for. */
+  [data-viewpanel="original"] .foot { display: flex; align-items: center; gap: 6px; padding-top: 10px; }
+  [data-viewpanel="original"] .ltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  [data-viewpanel="original"] .ltile {
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--card);
+      padding: 9px 11px;
+      min-width: 0;
+      cursor: pointer;
+      font: inherit;
+      color: var(--fg);
+      text-align: left;
+      transition: border-color 110ms ease-out, background-color 110ms ease-out;
+    }
+  [data-viewpanel="original"] .ltile:hover { border-color: var(--border-strong); }
+  [data-viewpanel="original"] .ltile.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  [data-viewpanel="original"] .ltile .ln { font-size: 13px; font-weight: 510; }
+  [data-viewpanel="original"] .ltile .ld { margin-top: 2px; font-size: 12px; color: var(--faint); line-height: 1.4; }
+  [data-viewpanel="original"] .ltile.on .ld { color: color-mix(in srgb, var(--brand-fg) 76%, transparent); }
+  [data-viewpanel="original"] .rule {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--subtle);
+      font-size: 12px;
+    }
+  [data-viewpanel="original"] .rule .p { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-viewpanel="original"] .rule .m { font-size: 11px; color: var(--faint); }
+  [data-viewpanel="original"] .rwx { display: inline-flex; gap: 2px; }
+  [data-viewpanel="original"] .rwx span {
+      width: 20px;
+      height: 19px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted-fg);
+      background: var(--card);
+    }
+  [data-viewpanel="original"] .rwx span.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  [data-viewpanel="original"] .rwx span.off { background: var(--subtle); color: var(--faint); }
+  [data-viewpanel="original"] .scut {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--card);
+      font: inherit;
+      font-size: 13px;
+      color: var(--fg);
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 110ms ease-out, border-color 110ms ease-out;
+    }
+  [data-viewpanel="original"] .scut:hover { background: var(--secondary); }
+  [data-viewpanel="original"] .scut .ic { color: var(--faint); }
+  [data-viewpanel="original"] .scut .sp { flex: 1; }
+  [data-viewpanel="original"] .scut .ar { color: var(--faint); }
+  [data-viewpanel="original"] .signin { display: flex; flex-wrap: wrap; gap: 5px; }
+  [data-viewpanel="original"] .signin button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
+  [data-viewpanel="original"] .signin button:hover { background: var(--secondary); }
+  [data-viewpanel="original"] .signin button.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+  [data-viewpanel="original"] .conn { display: flex; flex-direction: column; gap: 4px; padding: 11px 0; border-bottom: 1px solid var(--border); }
+  [data-viewpanel="original"] .conn .n { font-size: 13px; font-weight: 510; }
+  [data-viewpanel="original"] .conn .u,
+  [data-viewpanel="original"] .conn .s { font-size: 12px; color: var(--faint); }
+  [data-viewpanel="original"] .conn .acts { display: flex; gap: 4px; margin-top: 3px; }
+  [data-viewpanel="original"] .remove-confirm { border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--border)); border-radius: 4px; padding: 9px 10px; font-size: 12px; margin-top: 8px; }
+  [data-viewpanel="original"] .remove-confirm .ft { display: flex; gap: 5px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="page" data-viewpanel="design">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+        <button data-view="design" aria-current="page">Design</button>
+        <button data-view="original">Original</button>
+      </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <h1 class="page-title">Settings</h1>
+  <p class="page-sub">Settings opens on the accounts, because an account is what everything else hangs off. An account is an object with a sheet for credential, models, rates, windows and removal; spend and the windows that cap it share one page; and the six pages are drill-ins behind the tab row. The back arrow, <code>Esc</code> or <code>⌘,</code> leaves settings for the session.</p>
+
+  <div class="vstage">
+
+    <div class="window" data-tabscope>
+      <div class="wbar">
+        <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+        <button class="wback" data-leave-settings aria-label="Back to the session" title="Back to the session"><span class="ic" data-ic="arrow-left" data-size="14"></span></button>
+        <span class="wtitle">Settings</span>
+        <div class="seg" data-tabgroup>
+          <button data-tab="accounts" aria-pressed="true">Accounts</button>
+          <button data-tab="costs" aria-pressed="false">Costs &amp; limits</button>
+          <button data-tab="general" aria-pressed="false">General</button>
+          <button data-tab="notifications" aria-pressed="false">Notifications</button>
+          <button data-tab="machine" aria-pressed="false">Machine</button>
+          <button data-tab="audit" aria-pressed="false">Audit</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="kbd" title="Esc goes back to the session">esc</span>
+        <div class="wstatus"><span class="sd ok"></span>3 accounts healthy <span class="chip">v0.9.3</span></div>
+      </div>
+
+      <div class="spane" data-tabscope>
+
+        <!-- accounts -->
+        <div data-tabpanel="accounts">
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Accounts</div>
+              <div class="pane-desc">Four metered accounts and one local endpoint. Credentials live in the macOS Keychain, spend is read from provider reports, and a row opens the account's sheet.</div>
+            </div>
+            <div class="pane-acts">
+              <button class="btn ghost">Refresh models</button>
+              <button class="btn primary">Add account</button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="cbody flush">
+                <div class="tbl cols-5">
+                  <div class="thead"><span>Account</span><span>Credential</span><span class="num">Models</span><span>Windows</span><span class="num">Spend</span></div>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark">OA</span><span class="stack tight"><span class="strong">OpenAI</span><span class="faint">ChatGPT Plus</span></span></span>
+                    <span class="row"><span class="chip ok">OAuth · signed in</span></span>
+                    <span class="num">9</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:62%"></i></span><span class="num">62%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:41%"></i></span><span class="num">41%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$18.42</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark">AN</span><span class="stack tight"><span class="strong">Anthropic</span><span class="faint">Claude Max 20×</span></span></span>
+                    <span class="row"><span class="chip warn">OAuth · expires in 3 days</span></span>
+                    <span class="num">7</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar warn grow"><i style="width:88%"></i></span><span class="num">88%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$3.94</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark">XA</span><span class="stack tight"><span class="strong">xAI</span><span class="faint">SuperGrok</span></span></span>
+                    <span class="row"><span class="chip ok">OAuth · signed in</span></span>
+                    <span class="num">5</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:12%"></i></span><span class="num">12%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:9%"></i></span><span class="num">9%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark local">OL</span><span class="stack tight"><span class="strong">Ollama</span><span class="faint">local 127.0.0.1:11434</span></span></span>
+                    <span class="row"><span class="chip">none · unmetered</span></span>
+                    <span class="num">4</span>
+                    <span class="faint">unmetered</span>
+                    <span class="row nowrap"><span class="num faint">free</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark">AC</span><span class="stack tight"><span class="strong">acme-proxy</span><span class="faint">custom</span></span></span>
+                    <span class="row"><span class="chip ok">API key · saved</span></span>
+                    <span class="num">12</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="grow faint">per token</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="grow faint">—</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$1.86</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- costs -->
+        <div data-tabpanel="costs" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Costs &amp; limits</div>
+              <div class="pane-desc">Spend for July and the windows that cap it. Provider windows refresh every minute, a ceiling stops a run before the provider does, and cache reads are billed at the cached rate, so the hit rate moves the total.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="tiles">
+              <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">↑ $3.10 vs June</div></div>
+              <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">Across 3 accounts</div></div>
+              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">9.3M in / 0.73M out</div></div>
+              <div class="tile"><div class="k">Requests</div><div class="v">1,395</div><div class="d">All accounts</div></div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">By account</div><div class="chint">Month to date · $24.22</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Account</span><span>Billing</span><span>Share</span><span class="num">Month</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">OA</span><span class="strong">OpenAI</span></span><span class="faint">Plan — not billed per token</span><span class="row nowrap"><span class="bar grow"><i style="width:76%"></i></span><span class="num faint">76%</span></span><span class="num">$18.42</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AN</span><span class="strong">Anthropic</span></span><span class="faint">Plan</span><span class="row nowrap"><span class="bar grow"><i style="width:16%"></i></span><span class="num faint">16%</span></span><span class="num">$3.94</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">XA</span><span class="strong">xAI</span></span><span class="faint">Prepaid $4.10</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="row"><span class="pmark local">OL</span><span class="strong">Ollama</span></span><span class="faint">Local</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="row nowrap"><span class="num faint">free</span><span class="faint">0.94M in · 0.11M out</span></span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AC</span><span class="strong">acme-proxy</span></span><span class="faint">Per token</span><span class="row nowrap"><span class="bar grow"><i style="width:8%"></i></span><span class="num faint">8%</span></span><span class="num">$1.86</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">By model</div><div class="chint">9.3M in / 0.73M out across six models</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-5">
+                  <div class="thead"><span>Model</span><span>Account</span><span>Tokens in · out</span><span class="num">Cache</span><span class="num">Spend</span></div>
+                  <div class="trow"><span class="mono">gpt-5.1-codex</span><span>OpenAI</span><span class="num">2.70M / 0.19M</span><span class="num">74%</span><span class="num">$12.60</span></div>
+                  <div class="trow"><span class="mono">claude-sonnet-4.5</span><span>Anthropic</span><span class="num">3.10M / 0.28M</span><span class="num">78%</span><span class="num">$2.11</span></div>
+                  <div class="trow"><span class="mono">acme-internal-70b</span><span>acme-proxy</span><span class="num">0.58M / 0.03M</span><span class="num">41%</span><span class="num">$1.86</span></div>
+                  <div class="trow"><span class="mono">claude-opus-4.1</span><span>Anthropic</span><span class="num">0.42M / 0.05M</span><span class="num">62%</span><span class="num">$1.31</span></div>
+                  <div class="trow"><span class="mono">grok-4</span><span>xAI</span><span class="num">1.60M / 0.07M</span><span class="num">66%</span><span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span></span></div>
+                  <div class="trow"><span class="mono">qwen3-coder:30b</span><span>Ollama</span><span class="num">0.94M / 0.11M</span><span class="num">70%</span><span class="num faint">free</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Tokens by session</div><div class="chint">Every request is stored with its session, so a run is accounted for whether or not it costs anything.</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Session</span><span class="num">Tokens in</span><span class="num">Tokens out</span><span class="num">Spend</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Cage audit rework</span><span class="mono muted">claude-opus-4.5</span></span><span class="num">2.40M</span><span class="num">0.18M</span><span class="num">$8.90</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Provider cost table</span><span class="mono muted">claude-sonnet-4.5</span></span><span class="num">1.90M</span><span class="num">0.15M</span><span class="num">$5.20</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Left panel review</span><span class="mono muted">gpt-5.1-codex</span></span><span class="num">2.10M</span><span class="num">0.16M</span><span class="num">$7.40</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Palette refactor</span><span class="mono muted">qwen3-coder:30b · Ollama</span></span><span class="num">0.94M</span><span class="num">0.11M</span><span class="num faint">free</span></div>
+                </div>
+                <div class="footrow">
+                  <span class="faint">Showing 4 of 12 sessions</span>
+                  <span class="spacer"></span>
+                  <span class="faint">$21.50 of $24.22 · 0.94M tokens free</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Rates</div><div class="chint">Per 1M tokens · edit to override the built-in table</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Model</span><span class="num">Input</span><span class="num">Cached</span><span class="num">Output</span></div>
+                  <div class="trow">
+                    <span class="mono">gpt-5.1-codex</span>
+                    <span class="field mono"><input type="text" value="3.00" aria-label="gpt-5.1-codex input rate"></span>
+                    <span class="field mono"><input type="text" value="0.30" aria-label="gpt-5.1-codex cached rate"></span>
+                    <span class="field mono"><input type="text" value="15.00" aria-label="gpt-5.1-codex output rate"></span>
+                  </div>
+                  <div class="trow">
+                    <span class="mono">claude-sonnet-4.5</span>
+                    <span class="field mono"><input type="text" value="3.00" aria-label="claude-sonnet-4.5 input rate"></span>
+                    <span class="field mono"><input type="text" value="0.30" aria-label="claude-sonnet-4.5 cached rate"></span>
+                    <span class="field mono"><input type="text" value="15.00" aria-label="claude-sonnet-4.5 output rate"></span>
+                  </div>
+                  <div class="trow">
+                    <span class="mono">acme-internal-70b</span>
+                    <span class="field mono"><input type="text" value="0.40" aria-label="acme-internal-70b input rate"></span>
+                    <span class="field mono"><input type="text" value="0.04" aria-label="acme-internal-70b cached rate"></span>
+                    <span class="field mono"><input type="text" value="1.60" aria-label="acme-internal-70b output rate"></span>
+                  </div>
+                  <div class="trow"><span class="row"><span class="mono">grok-4</span><span class="chip">in plan</span></span><span class="faint">—</span><span class="faint">—</span><span class="faint">—</span></div>
+                </div>
+                <div class="footrow">
+                  <span class="faint">Rates apply to the connection they are saved on.</span>
+                  <span class="spacer"></span>
+                  <button class="btn ghost">Apply to all OpenAI models</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Balances</div><div class="chint">Prepaid credit read from the provider</div></div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel"><span class="pmark">XA</span>xAI</div><div class="cdesc">Prepaid · SuperGrok</div></div>
+                  <div class="cctl end"><span class="num">$4.10</span><span class="faint">left this month</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid3">
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark">AN</span>
+                  <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
+                  <div class="ring warn" style="--p:88"><span>88%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar warn grow"><i style="width:88%"></i></span><span class="num">88%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></div>
+                    <div class="row"><span class="faint">1.98M / 2.25M · clears in 1h 12m</span></div>
+                    <div class="row"><span class="faint">5.13M / 9.5M · clears Tue 09:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="2.25M" aria-label="Anthropic 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark">OA</span>
+                  <div class="titles"><div class="ctitle">OpenAI</div><div class="chint">ChatGPT Plus</div></div>
+                  <div class="ring" style="--p:62"><span>62%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:62%"></i></span><span class="num">62%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:41%"></i></span><span class="num">41%</span></div>
+                    <div class="row"><span class="faint">1.86M / 3.0M · clears in 2h 40m</span></div>
+                    <div class="row"><span class="faint">5.74M / 14M · clears Thu 00:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="3.0M" aria-label="OpenAI 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark">XA</span>
+                  <div class="titles"><div class="ctitle">xAI</div><div class="chint">SuperGrok</div></div>
+                  <div class="ring" style="--p:12"><span>12%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:12%"></i></span><span class="num">12%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:9%"></i></span><span class="num">9%</span></div>
+                    <div class="row"><span class="faint">0.48M / 4.0M · clears in 3h 05m</span></div>
+                    <div class="row"><span class="faint">1.8M / 20M · clears Mon 12:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="4.0M" aria-label="xAI 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Windows</div><div class="chint">Metered accounts · refreshed 14:04</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Plan</span><span class="num">5h</span><span class="num">Weekly</span><span class="num">Next reset</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AN</span><span class="strong">Anthropic</span></span><span class="num">1.98M / 2.25M · 88%</span><span class="num">5.13M / 9.5M · 54%</span><span class="num">1h 12m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">OA</span><span class="strong">OpenAI</span></span><span class="num">1.86M / 3.0M · 62%</span><span class="num">5.74M / 14M · 41%</span><span class="num">2h 40m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">XA</span><span class="strong">xAI</span></span><span class="num">0.48M / 4.0M · 12%</span><span class="num">1.8M / 20M · 9%</span><span class="num">3h 05m</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- general -->
+        <div data-tabpanel="general" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">General</div>
+              <div class="pane-desc">What a new run starts with, and what ri does when it opens.</div>
+            </div>
+            <div class="pane-acts"><button class="btn sm ghost" data-dirty>Show unsaved state</button></div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="sliders-horizontal" data-size="13"></span>Defaults</div>
+                  <div class="chint">New sessions start here</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Default model</div><div class="cdesc">Used until a session picks its own</div></div>
+                  <div class="cctl">
+                    <span class="chip mono info"><span class="ic" data-ic="check" data-size="10"></span>claude-sonnet-4.5</span>
+                    <span class="chip mono">gpt-5.1-codex</span>
+                    <span class="chip mono">grok-4</span>
+                    <button class="btn sm ghost">All 14</button>
+                  </div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Reasoning</div><div class="cdesc">Thinking level before the first token</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="false">None</button><button aria-pressed="false">Low</button><button aria-pressed="true">Med</button><button aria-pressed="false">High</button><button aria-pressed="false">Max</button></div></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Theme</div><div class="cdesc">Palette for the whole app</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Light</button><button aria-pressed="false">Nord</button></div></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Density</div><div class="cdesc">Row height in lists and tables</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Comfortable</button><button aria-pressed="false">Compact</button></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="zap" data-size="13"></span>Startup &amp; updates</div>
+                  <div class="chint">What ri does when it opens</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Open at login</div><div class="cdesc">Starts in the menu bar, no window</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open ri at login"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Restore last workspace</div><div class="cdesc">Reopens the session you left</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Restore last workspace"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Updates</div><div class="cdesc">Checked once a day while ri runs</div></div>
+                  <div class="cctl">
+                    <span class="chip ok">0.31.0 · up to date</span>
+                    <button class="btn sm">Check now</button>
+                  </div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Channel</div><div class="cdesc">Beta gets a build a release earlier</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Stable</button><button aria-pressed="false">Beta</button></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- notifications -->
+        <div data-tabpanel="notifications" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Notifications</div>
+              <div class="pane-desc">What ri may interrupt you for while a run is going.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="bell" data-size="13"></span>Desktop notifications</div>
+                  <div class="chint">Delivered while the window is in the background</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Ping when a run finishes</div><div class="cdesc">Any session, including subagents</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Ping when a run finishes"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Notify when a run fails</div><div class="cdesc">A tool error or a refused permission</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Notify when a run fails"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Warn at 80% of a usage window</div><div class="cdesc">Uses the ceilings on Costs &amp; limits</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Warn at 80% of a usage window"></button></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="clock" data-size="13"></span>Sound &amp; quiet hours</div>
+                  <div class="chint">One chime per run, at most</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Chime when a run finishes</div><div class="cdesc">Silent while a focus mode is on</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Chime when a run finishes"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Quiet hours</div><div class="cdesc">Nothing is delivered in this window</div></div>
+                  <div class="cctl"><div class="field narrow"><input type="text" value="22:00–07:00" aria-label="Quiet hours"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- machine -->
+        <div data-tabpanel="machine" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Machine</div>
+              <div class="pane-desc">What a run can touch on this Mac. Changes apply to the next run, not to the one in flight.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="grid2">
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="folder-open" data-size="13"></span>Filesystem</div>
+                    <div class="chint">Mounts inside the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">~/work</div><div class="cdesc">Read and write</div></div>
+                    <div class="cctl end"><span class="chip mono">rw</span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">/opt/homebrew</div><div class="cdesc">Read and execute</div></div>
+                    <div class="cctl end"><span class="chip mono">r-x</span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">~/scratch</div><div class="cdesc">Scratch space, cleared when the run ends</div></div>
+                    <div class="cctl end"><span class="chip mono">rwx</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="note-line">
+                      <span class="ic" data-ic="lock" data-size="12"></span>
+                      Built-in denies still cover <span class="mono">~/.ssh</span>, <span class="mono">~/.aws</span> and the keychain, whatever is mounted here.
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="cctl">
+                      <span class="field"><input type="text" placeholder="Add a path" aria-label="Path to mount"></span>
+                      <button class="btn">Add read rule</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="globe" data-size="13"></span>Network</div>
+                    <div class="chint">Outbound traffic from a run</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow wide">
+                    <div class="seg">
+                      <button aria-pressed="false">Hermetic</button>
+                      <button aria-pressed="false">Public</button>
+                      <button aria-pressed="true">Allowlist</button>
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="clabel">Allowed hosts</div>
+                    <div class="chips">
+                      <span class="chip mono">api.openai.com</span>
+                      <span class="chip mono">api.anthropic.com</span>
+                      <span class="chip mono">api.x.ai</span>
+                      <span class="chip mono">pypi.org</span>
+                      <span class="chip mono">crates.io</span>
+                      <span class="chip mono">registry.npmjs.org</span>
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="clabel">DNS</div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="1.1.1.1" placeholder="system resolver" aria-label="DNS resolver"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="terminal" data-size="13"></span>Command limits</div>
+                    <div class="chint">Applies to every run in the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">PID limit</div><div class="cdesc">Live processes per run</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="256" aria-label="Process limit"></span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Command timeout</div><div class="cdesc">Killed after this long</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="120" aria-label="Command timeout"><span class="suffix">s</span></span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Loopback</div><div class="cdesc">Allow 127.0.0.1 from a run</div></div>
+                    <div class="cctl end"><button class="switch" role="switch" aria-checked="true" aria-label="Allow loopback"></button></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard danger">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="shield-alert" data-size="13"></span>Host access</div>
+                    <div class="chint">Runs outside the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Full Computer</div><div class="cdesc">Off · every run starts inside the cage</div></div>
+                    <div class="cctl end"><button class="switch danger" role="switch" aria-checked="false" aria-label="Full Computer"></button></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Credential Guard</div><div class="cdesc">Strips keychain and tokens from unrestricted runs</div></div>
+                    <div class="cctl end"><button class="switch" role="switch" aria-checked="true" aria-label="Credential Guard"></button></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Idle timeout</div><div class="cdesc">Ends an unrestricted run that stops working</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="30" aria-label="Idle timeout"><span class="suffix">min</span></span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="note-line">
+                      <span class="ic" data-ic="shield-alert" data-size="12"></span>
+                      Every unrestricted run is written to the audit log with the command that started it.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- audit -->
+        <div data-tabpanel="audit" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Audit</div>
+              <div class="pane-desc">Every decision the cage made, newest first, grouped by the session that ran it, with the model and thinking level named on each group.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="cbody flush">
+                <div class="filters">
+                  <button class="pill" data-toggle-pressed aria-pressed="false">ALLOWED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">DENIED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">GUARDED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">UNRESTRICTED</button>
+                  <button class="btn ghost"><span class="ic" data-ic="users" data-size="12"></span>Newest session</button>
+                  <span class="field"><span class="ic" data-ic="search" data-size="12"></span><input type="text" placeholder="Search paths, hooks or models" aria-label="Search audit events"></span>
+                  <button class="btn ghost">Export</button>
+                </div>
+                <div class="evgrp">
+                  <span class="ic" data-ic="users" data-size="12"></span>
+                  <span class="nm">Cage audit rework</span>
+                  <span class="mono">claude-opus-4.5</span>
+                  <span><span class="k">thinking</span> <span class="v">high</span></span>
+                  <span class="spacer"></span>
+                  <span class="mono">7f2a</span>
+                  <span>2 events</span>
+                </div>
+                <div class="ev"><span class="when">14:02</span><span><span class="tag err">DENIED</span></span><span class="path">/home/you/.ssh/id_ed25519</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4821</span></span></div>
+                <div class="ev"><span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span><span class="path">~/work/ri/docs/mockups</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4790</span></span></div>
+                <div class="evgrp">
+                  <span class="ic" data-ic="users" data-size="12"></span>
+                  <span class="nm">Provider cost table</span>
+                  <span class="mono">claude-sonnet-4.5</span>
+                  <span><span class="k">thinking</span> <span class="v">medium</span></span>
+                  <span class="spacer"></span>
+                  <span class="mono">3c81</span>
+                  <span>2 events</span>
+                </div>
+                <div class="ev"><span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span><span class="path">cargo test</span><span class="row nowrap"><span class="hook">credential_guard</span><span class="mono faint">pid 4612</span></span></div>
+                <div class="ev"><span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span><span class="path">make install</span><span class="row nowrap"><span class="hook">host_unrestricted</span><span class="mono faint">pid 4408</span></span></div>
+                <div class="evgrp">
+                  <span class="ic" data-ic="users" data-size="12"></span>
+                  <span class="nm">Left panel review</span>
+                  <span class="mono">gpt-5.1-codex</span>
+                  <span><span class="k">thinking</span> <span class="v">low</span></span>
+                  <span class="spacer"></span>
+                  <span class="mono">b40d</span>
+                  <span>2 events</span>
+                </div>
+                <div class="ev"><span class="when">12:31</span><span><span class="tag err">DENIED</span></span><span class="path">api.github.com:443</span><span class="row nowrap"><span class="hook">cage_net</span><span class="mono faint">pid 4399</span></span></div>
+                <div class="ev"><span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span><span class="path">/tmp/uv-cache</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4201</span></span></div>
+                <div class="footrow">
+                  <span class="faint">Showing 6 of 240</span>
+                  <span class="spacer"></span>
+                  <button class="btn ghost">Load more</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="wclosed" data-settings-closed hidden>
+        <div class="empty">
+          <div class="title">Back in the session</div>
+          <p>Settings is a page in the window, not a window of its own: the back arrow, <span class="kbd">esc</span> or <span class="kbd">⌘,</span> brings it back.</p>
+          <button class="btn" data-open-settings>Reopen settings</button>
+        </div>
+      </div>
+
+      <div class="scrim"></div>
+      <aside class="sheet" data-sheet="account" hidden>
+        <div class="sheet-head">
+          <span class="pmark">AN</span>
+          <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
+          <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
+        </div>
+        <div class="sheet-tabs">
+          <button aria-current="true">Overview</button>
+          <button>Credential</button>
+          <button>Models</button>
+          <button>Pricing</button>
+        </div>
+        <div class="sheet-body">
+          <div class="callout warn">
+            <span class="ic" data-ic="alert-triangle" data-size="14"></span>
+            <div class="grow stack tight">
+              <span>OAuth token expires in 3 days.</span>
+              <span class="row"><button class="btn sm">Reconnect</button><span class="faint">opens the browser</span></span>
+            </div>
+          </div>
+          <dl class="kv">
+            <dt>Plan</dt><dd>Claude Max 20×</dd>
+            <dt>Credential</dt><dd>OAuth · expires in 3 days</dd>
+            <dt>Account models</dt><dd>7</dd>
+            <dt>Monthly spend</dt><dd>$3.94</dd>
+            <dt>Billed</dt><dd>Per plan</dd>
+          </dl>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">5h window</span><span class="right num">1.98M / 2.25M · 88%</span></div>
+            <div class="bar warn"><i style="width:88%"></i></div>
+            <div class="row"><span class="faint">Clears in 1h 12m</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">7d window</span><span class="right num">5.13M / 9.5M · 54%</span></div>
+            <div class="bar"><i style="width:54%"></i></div>
+            <div class="row"><span class="faint">Clears Tue 09:00</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="clabel">Models</div>
+            <div class="chips">
+              <span class="chip mono">claude-sonnet-4.5</span>
+              <span class="chip mono">claude-opus-4.1</span>
+              <span class="chip">+5 more</span>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <div class="row">
+            <div class="grow">
+              <div class="clabel">Remove account</div>
+              <div class="cdesc">Spend history stays in the audit log.</div>
+            </div>
+            <button class="btn danger">Remove account</button>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn primary">Reconnect</button>
+          <button class="btn ghost">Refresh models</button>
+          <span class="spacer"></span>
+          <span class="faint">5h clears in 1h 12m</span>
+        </div>
+      </aside>
+    </div>
+
+    <div class="caption">The account sheet, with no page behind it</div>
+
+    <div class="window sheetonly">
+      <aside class="sheet">
+        <div class="sheet-head">
+          <span class="pmark">AN</span>
+          <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
+          <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
+        </div>
+        <div class="sheet-tabs">
+          <button aria-current="true">Overview</button>
+          <button>Credential</button>
+          <button>Models</button>
+          <button>Pricing</button>
+        </div>
+        <div class="sheet-body">
+          <div class="callout warn">
+            <span class="ic" data-ic="alert-triangle" data-size="14"></span>
+            <div class="grow stack tight">
+              <span>OAuth token expires in 3 days.</span>
+              <span class="row"><button class="btn sm">Reconnect</button><span class="faint">opens the browser</span></span>
+            </div>
+          </div>
+          <dl class="kv">
+            <dt>Plan</dt><dd>Claude Max 20×</dd>
+            <dt>Credential</dt><dd>OAuth · expires in 3 days</dd>
+            <dt>Account models</dt><dd>7</dd>
+            <dt>Monthly spend</dt><dd>$3.94</dd>
+            <dt>Billed</dt><dd>Per plan</dd>
+          </dl>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">5h window</span><span class="right num">1.98M / 2.25M · 88%</span></div>
+            <div class="bar warn"><i style="width:88%"></i></div>
+            <div class="row"><span class="faint">Clears in 1h 12m</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">7d window</span><span class="right num">5.13M / 9.5M · 54%</span></div>
+            <div class="bar"><i style="width:54%"></i></div>
+            <div class="row"><span class="faint">Clears Tue 09:00</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="clabel">Models</div>
+            <div class="chips">
+              <span class="chip mono">claude-sonnet-4.5</span>
+              <span class="chip mono">claude-opus-4.1</span>
+              <span class="chip">+5 more</span>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <div class="row">
+            <div class="grow">
+              <div class="clabel">Remove account</div>
+              <div class="cdesc">Spend history stays in the audit log.</div>
+            </div>
+            <button class="btn danger">Remove account</button>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn primary">Reconnect</button>
+          <button class="btn ghost">Refresh models</button>
+          <span class="spacer"></span>
+          <span class="faint">5h clears in 1h 12m</span>
+        </div>
+      </aside>
+    </div>
+
+  </div>
+
+  <div class="states">
+    <div class="statecard">
+      <div class="label">A metered account at 100%</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="chead">
+              <span class="pmark">AN</span>
+              <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
+              <div class="ring err" style="--p:100"><span>100%</span></div>
+            </div>
+            <div class="cbody">
+              <div class="stack tight">
+                <div class="row nowrap"><span class="faint">5h</span><span class="bar err grow"><i style="width:100%"></i></span><span class="num">100%</span></div>
+                <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></div>
+                <div class="callout danger">
+                  <span class="ic" data-ic="alert-triangle" data-size="13"></span>
+                  <div>Window spent · clears in 22m</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn primary sm">Switch to OpenAI</button>
+            <button class="btn ghost sm">View limits</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">First run, nothing connected</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="empty">
+              <div class="title">No accounts yet</div>
+              <p>Sign in to a provider and ri starts metering spend, windows and models from the first run.</p>
+              <button class="btn primary">Sign in with OpenAI</button>
+              <button class="btn ghost">Add a custom endpoint</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">Save blocked</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Command limits</div><div class="chint">Machine · idle timeout</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Idle timeout</div><div class="cdesc">Whole minutes only</div></div>
+                <div class="cctl"><span class="field mono err"><input type="text" value="3o" aria-label="Idle timeout"><span class="suffix">min</span></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="savebar on">
+          <span class="msg err"><span class="ic" data-ic="alert-triangle" data-size="12"></span>Idle timeout must be a whole number of minutes</span>
+          <span class="spacer"></span>
+          <button class="btn primary" disabled>Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Settings, redesigned</h2>
+    <div>
+      <h2>What it changes</h2>
+      <ul>
+        <li><b>Accounts become objects.</b> A row is a button, and the button opens a sheet with plan, credential, both windows, models and pricing on one surface.</li>
+        <li><b>The first screen is the account list.</b> Credential, model count, both windows and spend on one row, with the sheet behind it. There is no dashboard to scroll past to reach an account.</li>
+        <li><b>Health is one chip, repeated.</b> The same chip says signed in, expires in 3 days or unmetered in the table and in the sheet.</li>
+        <li><b>The cage gets a page.</b> Filesystem, network, command limits and host access in one place, with Host access drawn as the danger card.</li>
+        <li><b>Audit is a page.</b> Filter, search and export sit on the 240 retained events, and each denial names its hook, the model and the session that ran it.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Data it needs</h2>
+      <ul>
+        <li>Credential state and expiry per account: signed in, expires in 3 days, saved, unmetered. The keychain entry has no expiry on the wire today.</li>
+        <li>Window usage per account — <code>1.98M / 2.25M</code>, its ceiling and its clear time — read from provider reports and ri's own meter.</li>
+        <li>A model count per account, plus the spend split by account and by model that the costs page totals.</li>
+        <li>Rate overrides stored per connection; the built-in table covers the rest, including <code>grok-4</code> as in plan.</li>
+        <li><b>Token usage is already per request.</b> <code>UsageRecord</code> carries <code>model</code>, <code>provider</code>, the four token counts and <code>session_id</code>, and <code>usage_records</code> persists in SQLite, so a per-session table is a <code>GROUP BY session_id</code>. <code>summarize_usage</code> groups by model and by day only, so <code>UsageData</code> needs a session list before the card can be drawn. A local endpoint has no price and <code>ModelUsageCost.cost</code> is <code>0.0</code>, so the page prints the tokens and <code>free</code>: <code>$0.00</code> reads as nothing was used. The hole is the wire — a streamed OpenAI-compatible response carries <code>usage</code> only when the server sends it, and <code>ChatCompletionRequest</code> does not set <code>stream_options.include_usage</code>, so llama.cpp and vLLM report nothing while Ollama's OpenAI-compatible endpoint does.</li>
+        <li><b>The session link is already on the event.</b> The audit line the cage writes carries <code>session_id</code>, <code>hook</code>, <code>denied</code>, <code>path</code>, <code>pid</code>, <code>ts</code> and <code>tool</code>, so grouping by session needs no new field. Model and thinking level are not in it: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's <code>ts</code>. The tail routes an event only to subscribers of its own session id, so a cross-session view needs a fan-out or a query RPC.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Open questions</h2>
+      <ul>
+        <li>Every row opens the Anthropic sheet here: is one sheet that swaps content worth the state, or does the table want an inline expander?</li>
+        <li>Is the per-plan ceiling a limit ri enforces before the provider does, or only a number it displays?</li>
+        <li>240 events: is that the retention cap or the page size?</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<div class="page" data-viewpanel="original" hidden>
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">as it ships today</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+        <button data-view="design" aria-current="page">Design</button>
+        <button data-view="original">Original</button>
+      </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <h1 class="page-title">Original — settings as it ships today</h1>
+  <p class="page-sub">The baseline the redesign is measured against, drawn from <code>views/settings.rs</code> and <code>views/settings/widgets.rs</code> at the same geometry and with the same kit: a 180px nav of four sections, one scroll of cards per section, per-section drafts, and a save bar that only exists while something is dirty. Every string on the screen is one the source renders.</p>
+
+  <div class="window dirty">
+    <div class="wbar">
+      <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+      <div class="wtitle">Settings</div>
+      <div class="wstatus"><span class="sd on"></span>connected</div>
+    </div>
+    <div class="shell">
+
+      <nav class="snav today">
+        <button class="snav-item" data-pane="general" aria-current="true">General</button>
+        <button class="snav-item" data-pane="development">Development</button>
+        <button class="snav-item" data-pane="providers">AI Providers</button>
+        <button class="snav-item" data-pane="audit">Audit<span class="dot"></span></button>
+      </nav>
+
+      <!-- General ------------------------------------------------------ -->
+      <div class="spane" data-pane-id="general" data-pane-initial="general">
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">General</div>
+            <div class="pane-desc">Four sections in the nav. A section is one scroll of cards; this one has five.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Connection</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Current backend</div></div>
+                <div class="cctl"><span class="mono">http://127.0.0.1:7360</span></div>
+              </div>
+              <div class="note-line">Choose a local server or a remote gateway. The address is saved on this machine and used the next time you open ri.</div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Auth token</div></div>
+                <div class="cctl"><span class="mono">Stored on this machine</span></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Status</div></div>
+                <div class="cctl"><span class="mono">connected</span></div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Backend URL</div>
+                  <div class="field"><input type="text" value="http://127.0.0.1:7360" aria-label="Backend URL"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Auth token</div>
+                  <div class="field"><input type="text" placeholder="Auth token" aria-label="Auth token"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Save and connect</button>
+                <button class="btn ghost">Reconnect</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Web search</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Serper key</div></div>
+                <div class="cctl"><span class="mono">Stored on the server</span></div>
+              </div>
+              <div class="note-line">web_search reaches Google results through Serper. The key is held by the server and never enters a caged session, so the model can search without holding the credential. Saving and clearing both take effect on the next call, with no restart.</div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Serper API key</div>
+                  <div class="field"><input type="text" placeholder="Serper API key" aria-label="Serper API key"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Save key</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">General</div></div>
+            </div>
+            <div class="cbody">
+              <div class="stack">
+                <div class="clabel">Default Model</div>
+                <div class="stack tight">
+                  <button class="scut"><span class="mono">anthropic / claude-sonnet-4-5</span><span class="sp"></span><span class="tag ok">selected</span></button>
+                  <button class="scut"><span class="mono">openai / gpt-5-1-codex</span></button>
+                  <button class="scut"><span class="mono">anthropic / claude-opus-4-1</span></button>
+                  <button class="scut"><span class="mono">xai / grok-4</span></button>
+                </div>
+              </div>
+              <div class="hr"></div>
+              <div class="stack">
+                <div class="clabel">Default Thinking Level</div>
+                <div class="ltiles">
+                  <button class="ltile"><div class="ln">None</div><div class="ld">No reasoning.</div></button>
+                  <button class="ltile"><div class="ln">Minimal</div><div class="ld">Fastest reasoning tier.</div></button>
+                  <button class="ltile"><div class="ln">Low</div><div class="ld">Faster responses, less reasoning.</div></button>
+                  <button class="ltile"><div class="ln">Med</div><div class="ld">Balanced quality and speed.</div></button>
+                  <button class="ltile on"><div class="ln">High</div><div class="ld">Deeper reasoning, slower.</div></button>
+                  <button class="ltile"><div class="ln">Max</div><div class="ld">Highest reasoning depth.</div></button>
+                </div>
+              </div>
+              <div class="hr"></div>
+              <div class="stack">
+                <div class="clabel">Session Net Posture</div>
+                <div class="ltiles">
+                  <button class="ltile"><div class="ln">Hermetic</div><div class="ld">No network at all (cached uv tools only).</div></button>
+                  <button class="ltile on"><div class="ln">Public</div><div class="ld">Internet reachable; uvx self-provisioning works.</div></button>
+                  <button class="ltile"><div class="ln">Allowlist</div><div class="ld">Only explicitly allowed hosts.</div></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Notifications</div></div>
+            </div>
+            <div class="cbody">
+              <div class="switch-row">
+                <div class="clabel">Ping when a session finishes</div>
+                <div class="seg"><button aria-pressed="false">Off</button><button aria-pressed="true">On</button></div>
+              </div>
+              <div class="note-line">Plays the system alert sound on this computer when a turn ends and the session is waiting on you. Device-local, so it follows this window rather than the server: it does not change your system sound settings.</div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Workspace Shortcuts</div></div>
+            </div>
+            <div class="cbody">
+              <div class="stack tight">
+                <button class="scut"><span class="ic" data-ic="bar-chart-3" data-size="14"></span>Usage &amp; Costs<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+                <button class="scut"><span class="ic" data-ic="shield-check" data-size="14"></span>Limits<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+                <button class="scut"><span class="ic" data-ic="folder-open" data-size="14"></span>Files<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Development -------------------------------------------------- -->
+      <div class="spane" data-pane-id="development" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">Development</div>
+            <div class="pane-desc">Five cards and one save button, at the very bottom of the scroll.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Filesystem permissions</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Extra read, write and execute grants for new sessions. A rule with every mode off denies the path. Built-in denies for credentials, protected paths and other sessions always win.</div>
+              <div class="stack tight">
+                <div class="rule">
+                  <span class="p">/srv/data</span>
+                  <span class="rwx"><span class="on">R</span><span class="on">W</span><span class="on">X</span></span>
+                  <span class="m">rwx</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+                <div class="rule">
+                  <span class="p">/home/me/projects</span>
+                  <span class="rwx"><span class="on">R</span><span class="on">W</span><span class="off">X</span></span>
+                  <span class="m">rw</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+                <div class="rule">
+                  <span class="p">/etc/hosts</span>
+                  <span class="rwx"><span class="on">R</span><span class="off">W</span><span class="off">X</span></span>
+                  <span class="m">r</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Add a path</div>
+                  <div class="field"><input type="text" placeholder="/srv/data" aria-label="Add a path"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Add read rule</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Network</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Allowed destinations (CIDRs or addresses, comma separated)</div>
+                  <div class="field"><input type="text" placeholder="10.0.0.0/8, 192.168.1.0/24" aria-label="Allowed destinations"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">DNS resolvers (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="127.0.0.53" aria-label="DNS resolvers"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Paths and limits</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Shared executable directories (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="/usr, /bin, /opt/toolchain" aria-label="Shared executable directories"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Protected paths (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="/srv/secrets, /home/me/.ssh" aria-label="Protected paths"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Process limit for a session</div>
+                  <div class="field"><input type="text" placeholder="256" aria-label="Process limit"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Default command timeout in seconds</div>
+                  <div class="field"><input type="text" placeholder="120" aria-label="Command timeout"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Host access &amp; Full Computer mode</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Allow individual sessions to opt out of the workspace cage and run commands directly on this computer. Sessions always start caged unless you explicitly unlock them or start a Full Computer session. Every host-mode command is written to the audit log.</div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Allow Full Computer sessions:</div></div>
+                <div class="cctl"><div class="seg"><button aria-pressed="true">Disabled</button><button aria-pressed="false">Allowed</button></div></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Default to Credential Guard:</div></div>
+                <div class="cctl"><div class="seg"><button aria-pressed="true">On (protects ~/.ssh &amp; Keychains)</button><button aria-pressed="false">Off</button></div></div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Auto-expire Full Computer after idle (minutes, blank or 0 = never)</div>
+                  <div class="field"><input type="text" placeholder="30" aria-label="Auto-expire Full Computer after idle"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Session loopback</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Allow a session to connect to TCP listeners it created itself (local dev servers and tests). Host services and other sessions stay unreachable.</div>
+              <div class="crow wide">
+                <div class="cctl start"><div class="seg"><button aria-pressed="true">Blocked</button><button aria-pressed="false">Allowed</button></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="foot">
+            <button class="btn primary">Save development settings</button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- AI Providers -------------------------------------------------- -->
+      <div class="spane" data-pane-id="providers" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">AI Providers</div>
+            <div class="pane-desc">Not wrapped in a card: a sign-in block and a connection list, straight on the page.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="stack">
+            <div class="ctitle">Connect an AI provider</div>
+            <div class="signin">
+              <button>Sign in with OpenAI</button>
+              <button>Sign in with Grok</button>
+              <button class="on">Custom</button>
+            </div>
+            <div class="note-line">Connect any OpenAI-compatible API. Enter its base URL and an API key if it needs one. Models are discovered automatically.</div>
+            <div class="grid2">
+              <div class="field-block">
+                <div class="clabel">Connection name</div>
+                <div class="field"><input type="text" placeholder="Connection name" aria-label="Connection name"></div>
+              </div>
+              <div class="field-block">
+                <div class="clabel">API URL</div>
+                <div class="field"><input type="text" placeholder="https://api.example.com/v1" aria-label="API URL"></div>
+              </div>
+            </div>
+            <div class="field-block">
+              <div class="clabel">API key (optional)</div>
+              <div class="field"><input type="text" placeholder="API key (optional)" aria-label="API key"></div>
+            </div>
+            <div class="foot">
+              <button class="btn primary">Save connection</button>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="ctitle">Your connections</div>
+            <div class="field"><input type="text" placeholder="Search connections" aria-label="Search connections"></div>
+            <div class="conn">
+              <div class="n">Anthropic</div>
+              <div class="u">https://api.anthropic.com</div>
+              <div class="s">Signed in · 12 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="conn">
+              <div class="n">OpenAI</div>
+              <div class="u">https://api.openai.com/v1</div>
+              <div class="s">Session expiring · 9 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="conn">
+              <div class="n">Grok</div>
+              <div class="u">https://api.x.ai/v1</div>
+              <div class="s">No saved credential · 0 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="remove-confirm">
+              Remove Grok? Its saved credential will be removed.
+              <div class="ft">
+                <button class="btn sm">Cancel</button>
+                <button class="btn sm">Remove connection</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Audit --------------------------------------------------------- -->
+      <div class="spane" data-pane-id="audit" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">Audit</div>
+            <div class="pane-desc">The last 40 decisions, as pills. No filter, no search, no export, no timestamps.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Audit</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Net posture</div></div>
+                <div class="cctl"><span class="mono">public</span></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Full Computer mode</div></div>
+                <div class="cctl"><span class="mono">Disabled</span></div>
+              </div>
+            </div>
+            <div class="tbl">
+              <div class="ev"><span class="chip err mono">DENIED</span><span class="hook">fs_write</span><span class="path">/home/me/.ssh/id_ed25519</span></div>
+              <div class="ev"><span class="chip warn mono">GUARDED</span><span class="hook">host_guarded</span><span class="path">/usr/bin/git status</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">net_connect</span><span class="path">api.anthropic.com:443</span></div>
+              <div class="ev"><span class="chip err mono">UNRESTRICTED</span><span class="hook">host_unrestricted</span><span class="path">/Users/me/projects/ri</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">fs_read</span><span class="path">/srv/data/report.csv</span></div>
+              <div class="ev"><span class="chip err mono">DENIED</span><span class="hook">net_connect</span><span class="path">169.254.169.254:80</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">exec</span><span class="path">cargo test -p ri-server</span></div>
+              <div class="ev"><span class="chip warn mono">GUARDED</span><span class="hook">host_guarded</span><span class="path">/usr/bin/env python3 -V</span></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <div class="savebar">
+      <span class="msg">2 unsaved changes</span>
+      <span class="where">· Development also unsaved</span>
+      <span class="spacer"></span>
+      <button class="btn sm ghost">Discard</button>
+      <button class="btn sm primary">Save changes</button>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Original — what settings is today, and what replaces it</h2>
+    <div>
+      <h3>What it is today</h3>
+      <ul>
+        <li><b>Four sections in a 180px nav.</b> <code>General</code>, <code>Development</code>, <code>AI Providers</code>, <code>Audit</code>. Each section is one scroll of cards and the section name is printed twice — once in the nav, once as the body heading.</li>
+        <li><b>Eleven cards in total.</b> Five under General, five under Development, one under Audit; AI Providers is two blocks with no card around them.</li>
+        <li><b>Two save models side by side.</b> Thirteen draft fields are dirty-tracked per section and the page-level bar appears only while a section is dirty; model, thinking level, net posture, the ping and the cage rules save the moment you click them.</li>
+        <li><b>Three save buttons, in three places.</b> <code>Save and connect</code> and <code>Save key</code> sit inside their cards, <code>Save development settings</code> sits alone below five cards, and the shared <code>Save changes</code> bar is the only one that spans the page.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it cannot show</h3>
+      <ul>
+        <li><b>No money.</b> <code>Usage</code> and <code>Limits</code> are separate pages, reached through the Workspace Shortcuts card in General. Nothing in settings knows what a token cost.</li>
+        <li><b>No account identity.</b> A connection is a name, a URL, a credential status and a model count. No email, no plan, no renewal date, no spend per account.</li>
+        <li><b>No expiry, only a string.</b> <code>Signed in</code>, <code>Session expiring</code>, <code>Sign in again</code> — the audit of credential health the mockups draw as days and hours does not exist on the wire.</li>
+        <li><b>No search, filter or export</b> anywhere: not in the audit list, not in the connection list beyond a name-and-URL match, not across sections.</li>
+        <li><b>No provenance in the audit row.</b> Each event already carries <code>session_id</code>, <code>pid</code>, <code>ts</code> and <code>tool</code>; the row draws the badge, the hook and the path and drops the rest, so two sessions' events look identical. Neither the model nor the thinking level is in the event at all.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What the design changes</h3>
+      <ul>
+        <li><b>Settings opens on the accounts.</b> There is no dashboard: the table is the landing view, one row per account with credential state, model count, both windows and spend, and a row opens the sheet. The back arrow, <code>Esc</code> or <code>⌘,</code> leaves settings for the session.</li>
+        <li><b>An account is an object with a sheet.</b> Credential, models, rates, both windows and removal on one surface, behind a tab row of six: Accounts, Costs &amp; limits, General, Notifications, Machine, Audit.</li>
+        <li><b>Spend and limits share a page.</b> Costs &amp; limits totals spend by account, by model and by session with a per-token rate editor, then gives each metered plan a card and an editable ceiling, because a ceiling only means something next to what the month already cost.</li>
+        <li><b>One save bar, and an audit with provenance.</b> The three save buttons become one bar, and the audit list gains a filter, a count, an export and, under each decision, the hook that made it, the model and thinking level that were running and the session it came from — the session read from the event, the model and level joined from the session.</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ri · settings redesign mockup behaviour
+ *
+ * Self-contained: this page loads no external stylesheet or script, so the
+ * file opens from anywhere and nothing goes missing beside it. The style
+ * block and the script block are identical in index.html and original.html
+ * — edit both or neither.
+ *
+ * Only what a mockup needs to be reviewable: the lucide icons the app already
+ * ships, the light/Nord switch, section switching, tabs, sheets and switches.
+ * Every hook is opt-in through data-* attributes so a page can also ship a
+ * static state.
+ *
+ * Hooks
+ *   data-set-theme="light|nord"   palette switch, applied to <html>
+ *   data-view="design|original"   the header switch between the two views
+ *   data-pane="id"                inside .shell: show #pane-id, mark the item
+ *   data-tabgroup / data-tab      segmented tabs; panel ids are data-tabpanel
+ *   data-sheet-open="id"          open #sheet-id, add .sheeted to its .window
+ *   data-sheet-close              close the nearest sheet
+ *   data-dirty                    toggle .dirty on the nearest .window (save bar)
+ *   .switch                       toggles aria-checked
+ *   [data-toggle-pressed]         toggles aria-pressed
+ *   data-spy                      section id observed by the nearest .mmap
+ */
+
+const ICONS = {
+  "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  settings:
+    '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  users:
+    '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
+  "credit-card": '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
+  wallet:
+    '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  "bar-chart-3":
+    '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  "shield-check":
+    '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "shield-alert":
+    '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  globe:
+    '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  network:
+    '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  "refresh-cw":
+    '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  "trash-2":
+    '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  pencil:
+    '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  "alert-triangle":
+    '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  sparkles:
+    '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  "folder-open":
+    '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  "file-text":
+    '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "list-filter": '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  "more-horizontal": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  "sliders-horizontal": '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  "panel-left": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "log-in": '<path d="m10 17 5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+  "ellipsis-vertical": '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+};
+
+function hydrateIcons(root = document) {
+  for (const host of root.querySelectorAll("[data-ic]")) {
+    const body = ICONS[host.dataset.ic];
+    if (!body) continue;
+    const size = host.dataset.size || "14";
+    host.innerHTML =
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
+      `stroke="currentColor" stroke-width="${host.dataset.sw || "2"}" stroke-linecap="round" ` +
+      `stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+}
+
+/* theme --------------------------------------------------------------- */
+
+function applyTheme(name) {
+  document.documentElement.dataset.theme = name;
+  for (const button of document.querySelectorAll("[data-set-theme]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.setTheme === name));
+  }
+}
+
+/* panes: nav items inside a .shell switch the visible .pane ------------- */
+
+function showPane(windowEl, id) {
+  const panes = windowEl.querySelectorAll("[data-pane-id]");
+  let matched = false;
+  for (const pane of panes) {
+    const on = pane.dataset.paneId === id;
+    pane.hidden = !on;
+    if (on) matched = true;
+  }
+  if (!matched) return false;
+  for (const item of windowEl.querySelectorAll("[data-pane]")) {
+    if (item.dataset.pane === id) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
+  }
+  return true;
+}
+
+function wirePanes() {
+  for (const item of document.querySelectorAll("[data-pane]")) {
+    item.addEventListener("click", () => {
+      const windowEl = item.closest(".window");
+      if (!windowEl) return;
+      showPane(windowEl, item.dataset.pane);
+    });
+  }
+  for (const windowEl of document.querySelectorAll("[data-pane-initial]")) {
+    showPane(windowEl, windowEl.dataset.paneInitial);
+  }
+}
+
+/* tabs: segmented control switching sibling tab panels ------------------ */
+
+function wireTabs() {
+  for (const tab of document.querySelectorAll("[data-tab]")) {
+    tab.addEventListener("click", () => {
+      const group = tab.closest("[data-tabgroup]");
+      const scope = group ? group.closest("[data-tabscope]") || group.parentElement : document;
+      for (const other of group ? group.querySelectorAll("[data-tab]") : []) {
+        if (other === tab) other.setAttribute("aria-pressed", "true");
+        else other.setAttribute("aria-pressed", "false");
+      }
+      for (const panel of scope.querySelectorAll("[data-tabpanel]")) {
+        panel.hidden = panel.dataset.tabpanel !== tab.dataset.tab;
+      }
+      if (tab.closest(".wbar")) setSettingsOpen(true);
+    });
+  }
+}
+
+/* leaving settings: the back arrow, Esc and command-comma ----------------- */
+
+function setSettingsOpen(open) {
+  const windowEl = document.querySelector('[data-viewpanel="design"] .window');
+  if (!windowEl) return;
+  const pane = windowEl.querySelector(".spane");
+  const closed = windowEl.querySelector("[data-settings-closed]");
+  const back = windowEl.querySelector("[data-leave-settings]");
+  if (pane) pane.hidden = !open;
+  if (closed) closed.hidden = open;
+  if (back) back.hidden = !open;
+  // the tab row, the esc hint and the version chip belong to settings, not to
+  // the session the window falls back to
+  for (const chrome of windowEl.querySelectorAll(".wbar .seg, .wbar .kbd, .wbar .wstatus")) {
+    chrome.hidden = !open;
+  }
+}
+
+function wireLeaving() {
+  for (const leave of document.querySelectorAll("[data-leave-settings]")) {
+    leave.addEventListener("click", () => setSettingsOpen(false));
+  }
+  for (const reopen of document.querySelectorAll("[data-open-settings]")) {
+    reopen.addEventListener("click", () => setSettingsOpen(true));
+  }
+  document.addEventListener("keydown", (event) => {
+    const design = document.querySelector('[data-viewpanel="design"]');
+    if (design && design.hidden) return;
+    if (event.key === "Escape") {
+      // Esc in a field belongs to the field, and a sheet is the nearest thing
+      // to close when one is open
+      if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+      if (document.querySelector(".window.sheeted")) closeSheets();
+      else setSettingsOpen(false);
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+      event.preventDefault();
+      setSettingsOpen(true);
+    }
+  });
+}
+
+/* sheets --------------------------------------------------------------- */
+
+function closeSheets() {
+  for (const windowEl of document.querySelectorAll(".window.sheeted")) {
+    windowEl.classList.remove("sheeted");
+    for (const sheet of windowEl.querySelectorAll(".sheet")) sheet.hidden = true;
+  }
+}
+
+function wireSheets() {
+  for (const trigger of document.querySelectorAll("[data-sheet-open]")) {
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const windowEl = trigger.closest(".window");
+      if (!windowEl) return;
+      closeSheets();
+      const sheet = windowEl.querySelector(`[data-sheet="${trigger.dataset.sheetOpen}"]`);
+      if (!sheet) return;
+      sheet.hidden = false;
+      windowEl.classList.add("sheeted");
+    });
+  }
+  for (const closer of document.querySelectorAll("[data-sheet-close]")) {
+    closer.addEventListener("click", closeSheets);
+  }
+  for (const scrim of document.querySelectorAll(".scrim")) {
+    scrim.addEventListener("click", closeSheets);
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeSheets();
+  });
+}
+
+/* small controls ------------------------------------------------------- */
+
+function wireControls() {
+  for (const toggle of document.querySelectorAll(".switch")) {
+    toggle.addEventListener("click", () => {
+      toggle.setAttribute("aria-checked", toggle.getAttribute("aria-checked") === "true" ? "false" : "true");
+    });
+  }
+  for (const cb of document.querySelectorAll(".cb")) {
+    cb.addEventListener("click", () => {
+      cb.setAttribute("aria-checked", cb.getAttribute("aria-checked") === "true" ? "false" : "true");
+    });
+  }
+  for (const pill of document.querySelectorAll("[data-toggle-pressed]")) {
+    pill.addEventListener("click", () => {
+      pill.setAttribute("aria-pressed", pill.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    });
+  }
+  for (const dirty of document.querySelectorAll("[data-dirty]")) {
+    dirty.addEventListener("click", () => {
+      const windowEl = dirty.closest(".window");
+      if (windowEl) windowEl.classList.toggle("dirty");
+    });
+  }
+}
+
+/* the two views: this file holds both, one shown at a time -------------- */
+
+function showView(view) {
+  for (const panel of document.querySelectorAll("[data-viewpanel]")) {
+    panel.hidden = panel.dataset.viewpanel !== view;
+  }
+  for (const button of document.querySelectorAll("[data-view]")) {
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function wireViews() {
+  const buttons = Array.from(document.querySelectorAll("[data-view]"));
+  if (!buttons.length) return;
+  for (const button of buttons) {
+    button.addEventListener("click", () => showView(button.dataset.view));
+  }
+  const open = Array.from(document.querySelectorAll("[data-viewpanel]")).find((panel) => !panel.hidden);
+  showView(open ? open.dataset.viewpanel : buttons[0].dataset.view);
+}
+
+/* deep links: #design, #original, #pane-costs, #tab-general, or an id ---- */
+
+function applyHash() {
+  const raw = location.hash.replace(/^#/, "");
+  if (!raw) return;
+  const target = decodeURIComponent(raw).trim();
+  if (target === "design" || target === "original") {
+    showView(target);
+    return;
+  }
+  if (target.startsWith("pane-")) {
+    const id = target.slice(5);
+    const windowEl = document.querySelector(`[data-pane-id="${id}"]`)?.closest(".window");
+    if (windowEl) {
+      showPane(windowEl, id);
+      return;
+    }
+  }
+  if (target.startsWith("tab-")) {
+    const tab = document.querySelector(`[data-tab="${target.slice(4)}"]`);
+    if (tab) {
+      tab.click();
+      return;
+    }
+  }
+  document.getElementById(target)?.scrollIntoView({ block: "start" });
+}
+
+for (const button of document.querySelectorAll("[data-set-theme]")) {
+  button.addEventListener("click", () => applyTheme(button.dataset.setTheme));
+}
+
+applyTheme(document.documentElement.dataset.theme || "light");
+hydrateIcons();
+wireViews();
+wirePanes();
+wireTabs();
+wireLeaving();
+wireSheets();
+wireControls();
+requestAnimationFrame(applyHash);
+window.addEventListener("hashchange", applyHash);
+</script>
+</body>
+</html>

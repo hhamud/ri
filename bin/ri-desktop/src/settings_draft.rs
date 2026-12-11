@@ -76,7 +76,16 @@ impl SettingsField {
             SettingsField::BackendUrl | SettingsField::AuthToken | SettingsField::SerperKey => {
                 SettingsSection::General
             }
-            _ => SettingsSection::Development,
+            SettingsField::NetAllowlist
+            | SettingsField::NetDns
+            | SettingsField::ExecDirs
+            | SettingsField::ProtectedPaths
+            | SettingsField::PidLimit
+            | SettingsField::CommandTimeout
+            | SettingsField::ConnectLoopback
+            | SettingsField::AllowUnrestrictedHost
+            | SettingsField::DefaultCredentialGuard
+            | SettingsField::UnrestrictedIdleMins => SettingsSection::Machine,
         }
     }
 }
@@ -275,6 +284,42 @@ mod tests {
     }
 
     #[test]
+    fn every_section_carries_one_stable_key_label_and_selector() {
+        assert_eq!(SettingsSection::ALL.len(), 6, "six sections, listed once");
+        let mut keys: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(
+            keys.len(),
+            SettingsSection::ALL.len(),
+            "keys build element ids"
+        );
+        let mut labels: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.as_str()).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(
+            labels.len(),
+            SettingsSection::ALL.len(),
+            "labels are nav text"
+        );
+        for section in SettingsSection::ALL {
+            assert!(
+                section
+                    .key()
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{} is a slug",
+                section.key()
+            );
+            assert_eq!(
+                section.selector(),
+                format!("settings-section-{}", section.key())
+            );
+            assert!(!section.description().is_empty());
+        }
+    }
+
+    #[test]
     fn dirty_is_counted_per_field_and_per_section() {
         let page = draft(vec![
             DraftField::new(SettingsField::BackendUrl, "http://127.0.0.1:7360", ""),
@@ -298,13 +343,13 @@ mod tests {
         assert!(page.is_dirty(SettingsField::BackendUrl));
         assert!(!page.is_dirty(SettingsField::AuthToken), "empty is saved");
         assert_eq!(
-            page.dirty_in(SettingsSection::Development),
+            page.dirty_in(SettingsSection::Machine),
             vec![SettingsField::PidLimit, SettingsField::NetDns]
         );
         assert_eq!(page.dirty_in(SettingsSection::Audit), Vec::new());
         assert_eq!(
             page.dirty_elsewhere(SettingsSection::General),
-            vec![SettingsSection::Development]
+            vec![SettingsSection::Machine]
         );
         assert!(page.can_save(SettingsSection::General));
     }
@@ -319,7 +364,7 @@ mod tests {
         assert!(!page.is_dirty(SettingsField::PidLimit));
         assert!(!page.is_dirty(SettingsField::NetDns));
         assert!(!page.is_dirty(SettingsField::CommandTimeout));
-        assert!(!page.can_save(SettingsSection::Development));
+        assert!(!page.can_save(SettingsSection::Machine));
     }
 
     #[test]
@@ -336,7 +381,7 @@ mod tests {
         assert!(!page.can_save(SettingsSection::General));
 
         let blocker = page
-            .blocker(SettingsSection::Development)
+            .blocker(SettingsSection::Machine)
             .expect("the limit cannot be saved");
         assert_eq!(blocker.0, SettingsField::PidLimit);
         assert_eq!(blocker.1, "PID limit must be a positive whole number");
@@ -346,7 +391,7 @@ mod tests {
             DraftField::new(SettingsField::PidLimit, "256", ""),
         ]);
         assert!(fixed.blocker(SettingsSection::General).is_none());
-        assert!(fixed.can_save(SettingsSection::Development));
+        assert!(fixed.can_save(SettingsSection::Machine));
     }
 
     #[test]
@@ -396,16 +441,16 @@ mod tests {
         assert!(invalid.is_dirty(SettingsField::DefaultCredentialGuard));
         assert!(invalid.is_dirty(SettingsField::UnrestrictedIdleMins));
         let blocker = invalid
-            .blocker(SettingsSection::Development)
+            .blocker(SettingsSection::Machine)
             .expect("invalid idle timeout blocks save");
         assert_eq!(blocker.0, SettingsField::UnrestrictedIdleMins);
-        assert!(!invalid.can_save(SettingsSection::Development));
+        assert!(!invalid.can_save(SettingsSection::Machine));
 
         let valid = draft(vec![
             DraftField::new(SettingsField::AllowUnrestrictedHost, "1", "0"),
             DraftField::new(SettingsField::UnrestrictedIdleMins, "45", "30"),
         ]);
-        assert!(valid.blocker(SettingsSection::Development).is_none());
-        assert!(valid.can_save(SettingsSection::Development));
+        assert!(valid.blocker(SettingsSection::Machine).is_none());
+        assert!(valid.can_save(SettingsSection::Machine));
     }
 }

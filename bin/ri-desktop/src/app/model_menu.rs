@@ -87,7 +87,7 @@ impl RiApp {
         );
         self.dispatch(
             ChatAction::SetSettingsSection {
-                section: SettingsSection::Providers,
+                section: SettingsSection::Accounts,
             },
             cx,
         );

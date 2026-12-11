@@ -295,6 +295,7 @@ impl Render for ProviderPanel {
         }
         div()
             .id("provider-panel")
+            .debug_selector(|| "provider-panel".into())
             .w_full()
             .min_w_0()
             .font_family(FONT_SANS)

@@ -708,45 +708,55 @@ impl Render for RiApp {
                                     &self.backend,
                                     self.migration,
                                     SettingsInputs {
-                                        backend: self.backend_input.clone().into_any_element(),
-                                        token: self.token_input.clone().into_any_element(),
-                                        serper_key: self
-                                            .serper_key_input
-                                            .clone()
-                                            .into_any_element(),
+                                        general: GeneralInputs {
+                                            backend: self
+                                                .backend_input
+                                                .clone()
+                                                .into_any_element(),
+                                            token: self.token_input.clone().into_any_element(),
+                                            serper_key: self
+                                                .serper_key_input
+                                                .clone()
+                                                .into_any_element(),
+                                        },
                                         provider_panel: self
                                             .provider_panel
                                             .clone()
                                             .into_any_element(),
-                                        cage_net_allowlist: self
-                                            .cage_net_allowlist_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_net_dns: self
-                                            .cage_net_dns_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_exec_dirs: self
-                                            .cage_exec_dirs_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_protected_paths: self
-                                            .cage_protected_paths_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_pids: self.cage_pids_input.clone().into_any_element(),
-                                        cage_timeout: self
-                                            .cage_timeout_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_idle_timeout: self
-                                            .cage_idle_timeout_input
-                                            .clone()
-                                            .into_any_element(),
-                                        cage_rule_path: self
-                                            .cage_rule_path_input
-                                            .clone()
-                                            .into_any_element(),
+                                        machine: MachineInputs {
+                                            net_allowlist: self
+                                                .cage_net_allowlist_input
+                                                .clone()
+                                                .into_any_element(),
+                                            net_dns: self
+                                                .cage_net_dns_input
+                                                .clone()
+                                                .into_any_element(),
+                                            exec_dirs: self
+                                                .cage_exec_dirs_input
+                                                .clone()
+                                                .into_any_element(),
+                                            protected_paths: self
+                                                .cage_protected_paths_input
+                                                .clone()
+                                                .into_any_element(),
+                                            pids: self
+                                                .cage_pids_input
+                                                .clone()
+                                                .into_any_element(),
+                                            timeout: self
+                                                .cage_timeout_input
+                                                .clone()
+                                                .into_any_element(),
+                                            idle_timeout: self
+                                                .cage_idle_timeout_input
+                                                .clone()
+                                                .into_any_element(),
+                                            rule_path: self
+                                                .cage_rule_path_input
+                                                .clone()
+                                                .into_any_element(),
+                                        },
                                     },
                                     settings,
                                 )
