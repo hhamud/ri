@@ -102,9 +102,12 @@ totals on `DailyUsage`.
 
 ## How these were checked
 
-- `python3 docs/mockups/settings/check.py` — tag balance, duplicate ids, one pane per
-  nav item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
+- `python3 docs/mockups/settings/check.py` — tag balance, duplicate ids, one pane per nav
+  item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
   and every class in the markup defined in `app.css`. All four pages pass.
+- Permissions and network were rendered in a browser after review, with `app.css`
+  inlined, which is how the clipped cards and the mixed row alignment were found. Those
+  two faults came from the kit, so the fix is in `app.css` and every page inherits it.
 - The numbers are shared across pages by hand: accounts total $24.22 this month and $2.41
   today, the five model rows sum to the 8.4M input tokens on the tiles, and the account
   shares in the by-account table are those totals divided by $24.22.
