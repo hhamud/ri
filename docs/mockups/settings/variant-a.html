@@ -12,9 +12,6 @@
   .tile .v.sm { font-size: 15px; }
   .field.narrow { flex: 0 0 104px; }
   .chip.on { border-color: var(--brand); color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, transparent); }
-  .chart .area.anthropic { fill: color-mix(in srgb, var(--warning) 20%, transparent); }
-  .chart .area.other { fill: color-mix(in srgb, var(--success) 18%, transparent); }
-  .chart .line.other { stroke: var(--success); }
   .mini .savebar { display: flex; flex-wrap: wrap; row-gap: 6px; }
   .mini .pane-body { overflow: hidden; }
 </style>
@@ -84,17 +81,17 @@
             <div class="split accounts">
               <div class="actlist">
                 <button class="act" data-sheet-open="account">
-                  <span class="pmark openai">OA</span>
+                  <span class="pmark">OA</span>
                   <span class="act-main"><span class="act-name">OpenAI</span><span class="act-sub">ChatGPT Plus · signed in</span></span>
                   <span class="act-right"><span class="act-spend">$18.42</span></span>
                 </button>
                 <button class="act on" data-sheet-open="account">
-                  <span class="pmark anthropic">AN</span>
+                  <span class="pmark">AN</span>
                   <span class="act-main"><span class="act-name">Anthropic <span class="sd warn"></span></span><span class="act-sub">Claude Max 20× · expires in 3 days</span></span>
                   <span class="act-right"><span class="act-spend">$3.94</span></span>
                 </button>
                 <button class="act" data-sheet-open="account">
-                  <span class="pmark xai">XA</span>
+                  <span class="pmark">XA</span>
                   <span class="act-main"><span class="act-name">xAI</span><span class="act-sub">SuperGrok · signed in</span></span>
                   <span class="act-right"><span class="act-spend">$0.00 <span class="faint">plan</span></span></span>
                 </button>
@@ -270,11 +267,11 @@
                   <text class="axis" x="0" y="73.3">$1</text>
                   <text class="axis" x="0" y="111">$0</text>
                   <path class="area" d="M 40.0,108.0 L 40.0,94.8 L 66.9,96.7 L 93.8,92.9 L 120.7,99.0 L 147.6,100.1 L 174.5,101.2 L 201.4,88.0 L 228.3,84.6 L 255.2,86.5 L 282.1,94.4 L 309.0,96.3 L 335.9,97.8 L 362.8,89.5 L 389.7,82.4 L 416.6,77.8 L 443.4,80.5 L 470.3,88.4 L 497.2,92.9 L 524.1,94.4 L 551.0,83.1 L 577.9,75.2 L 604.8,66.5 L 631.7,74.1 L 658.6,81.2 L 685.5,85.8 L 712.4,90.3 L 739.3,77.8 L 766.2,71.4 L 793.1,63.9 L 820.0,39.0 L 820.0,108.0 L 793.1,108.0 L 766.2,108.0 L 739.3,108.0 L 712.4,108.0 L 685.5,108.0 L 658.6,108.0 L 631.7,108.0 L 604.8,108.0 L 577.9,108.0 L 551.0,108.0 L 524.1,108.0 L 497.2,108.0 L 470.3,108.0 L 443.4,108.0 L 416.6,108.0 L 389.7,108.0 L 362.8,108.0 L 335.9,108.0 L 309.0,108.0 L 282.1,108.0 L 255.2,108.0 L 228.3,108.0 L 201.4,108.0 L 174.5,108.0 L 147.6,108.0 L 120.7,108.0 L 93.8,108.0 L 66.9,108.0 L 40.0,108.0 Z"></path>
-                  <path class="area anthropic" d="M 40.0,94.8 L 40.0,92.2 L 66.9,94.4 L 93.8,89.9 L 120.7,97.1 L 147.6,98.6 L 174.5,99.7 L 201.4,83.9 L 228.3,79.7 L 255.2,82.0 L 282.1,91.4 L 309.0,93.7 L 335.9,95.6 L 362.8,85.8 L 389.7,77.1 L 416.6,71.4 L 443.4,74.8 L 470.3,84.3 L 497.2,89.9 L 524.1,91.4 L 551.0,77.8 L 577.9,68.4 L 604.8,57.9 L 631.7,66.9 L 658.6,75.6 L 685.5,81.2 L 712.4,86.5 L 739.3,71.4 L 766.2,63.9 L 793.1,54.5 L 820.0,24.3 L 820.0,39.0 L 793.1,63.9 L 766.2,71.4 L 739.3,77.8 L 712.4,90.3 L 685.5,85.8 L 658.6,81.2 L 631.7,74.1 L 604.8,66.5 L 577.9,75.2 L 551.0,83.1 L 524.1,94.4 L 497.2,92.9 L 470.3,88.4 L 443.4,80.5 L 416.6,77.8 L 389.7,82.4 L 362.8,89.5 L 335.9,97.8 L 309.0,96.3 L 282.1,94.4 L 255.2,86.5 L 228.3,84.6 L 201.4,88.0 L 174.5,101.2 L 147.6,100.1 L 120.7,99.0 L 93.8,92.9 L 66.9,96.7 L 40.0,94.8 Z"></path>
-                  <path class="area other" d="M 40.0,92.2 L 40.0,90.7 L 66.9,93.3 L 93.8,88.4 L 120.7,96.3 L 147.6,97.4 L 174.5,99.0 L 201.4,81.6 L 228.3,77.1 L 255.2,79.7 L 282.1,90.3 L 309.0,92.5 L 335.9,94.4 L 362.8,83.5 L 389.7,74.1 L 416.6,68.4 L 443.4,71.8 L 470.3,82.4 L 497.2,88.4 L 524.1,89.9 L 551.0,75.2 L 577.9,64.7 L 604.8,53.3 L 631.7,63.5 L 658.6,72.6 L 685.5,78.6 L 712.4,84.6 L 739.3,68.4 L 766.2,59.8 L 793.1,50.0 L 820.0,17.2 L 820.0,24.3 L 793.1,54.5 L 766.2,63.9 L 739.3,71.4 L 712.4,86.5 L 685.5,81.2 L 658.6,75.6 L 631.7,66.9 L 604.8,57.9 L 577.9,68.4 L 551.0,77.8 L 524.1,91.4 L 497.2,89.9 L 470.3,84.3 L 443.4,74.8 L 416.6,71.4 L 389.7,77.1 L 362.8,85.8 L 335.9,95.6 L 309.0,93.7 L 282.1,91.4 L 255.2,82.0 L 228.3,79.7 L 201.4,83.9 L 174.5,99.7 L 147.6,98.6 L 120.7,97.1 L 93.8,89.9 L 66.9,94.4 L 40.0,92.2 Z"></path>
+                  <path class="area alt" d="M 40.0,94.8 L 40.0,92.2 L 66.9,94.4 L 93.8,89.9 L 120.7,97.1 L 147.6,98.6 L 174.5,99.7 L 201.4,83.9 L 228.3,79.7 L 255.2,82.0 L 282.1,91.4 L 309.0,93.7 L 335.9,95.6 L 362.8,85.8 L 389.7,77.1 L 416.6,71.4 L 443.4,74.8 L 470.3,84.3 L 497.2,89.9 L 524.1,91.4 L 551.0,77.8 L 577.9,68.4 L 604.8,57.9 L 631.7,66.9 L 658.6,75.6 L 685.5,81.2 L 712.4,86.5 L 739.3,71.4 L 766.2,63.9 L 793.1,54.5 L 820.0,24.3 L 820.0,39.0 L 793.1,63.9 L 766.2,71.4 L 739.3,77.8 L 712.4,90.3 L 685.5,85.8 L 658.6,81.2 L 631.7,74.1 L 604.8,66.5 L 577.9,75.2 L 551.0,83.1 L 524.1,94.4 L 497.2,92.9 L 470.3,88.4 L 443.4,80.5 L 416.6,77.8 L 389.7,82.4 L 362.8,89.5 L 335.9,97.8 L 309.0,96.3 L 282.1,94.4 L 255.2,86.5 L 228.3,84.6 L 201.4,88.0 L 174.5,101.2 L 147.6,100.1 L 120.7,99.0 L 93.8,92.9 L 66.9,96.7 L 40.0,94.8 Z"></path>
+                  <path class="area third" d="M 40.0,92.2 L 40.0,90.7 L 66.9,93.3 L 93.8,88.4 L 120.7,96.3 L 147.6,97.4 L 174.5,99.0 L 201.4,81.6 L 228.3,77.1 L 255.2,79.7 L 282.1,90.3 L 309.0,92.5 L 335.9,94.4 L 362.8,83.5 L 389.7,74.1 L 416.6,68.4 L 443.4,71.8 L 470.3,82.4 L 497.2,88.4 L 524.1,89.9 L 551.0,75.2 L 577.9,64.7 L 604.8,53.3 L 631.7,63.5 L 658.6,72.6 L 685.5,78.6 L 712.4,84.6 L 739.3,68.4 L 766.2,59.8 L 793.1,50.0 L 820.0,17.2 L 820.0,24.3 L 793.1,54.5 L 766.2,63.9 L 739.3,71.4 L 712.4,86.5 L 685.5,81.2 L 658.6,75.6 L 631.7,66.9 L 604.8,57.9 L 577.9,68.4 L 551.0,77.8 L 524.1,91.4 L 497.2,89.9 L 470.3,84.3 L 443.4,74.8 L 416.6,71.4 L 389.7,77.1 L 362.8,85.8 L 335.9,95.6 L 309.0,93.7 L 282.1,91.4 L 255.2,82.0 L 228.3,79.7 L 201.4,83.9 L 174.5,99.7 L 147.6,98.6 L 120.7,97.1 L 93.8,89.9 L 66.9,94.4 L 40.0,92.2 Z"></path>
                   <path class="line" d="M 40.0,94.8 L 66.9,96.7 L 93.8,92.9 L 120.7,99.0 L 147.6,100.1 L 174.5,101.2 L 201.4,88.0 L 228.3,84.6 L 255.2,86.5 L 282.1,94.4 L 309.0,96.3 L 335.9,97.8 L 362.8,89.5 L 389.7,82.4 L 416.6,77.8 L 443.4,80.5 L 470.3,88.4 L 497.2,92.9 L 524.1,94.4 L 551.0,83.1 L 577.9,75.2 L 604.8,66.5 L 631.7,74.1 L 658.6,81.2 L 685.5,85.8 L 712.4,90.3 L 739.3,77.8 L 766.2,71.4 L 793.1,63.9 L 820.0,39.0"></path>
                   <path class="line alt" d="M 40.0,92.2 L 66.9,94.4 L 93.8,89.9 L 120.7,97.1 L 147.6,98.6 L 174.5,99.7 L 201.4,83.9 L 228.3,79.7 L 255.2,82.0 L 282.1,91.4 L 309.0,93.7 L 335.9,95.6 L 362.8,85.8 L 389.7,77.1 L 416.6,71.4 L 443.4,74.8 L 470.3,84.3 L 497.2,89.9 L 524.1,91.4 L 551.0,77.8 L 577.9,68.4 L 604.8,57.9 L 631.7,66.9 L 658.6,75.6 L 685.5,81.2 L 712.4,86.5 L 739.3,71.4 L 766.2,63.9 L 793.1,54.5 L 820.0,24.3"></path>
-                  <path class="line other" d="M 40.0,90.7 L 66.9,93.3 L 93.8,88.4 L 120.7,96.3 L 147.6,97.4 L 174.5,99.0 L 201.4,81.6 L 228.3,77.1 L 255.2,79.7 L 282.1,90.3 L 309.0,92.5 L 335.9,94.4 L 362.8,83.5 L 389.7,74.1 L 416.6,68.4 L 443.4,71.8 L 470.3,82.4 L 497.2,88.4 L 524.1,89.9 L 551.0,75.2 L 577.9,64.7 L 604.8,53.3 L 631.7,63.5 L 658.6,72.6 L 685.5,78.6 L 712.4,84.6 L 739.3,68.4 L 766.2,59.8 L 793.1,50.0 L 820.0,17.2"></path>
+                  <path class="line third" d="M 40.0,90.7 L 66.9,93.3 L 93.8,88.4 L 120.7,96.3 L 147.6,97.4 L 174.5,99.0 L 201.4,81.6 L 228.3,77.1 L 255.2,79.7 L 282.1,90.3 L 309.0,92.5 L 335.9,94.4 L 362.8,83.5 L 389.7,74.1 L 416.6,68.4 L 443.4,71.8 L 470.3,82.4 L 497.2,88.4 L 524.1,89.9 L 551.0,75.2 L 577.9,64.7 L 604.8,53.3 L 631.7,63.5 L 658.6,72.6 L 685.5,78.6 L 712.4,84.6 L 739.3,68.4 L 766.2,59.8 L 793.1,50.0 L 820.0,17.2"></path>
                   <circle class="dot" cx="820" cy="17.2" r="2.5"></circle>
                   <text class="axis" x="40" y="126">1 Jul</text>
                   <text class="axis" x="430" y="126" text-anchor="middle">15 Jul</text>
@@ -517,6 +514,33 @@
 
             <div class="setcard">
               <div class="chead">
+                <div class="titles"><div class="ctitle"><span class="ic" data-ic="zap" data-size="13"></span>Startup &amp; updates</div><div class="chint">What ri does when it opens</div></div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Open at login</div><div class="cdesc">Starts in the menu bar, no window</div></div>
+                  <div class="cctl"><button class="switch" aria-checked="false" aria-label="Open ri at login"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Restore last workspace</div><div class="cdesc">Reopens the session you left</div></div>
+                  <div class="cctl"><button class="switch" aria-checked="true" aria-label="Restore last workspace"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Updates</div><div class="cdesc">Checked once a day while ri runs</div></div>
+                  <div class="cctl">
+                    <span class="chip ok">0.31.0 · up to date</span>
+                    <button class="btn sm">Check now</button>
+                  </div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Channel</div><div class="cdesc">Beta gets a build a release earlier</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Stable</button><button aria-pressed="false">Beta</button></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
                 <div class="titles"><div class="ctitle">Data &amp; retention</div><div class="chint">Nothing here leaves the machine</div></div>
               </div>
               <div class="cbody">
@@ -563,6 +587,23 @@
                 <div class="switch-row">
                   <div class="cmeta"><div class="clabel">Warn at 80% of a usage window</div><div class="cdesc">Uses the ceilings on the Limits page</div></div>
                   <button class="switch" aria-checked="false" aria-label="Warn at 80% of a usage window"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Sound &amp; quiet hours</div><div class="chint">One chime per run, at most</div></div>
+              </div>
+              <div class="cbody">
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Chime when a run finishes</div><div class="cdesc">Silent while a focus mode is on</div></div>
+                  <button class="switch" aria-checked="false" aria-label="Chime when a run finishes"></button>
+                </div>
+                <div class="hr"></div>
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Quiet hours</div><div class="cdesc">Nothing is delivered in this window</div></div>
+                  <div class="row"><span class="field narrow"><input type="text" value="22:00–07:00" aria-label="Quiet hours"></span></div>
                 </div>
               </div>
             </div>
@@ -833,7 +874,7 @@
       <div class="mini">
         <div class="pane-body">
           <div class="act">
-            <span class="pmark anthropic">AN</span>
+            <span class="pmark">AN</span>
             <span class="act-main"><span class="act-name">Anthropic</span><span class="act-sub">Claude Max 20× · expired 2 days ago</span></span>
             <span class="act-right"><span class="chip err">Sign in again</span></span>
           </div>

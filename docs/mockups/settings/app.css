@@ -424,6 +424,9 @@ body {
   flex-direction: column;
   gap: 14px;
 }
+/* Cards keep their height and let the body scroll. Without this they are flex
+ * items in a fixed-height column, so they shrink and clip their own rows. */
+.pane-body > * { flex: 0 0 auto; }
 .pane-body::-webkit-scrollbar { width: 10px; }
 .pane-body::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
@@ -459,7 +462,7 @@ body {
 
 .crow {
   display: grid;
-  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
   gap: 10px 18px;
   align-items: center;
   padding: 11px 0;
@@ -470,9 +473,14 @@ body {
 .cmeta { min-width: 0; }
 .clabel { font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .cdesc { margin-top: 2px; font-size: 11.5px; color: var(--muted-fg); }
-.cctl { min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cctl { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .cctl.end { justify-content: flex-end; }
+.cctl.start { justify-content: flex-start; }
 .cctl.stretch > * { flex: 1 1 auto; }
+/* A text field in a row is a value, not a column: bound it so the control
+ * column stays aligned instead of stretching an input across the card. */
+.cctl > .field { max-width: 320px; }
+
 .hr { height: 1px; margin: 12px 0; background: var(--border); }
 
 /* ── controls ─────────────────────────────────────────────────────────── */
@@ -768,14 +776,19 @@ body {
 .chart { width: 100%; height: 132px; display: block; overflow: visible; }
 .chart .grid { stroke: var(--border); stroke-width: 1; }
 .chart .axis { fill: var(--faint); font-size: 9px; font-family: var(--font-mono); }
+/* Series are a ramp of the one accent the theme has, not a palette of hues:
+ * --success and --warning mean state here, so they never label a provider. */
 .chart .area { fill: color-mix(in srgb, var(--brand) 18%, transparent); }
+.chart .area.alt { fill: color-mix(in srgb, var(--brand) 9%, transparent); }
+.chart .area.third { fill: color-mix(in srgb, var(--faint) 10%, transparent); }
 .chart .line { fill: none; stroke: var(--brand); stroke-width: 1.6; }
-.chart .line.alt { stroke: var(--warning); }
+.chart .line.alt { stroke: color-mix(in srgb, var(--brand) 55%, var(--faint)); }
+.chart .line.third { stroke: var(--faint); }
 .chart .dot { fill: var(--card); stroke: var(--brand); stroke-width: 1.6; }
 .legend { display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--muted-fg); }
 .legend .sw { width: 8px; height: 8px; border-radius: 2px; background: var(--brand); }
-.legend .sw.alt { background: var(--warning); }
-.legend .sw.third { background: var(--success); }
+.legend .sw.alt { background: color-mix(in srgb, var(--brand) 55%, var(--faint)); }
+.legend .sw.third { background: var(--faint); }
 
 /* ── accounts ─────────────────────────────────────────────────────────── */
 
@@ -807,13 +820,15 @@ body {
   font-weight: 700;
   letter-spacing: 0.02em;
   background: var(--secondary);
-  color: var(--fg);
+  color: var(--muted-fg);
   text-transform: uppercase;
 }
-.pmark.openai { background: color-mix(in srgb, var(--success) 22%, var(--secondary)); }
-.pmark.anthropic { background: color-mix(in srgb, var(--warning) 26%, var(--secondary)); }
-.pmark.xai { background: color-mix(in srgb, var(--brand) 22%, var(--secondary)); }
-.pmark.local { background: var(--well); color: var(--muted-fg); }
+/* A provider mark carries no hue of its own. Identity is typographic; colour is
+ * reserved for state, which is what --brand and --success mean everywhere else. */
+.pmark.local { background: var(--well); color: var(--faint); }
+.act:hover .pmark,
+.trow:hover .pmark { background: color-mix(in srgb, var(--brand) 18%, var(--secondary)); color: var(--fg); }
+.act.on .pmark { background: var(--brand); color: var(--brand-fg); }
 .act-main { flex: 1; min-width: 0; }
 .act-name { font-size: 12.5px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
 .act-sub { font-size: 11px; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -997,7 +1012,7 @@ body {
 .kv dt { color: var(--muted-fg); }
 .kv dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-.note-line { font-size: 11.5px; color: var(--muted-fg); display: flex; gap: 6px; align-items: flex-start; }
+.note-line { font-size: 11.5px; color: var(--muted-fg); display: flex; gap: 6px; align-items: flex-start; padding-top: 10px; }
 
 /* ── layout primitives ────────────────────────────────────────────────── */
 

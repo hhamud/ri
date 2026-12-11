@@ -26,17 +26,19 @@ window next to the running desktop and see the same shapes.
   The 232px nav groups settings by subject — connections, spend, behaviour, this
   computer — and every item carries the number needed to decide whether to open it
   (`5` accounts, `$24.22` this month, `1` limit near). Accounts are a list beside a
-  detail card; costs, limits, permissions and audit are pages; one dirty state for
-  the whole page instead of one per section.
+  detail card; costs, limits, general, notifications, permissions and network, and
+  audit are pages — eight of them; one dirty state for the whole page instead of one
+  per section.
 - **B · Accounts first** (`variant-b.html`) — settings opens on a dashboard: spend,
   what needs attention, the cage posture, and a card per account. An account is an
   object with a sheet (credential, models, rates, windows, removal), and pages are
-  drill-ins behind a tab row. The only direction that treats an account as something
-  with an identity rather than a connection name.
+  drill-ins behind a tab row — eight tabs, General and Notifications included. The only
+  direction that treats an account as something with an identity rather than a
+  connection name.
 - **C · One page** (`variant-c.html`) — no navigation. A search field, a minimap that
-  follows the scroll, and all eleven sections on one page. One dirty state, one save
-  bar. This is the direction that fits today's single-page render path with the least
-  structural change, at the cost of a long page.
+  follows the scroll, and all eleven sections — General through Advanced — on one page.
+  One dirty state, one save bar. This is the direction that fits today's single-page
+  render path with the least structural change, at the cost of a long page.
 
 Every page ends with a states strip (blocked save, empty accounts, expired token or
 similar) and a three-column caption: what changes, what data it needs, what is still
@@ -91,6 +93,12 @@ totals on `DailyUsage`.
   repeated rather than shared) so it can be read without clicking.
 - Keyboard behaviour is what `app.js` does: Escape closes the sheet, the theme switch,
   section switching and the scroll-spy work, nothing else is bound.
+- Permissions and network were rendered after review and two layout faults went with it:
+  cards in a scrolling pane shrank to their header because they were flex items in a
+  fixed-height column (`.pane-body > *` is now `flex: 0 0 auto`), and each card mixed
+  left- and right-aligned controls. Rows now share one grammar — label left, control
+  right, a text field capped at 320px — and a half-width card stacks them (`B`'s Machine
+  tab, in a two-up grid).
 
 ## How these were checked
 

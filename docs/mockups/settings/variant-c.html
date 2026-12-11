@@ -87,7 +87,7 @@
           <a href="#accounts" data-spy="accounts">Accounts</a>
           <a href="#costs" data-spy="costs">Costs</a>
           <a href="#limits" data-spy="limits">Limits</a>
-          <a href="#defaults" data-spy="defaults">Defaults</a>
+          <a href="#general" data-spy="general">General</a>
           <a href="#notifications" data-spy="notifications">Notifications</a>
           <a href="#permissions" data-spy="permissions">Permissions</a>
           <a href="#network" data-spy="network">Network</a>
@@ -322,11 +322,11 @@
             </div>
           </section>
 
-          <section class="setcard section-anchor" id="defaults">
+          <section class="setcard section-anchor" id="general">
             <div class="chead">
               <div class="titles">
-                <div class="ctitle">Defaults</div>
-                <div class="chint">What a new session starts with.</div>
+                <div class="ctitle">General</div>
+                <div class="chint">What a new session starts with, and what ri does when it opens.</div>
               </div>
             </div>
             <div class="cbody">
@@ -386,11 +386,58 @@
             </div>
           </section>
 
+          <section class="setcard">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Startup &amp; updates</div>
+                <div class="chint">What ri does when it opens.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Open at login</div>
+                  <div class="cdesc">Starts in the menu bar, no window.</div>
+                </div>
+                <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open ri at login"></button></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Restore last workspace</div>
+                  <div class="cdesc">Reopens the session you left.</div>
+                </div>
+                <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Restore last workspace"></button></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Updates</div>
+                  <div class="cdesc">Checked once a day while ri runs.</div>
+                </div>
+                <div class="cctl">
+                  <span class="chip ok">0.31.0 · up to date</span>
+                  <button class="btn sm">Check now</button>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Channel</div>
+                  <div class="cdesc">Beta gets a build a release earlier.</div>
+                </div>
+                <div class="cctl">
+                  <div class="seg">
+                    <button aria-pressed="true">Stable</button>
+                    <button aria-pressed="false">Beta</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="setcard section-anchor" id="notifications">
             <div class="chead">
               <div class="titles">
-                <div class="ctitle">Notifications</div>
-                <div class="chint">Desktop notifications from ri.</div>
+                <div class="ctitle">Desktop notifications</div>
+                <div class="chint">Delivered while the window is in the background.</div>
               </div>
             </div>
             <div class="cbody">
@@ -411,6 +458,30 @@
                   <div class="cmeta"><div class="clabel">Warn at 80% of a usage window</div><div class="cdesc">Uses the ceilings in Limits.</div></div>
                   <button class="switch" role="switch" aria-checked="false" aria-label="Warn at 80% of a usage window"></button>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Sound &amp; quiet hours</div>
+                <div class="chint">One chime per run, at most.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Chime when a run finishes</div><div class="cdesc">Silent while a focus mode is on.</div></div>
+                  <button class="switch" role="switch" aria-checked="false" aria-label="Chime when a run finishes"></button>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Quiet hours</div>
+                  <div class="cdesc">Nothing is delivered in this window.</div>
+                </div>
+                <div class="cctl"><div class="field narrow"><input type="text" value="22:00–07:00" aria-label="Quiet hours"></div></div>
               </div>
             </div>
           </section>

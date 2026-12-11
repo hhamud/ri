@@ -20,6 +20,10 @@
   .savebar.on { display: flex; }
   .spark { width: 76px; height: 22px; display: block; }
   .spark polyline { fill: none; stroke: var(--brand); stroke-width: 1.4; }
+  /* Machine is a two-up grid: a 240px label column leaves too little for the
+     control, so rows in a half-width card stack instead. */
+  .grid2 .crow { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .grid2 .crow .cctl { justify-content: flex-start; }
 </style>
 </head>
 <body>
@@ -55,6 +59,8 @@
           <button data-tab="accounts" aria-pressed="false">Accounts</button>
           <button data-tab="costs" aria-pressed="false">Costs</button>
           <button data-tab="limits" aria-pressed="false">Limits</button>
+          <button data-tab="general" aria-pressed="false">General</button>
+          <button data-tab="notifications" aria-pressed="false">Notifications</button>
           <button data-tab="machine" aria-pressed="false">Machine</button>
           <button data-tab="audit" aria-pressed="false">Audit</button>
         </div>
@@ -167,7 +173,7 @@
                     <div class="cbody">
                       <div class="stack tight">
                         <div class="row">
-                          <span class="pmark openai">OA</span>
+                          <span class="pmark">OA</span>
                           <span class="stack tight grow"><span class="act-name">OpenAI</span><span class="act-sub">ChatGPT Plus</span></span>
                           <span class="chip ok">OAuth · signed in</span>
                         </div>
@@ -181,7 +187,7 @@
                     <div class="cbody">
                       <div class="stack tight">
                         <div class="row">
-                          <span class="pmark anthropic">AN</span>
+                          <span class="pmark">AN</span>
                           <span class="stack tight grow"><span class="act-name">Anthropic</span><span class="act-sub">Claude Max 20×</span></span>
                           <span class="chip warn">OAuth · expires in 3 days</span>
                         </div>
@@ -195,7 +201,7 @@
                     <div class="cbody">
                       <div class="stack tight">
                         <div class="row">
-                          <span class="pmark xai">XA</span>
+                          <span class="pmark">XA</span>
                           <span class="stack tight grow"><span class="act-name">xAI</span><span class="act-sub">SuperGrok</span></span>
                           <span class="chip ok">OAuth · signed in</span>
                         </div>
@@ -244,7 +250,7 @@
                 <div class="tbl cols-5">
                   <div class="thead"><span>Account</span><span>Credential</span><span class="num">Models</span><span>Windows</span><span class="num">Spend</span></div>
                   <button class="trow" data-sheet-open="account">
-                    <span class="row"><span class="pmark openai">OA</span><span class="stack tight"><span class="strong">OpenAI</span><span class="faint">ChatGPT Plus</span></span></span>
+                    <span class="row"><span class="pmark">OA</span><span class="stack tight"><span class="strong">OpenAI</span><span class="faint">ChatGPT Plus</span></span></span>
                     <span class="row"><span class="chip ok">OAuth · signed in</span></span>
                     <span class="num">9</span>
                     <span class="stack tight">
@@ -254,7 +260,7 @@
                     <span class="row nowrap"><span class="num">$18.42</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
                   </button>
                   <button class="trow" data-sheet-open="account">
-                    <span class="row"><span class="pmark anthropic">AN</span><span class="stack tight"><span class="strong">Anthropic</span><span class="faint">Claude Max 20×</span></span></span>
+                    <span class="row"><span class="pmark">AN</span><span class="stack tight"><span class="strong">Anthropic</span><span class="faint">Claude Max 20×</span></span></span>
                     <span class="row"><span class="chip warn">OAuth · expires in 3 days</span></span>
                     <span class="num">7</span>
                     <span class="stack tight">
@@ -264,7 +270,7 @@
                     <span class="row nowrap"><span class="num">$3.94</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
                   </button>
                   <button class="trow" data-sheet-open="account">
-                    <span class="row"><span class="pmark xai">XA</span><span class="stack tight"><span class="strong">xAI</span><span class="faint">SuperGrok</span></span></span>
+                    <span class="row"><span class="pmark">XA</span><span class="stack tight"><span class="strong">xAI</span><span class="faint">SuperGrok</span></span></span>
                     <span class="row"><span class="chip ok">OAuth · signed in</span></span>
                     <span class="num">5</span>
                     <span class="stack tight">
@@ -319,9 +325,9 @@
               <div class="cbody flush">
                 <div class="tbl cols-4">
                   <div class="thead"><span>Account</span><span>Billing</span><span>Share</span><span class="num">Month</span></div>
-                  <div class="trow"><span class="row"><span class="pmark openai">OA</span><span class="strong">OpenAI</span></span><span class="faint">Plan — not billed per token</span><span class="row nowrap"><span class="bar grow"><i style="width:76%"></i></span><span class="num faint">76%</span></span><span class="num">$18.42</span></div>
-                  <div class="trow"><span class="row"><span class="pmark anthropic">AN</span><span class="strong">Anthropic</span></span><span class="faint">Plan</span><span class="row nowrap"><span class="bar grow"><i style="width:16%"></i></span><span class="num faint">16%</span></span><span class="num">$3.94</span></div>
-                  <div class="trow"><span class="row"><span class="pmark xai">XA</span><span class="strong">xAI</span></span><span class="faint">Prepaid $4.10</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">OA</span><span class="strong">OpenAI</span></span><span class="faint">Plan — not billed per token</span><span class="row nowrap"><span class="bar grow"><i style="width:76%"></i></span><span class="num faint">76%</span></span><span class="num">$18.42</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AN</span><span class="strong">Anthropic</span></span><span class="faint">Plan</span><span class="row nowrap"><span class="bar grow"><i style="width:16%"></i></span><span class="num faint">16%</span></span><span class="num">$3.94</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">XA</span><span class="strong">xAI</span></span><span class="faint">Prepaid $4.10</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
                   <div class="trow"><span class="row"><span class="pmark local">OL</span><span class="strong">Ollama</span></span><span class="faint">Local</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
                   <div class="trow"><span class="row"><span class="pmark">AC</span><span class="strong">acme-proxy</span></span><span class="faint">Per token</span><span class="row nowrap"><span class="bar grow"><i style="width:8%"></i></span><span class="num faint">8%</span></span><span class="num">$1.86</span></div>
                 </div>
@@ -385,7 +391,7 @@
               </div>
               <div class="cbody">
                 <div class="crow">
-                  <div class="cmeta"><div class="clabel"><span class="pmark xai">XA</span>xAI</div><div class="cdesc">Prepaid · SuperGrok</div></div>
+                  <div class="cmeta"><div class="clabel"><span class="pmark">XA</span>xAI</div><div class="cdesc">Prepaid · SuperGrok</div></div>
                   <div class="cctl end"><span class="num">$4.10</span><span class="faint">left this month</span></div>
                 </div>
               </div>
@@ -410,7 +416,7 @@
             <div class="grid3">
               <div class="setcard">
                 <div class="chead">
-                  <span class="pmark anthropic">AN</span>
+                  <span class="pmark">AN</span>
                   <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
                   <div class="ring warn" style="--p:88"><span>88%</span></div>
                 </div>
@@ -434,7 +440,7 @@
               </div>
               <div class="setcard">
                 <div class="chead">
-                  <span class="pmark openai">OA</span>
+                  <span class="pmark">OA</span>
                   <div class="titles"><div class="ctitle">OpenAI</div><div class="chint">ChatGPT Plus</div></div>
                   <div class="ring" style="--p:62"><span>62%</span></div>
                 </div>
@@ -458,7 +464,7 @@
               </div>
               <div class="setcard">
                 <div class="chead">
-                  <span class="pmark xai">XA</span>
+                  <span class="pmark">XA</span>
                   <div class="titles"><div class="ctitle">xAI</div><div class="chint">SuperGrok</div></div>
                   <div class="ring" style="--p:12"><span>12%</span></div>
                 </div>
@@ -489,9 +495,136 @@
               <div class="cbody flush">
                 <div class="tbl cols-4">
                   <div class="thead"><span>Plan</span><span class="num">5h</span><span class="num">Weekly</span><span class="num">Next reset</span></div>
-                  <div class="trow"><span class="row"><span class="pmark anthropic">AN</span><span class="strong">Anthropic</span></span><span class="num">1.98M / 2.25M · 88%</span><span class="num">5.13M / 9.5M · 54%</span><span class="num">1h 12m</span></div>
-                  <div class="trow"><span class="row"><span class="pmark openai">OA</span><span class="strong">OpenAI</span></span><span class="num">1.86M / 3.0M · 62%</span><span class="num">5.74M / 14M · 41%</span><span class="num">2h 40m</span></div>
-                  <div class="trow"><span class="row"><span class="pmark xai">XA</span><span class="strong">xAI</span></span><span class="num">0.48M / 4.0M · 12%</span><span class="num">1.8M / 20M · 9%</span><span class="num">3h 05m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AN</span><span class="strong">Anthropic</span></span><span class="num">1.98M / 2.25M · 88%</span><span class="num">5.13M / 9.5M · 54%</span><span class="num">1h 12m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">OA</span><span class="strong">OpenAI</span></span><span class="num">1.86M / 3.0M · 62%</span><span class="num">5.74M / 14M · 41%</span><span class="num">2h 40m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">XA</span><span class="strong">xAI</span></span><span class="num">0.48M / 4.0M · 12%</span><span class="num">1.8M / 20M · 9%</span><span class="num">3h 05m</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- general -->
+        <div data-tabpanel="general" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">General</div>
+              <div class="pane-desc">What a new run starts with, and what ri does when it opens.</div>
+            </div>
+            <div class="pane-acts"><button class="btn sm ghost" data-dirty>Show unsaved state</button></div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="sliders-horizontal" data-size="13"></span>Defaults</div>
+                  <div class="chint">New sessions start here</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Default model</div><div class="cdesc">Used until a session picks its own</div></div>
+                  <div class="cctl">
+                    <span class="chip mono info"><span class="ic" data-ic="check" data-size="10"></span>claude-sonet-4.5</span>
+                    <span class="chip mono">gpt-5.1-codex</span>
+                    <span class="chip mono">grok-4</span>
+                    <button class="btn sm ghost">All 14</button>
+                  </div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Reasoning</div><div class="cdesc">Thinking level before the first token</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="false">None</button><button aria-pressed="false">Low</button><button aria-pressed="true">Med</button><button aria-pressed="false">High</button><button aria-pressed="false">Max</button></div></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Theme</div><div class="cdesc">Palette for the whole app</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Light</button><button aria-pressed="false">Nord</button></div></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Density</div><div class="cdesc">Row height in lists and tables</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Comfortable</button><button aria-pressed="false">Compact</button></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="zap" data-size="13"></span>Startup &amp; updates</div>
+                  <div class="chint">What ri does when it opens</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Open at login</div><div class="cdesc">Starts in the menu bar, no window</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Open ri at login"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Restore last workspace</div><div class="cdesc">Reopens the session you left</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Restore last workspace"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Updates</div><div class="cdesc">Checked once a day while ri runs</div></div>
+                  <div class="cctl">
+                    <span class="chip ok">0.31.0 · up to date</span>
+                    <button class="btn sm">Check now</button>
+                  </div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Channel</div><div class="cdesc">Beta gets a build a release earlier</div></div>
+                  <div class="cctl"><div class="seg"><button aria-pressed="true">Stable</button><button aria-pressed="false">Beta</button></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- notifications -->
+        <div data-tabpanel="notifications" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Notifications</div>
+              <div class="pane-desc">What ri may interrupt you for while a run is going.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="bell" data-size="13"></span>Desktop notifications</div>
+                  <div class="chint">Delivered while the window is in the background</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Ping when a run finishes</div><div class="cdesc">Any session, including subagents</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Ping when a run finishes"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Notify when a run fails</div><div class="cdesc">A tool error or a refused permission</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Notify when a run fails"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Warn at 80% of a usage window</div><div class="cdesc">Uses the ceilings on the Limits tab</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Warn at 80% of a usage window"></button></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle"><span class="ic" data-ic="clock" data-size="13"></span>Sound &amp; quiet hours</div>
+                  <div class="chint">One chime per run, at most</div>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Chime when a run finishes</div><div class="cdesc">Silent while a focus mode is on</div></div>
+                  <div class="cctl"><button class="switch" role="switch" aria-checked="false" aria-label="Chime when a run finishes"></button></div>
+                </div>
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel">Quiet hours</div><div class="cdesc">Nothing is delivered in this window</div></div>
+                  <div class="cctl"><div class="field narrow"><input type="text" value="22:00–07:00" aria-label="Quiet hours"></div></div>
                 </div>
               </div>
             </div>
@@ -671,7 +804,7 @@
       <div class="scrim"></div>
       <aside class="sheet" data-sheet="account" hidden>
         <div class="sheet-head">
-          <span class="pmark anthropic">AN</span>
+          <span class="pmark">AN</span>
           <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
           <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
         </div>
@@ -737,7 +870,7 @@
     <div class="window sheetonly">
       <aside class="sheet">
         <div class="sheet-head">
-          <span class="pmark anthropic">AN</span>
+          <span class="pmark">AN</span>
           <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
           <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
         </div>
@@ -807,7 +940,7 @@
         <div class="pane-body">
           <div class="setcard">
             <div class="chead">
-              <span class="pmark anthropic">AN</span>
+              <span class="pmark">AN</span>
               <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
               <div class="ring err" style="--p:100"><span>100%</span></div>
             </div>
