@@ -801,11 +801,27 @@ body {
 .chart .line.alt { stroke: color-mix(in srgb, var(--brand) 62%, var(--card)); }
 .chart .line.third { stroke: color-mix(in srgb, var(--brand) 38%, var(--card)); }
 .chart .dot { fill: var(--brand); }
+/* A stacked column per month: six steps of the brand ramp rather than six
+   hues, so the series stay on-brand and nothing reads as an alert. */
+.chart .bar { stroke: var(--card); stroke-width: 1; }
+.chart .bar.s1 { fill: var(--brand); }
+.chart .bar.s2 { fill: color-mix(in srgb, var(--brand) 78%, var(--card)); }
+.chart .bar.s3 { fill: color-mix(in srgb, var(--brand) 62%, var(--card)); }
+.chart .bar.s4 { fill: color-mix(in srgb, var(--brand) 48%, var(--card)); }
+.chart .bar.s5 { fill: color-mix(in srgb, var(--brand) 36%, var(--card)); }
+.chart .bar.s6 { fill: color-mix(in srgb, var(--brand) 26%, var(--card)); }
+.chart + .legend { margin-top: 10px; flex-wrap: wrap; row-gap: 6px; }
 .legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted-fg); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend .sw { width: 8px; height: 8px; border-radius: 999px; background: var(--brand); }
 .legend .sw.alt { background: color-mix(in srgb, var(--brand) 62%, var(--card)); }
 .legend .sw.third { background: color-mix(in srgb, var(--brand) 38%, var(--card)); }
+.legend .sw.s1 { background: var(--brand); }
+.legend .sw.s2 { background: color-mix(in srgb, var(--brand) 78%, var(--card)); }
+.legend .sw.s3 { background: color-mix(in srgb, var(--brand) 62%, var(--card)); }
+.legend .sw.s4 { background: color-mix(in srgb, var(--brand) 48%, var(--card)); }
+.legend .sw.s5 { background: color-mix(in srgb, var(--brand) 36%, var(--card)); }
+.legend .sw.s6 { background: color-mix(in srgb, var(--brand) 26%, var(--card)); }
 
 .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 0; }
 .kv dt { color: var(--muted-fg); }
@@ -1465,6 +1481,80 @@ body {
                   <div class="trow"><span class="mono">claude-opus-4.1</span><span>Anthropic</span><span class="num">0.42M / 0.05M</span><span class="num">62%</span><span class="num">$1.31</span></div>
                   <div class="trow"><span class="mono">grok-4</span><span>xAI</span><span class="num">1.60M / 0.07M</span><span class="num">66%</span><span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span></span></div>
                   <div class="trow"><span class="mono">qwen3-coder:30b</span><span>Ollama</span><span class="num">0.94M / 0.11M</span><span class="num">70%</span><span class="num faint">free</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle">Tokens by model</div>
+                  <div class="chint">Input and output tokens, summed per model and per month · 43.3M across six months</div>
+                </div>
+                <div class="cacts">
+                  <div class="seg"><button aria-pressed="false">3m</button><button aria-pressed="true">6m</button><button aria-pressed="false">12m</button></div>
+                </div>
+              </div>
+              <div class="cbody">
+                <svg class="chart" viewBox="0 0 600 176" role="img" aria-label="Tokens per model, stacked, for each of the last six months">
+                  <line class="grid" x1="40" y1="148.0" x2="596" y2="148.0"></line>
+                  <text class="axis" x="34" y="151.0" text-anchor="end">0M</text>
+                  <line class="grid" x1="40" y1="113.0" x2="596" y2="113.0"></line>
+                  <text class="axis" x="34" y="116.0" text-anchor="end">3M</text>
+                  <line class="grid" x1="40" y1="78.0" x2="596" y2="78.0"></line>
+                  <text class="axis" x="34" y="81.0" text-anchor="end">6M</text>
+                  <line class="grid" x1="40" y1="43.0" x2="596" y2="43.0"></line>
+                  <text class="axis" x="34" y="46.0" text-anchor="end">9M</text>
+                  <line class="grid" x1="40" y1="8.0" x2="596" y2="8.0"></line>
+                  <text class="axis" x="34" y="11.0" text-anchor="end">12M</text>
+                  <rect class="bar s1" x="63" y="135.2" width="46" height="12.8"><title>gpt-5.1-codex · Feb · 1.10M</title></rect>
+                  <rect class="bar s2" x="63" y="116.5" width="46" height="18.7"><title>claude-sonnet-4.5 · Feb · 1.60M</title></rect>
+                  <rect class="bar s4" x="63" y="107.2" width="46" height="9.3"><title>qwen3-coder:30b · Feb · 0.80M</title></rect>
+                  <rect class="bar s5" x="63" y="102.5" width="46" height="4.7"><title>acme-internal-70b · Feb · 0.40M</title></rect>
+                  <rect class="bar s6" x="63" y="99.0" width="46" height="3.5"><title>claude-opus-4.1 · Feb · 0.30M</title></rect>
+                  <text class="axis" x="86" y="162" text-anchor="middle">Feb</text>
+                  <rect class="bar s1" x="155" y="128.2" width="46" height="19.8"><title>gpt-5.1-codex · Mar · 1.70M</title></rect>
+                  <rect class="bar s2" x="155" y="104.8" width="46" height="23.3"><title>claude-sonnet-4.5 · Mar · 2.00M</title></rect>
+                  <rect class="bar s4" x="155" y="92.0" width="46" height="12.8"><title>qwen3-coder:30b · Mar · 1.10M</title></rect>
+                  <rect class="bar s5" x="155" y="86.8" width="46" height="5.2"><title>acme-internal-70b · Mar · 0.45M</title></rect>
+                  <rect class="bar s6" x="155" y="82.7" width="46" height="4.1"><title>claude-opus-4.1 · Mar · 0.35M</title></rect>
+                  <text class="axis" x="178" y="162" text-anchor="middle">Mar</text>
+                  <rect class="bar s1" x="247" y="121.2" width="46" height="26.8"><title>gpt-5.1-codex · Apr · 2.30M</title></rect>
+                  <rect class="bar s2" x="247" y="94.3" width="46" height="26.8"><title>claude-sonnet-4.5 · Apr · 2.30M</title></rect>
+                  <rect class="bar s3" x="247" y="90.8" width="46" height="3.5"><title>grok-4 · Apr · 0.30M</title></rect>
+                  <rect class="bar s4" x="247" y="78.0" width="46" height="12.8"><title>qwen3-coder:30b · Apr · 1.10M</title></rect>
+                  <rect class="bar s5" x="247" y="72.2" width="46" height="5.8"><title>acme-internal-70b · Apr · 0.50M</title></rect>
+                  <rect class="bar s6" x="247" y="67.5" width="46" height="4.7"><title>claude-opus-4.1 · Apr · 0.40M</title></rect>
+                  <text class="axis" x="270" y="162" text-anchor="middle">Apr</text>
+                  <rect class="bar s1" x="339" y="118.8" width="46" height="29.2"><title>gpt-5.1-codex · May · 2.50M</title></rect>
+                  <rect class="bar s2" x="339" y="88.5" width="46" height="30.3"><title>claude-sonnet-4.5 · May · 2.60M</title></rect>
+                  <rect class="bar s3" x="339" y="82.1" width="46" height="6.4"><title>grok-4 · May · 0.55M</title></rect>
+                  <rect class="bar s4" x="339" y="73.3" width="46" height="8.8"><title>qwen3-coder:30b · May · 0.75M</title></rect>
+                  <rect class="bar s5" x="339" y="66.9" width="46" height="6.4"><title>acme-internal-70b · May · 0.55M</title></rect>
+                  <rect class="bar s6" x="339" y="61.7" width="46" height="5.2"><title>claude-opus-4.1 · May · 0.45M</title></rect>
+                  <text class="axis" x="362" y="162" text-anchor="middle">May</text>
+                  <rect class="bar s1" x="431" y="117.7" width="46" height="30.3"><title>gpt-5.1-codex · Jun · 2.60M</title></rect>
+                  <rect class="bar s2" x="431" y="82.7" width="46" height="35.0"><title>claude-sonnet-4.5 · Jun · 3.00M</title></rect>
+                  <rect class="bar s3" x="431" y="67.5" width="46" height="15.2"><title>grok-4 · Jun · 1.30M</title></rect>
+                  <rect class="bar s4" x="431" y="53.9" width="46" height="13.6"><title>qwen3-coder:30b · Jun · 1.17M</title></rect>
+                  <rect class="bar s5" x="431" y="47.1" width="46" height="6.8"><title>acme-internal-70b · Jun · 0.58M</title></rect>
+                  <rect class="bar s6" x="431" y="41.8" width="46" height="5.2"><title>claude-opus-4.1 · Jun · 0.45M</title></rect>
+                  <text class="axis" x="454" y="162" text-anchor="middle">Jun</text>
+                  <rect class="bar s1" x="523" y="114.3" width="46" height="33.7"><title>gpt-5.1-codex · Jul · 2.89M</title></rect>
+                  <rect class="bar s2" x="523" y="74.9" width="46" height="39.4"><title>claude-sonnet-4.5 · Jul · 3.38M</title></rect>
+                  <rect class="bar s3" x="523" y="55.4" width="46" height="19.5"><title>grok-4 · Jul · 1.67M</title></rect>
+                  <rect class="bar s4" x="523" y="43.1" width="46" height="12.3"><title>qwen3-coder:30b · Jul · 1.05M</title></rect>
+                  <rect class="bar s5" x="523" y="36.0" width="46" height="7.1"><title>acme-internal-70b · Jul · 0.61M</title></rect>
+                  <rect class="bar s6" x="523" y="30.5" width="46" height="5.5"><title>claude-opus-4.1 · Jul · 0.47M</title></rect>
+                  <text class="axis" x="546" y="162" text-anchor="middle">Jul</text>
+                </svg>
+                <div class="legend">
+                  <span><span class="sw s1"></span>gpt-5.1-codex</span>
+                  <span><span class="sw s2"></span>claude-sonnet-4.5</span>
+                  <span><span class="sw s3"></span>grok-4</span>
+                  <span><span class="sw s4"></span>qwen3-coder:30b</span>
+                  <span><span class="sw s5"></span>acme-internal-70b</span>
+                  <span><span class="sw s6"></span>claude-opus-4.1</span>
                 </div>
               </div>
             </div>
