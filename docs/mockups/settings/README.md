@@ -87,10 +87,22 @@ totals on `DailyUsage`.
 
 - The charts are hand-written SVG for shape, not data-bound; nothing recomputes them.
 - Nord is a palette swap of the same markup, not a second design pass.
-- B's sheet is drawn twice (inside the accounts list and standalone) so it can be
-  read without clicking; the ids are kept unique, the markup is not shared.
-- Keyboard behaviour is what `app.js` does: Escape closes the sheet, the theme switch
-  and section switching work, nothing else is bound.
+- B's sheet is drawn twice (inside the accounts list and standalone, with the same markup
+  repeated rather than shared) so it can be read without clicking.
+- Keyboard behaviour is what `app.js` does: Escape closes the sheet, the theme switch,
+  section switching and the scroll-spy work, nothing else is bound.
+
+## How these were checked
+
+- `python3 docs/mockups/settings/check.py` — tag balance, duplicate ids, one pane per
+  nav item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
+  and every class in the markup defined in `app.css`. All four pages pass.
+- The numbers are shared across pages by hand: accounts total $24.22 this month and $2.41
+  today, the five model rows sum to the 8.4M input tokens on the tiles, and the account
+  shares in the by-account table are those totals divided by $24.22.
+- Not rendered in a browser during the build (the session had no display): layout and
+  colour were checked against the running app's geometry and against
+  `docs/mockups/left-panel`, whose kit this one copies. Open the pages locally to review.
 
 ## Open questions for the review
 
