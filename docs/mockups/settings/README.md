@@ -97,11 +97,11 @@ limits, Host access, Startup, Notifications, Sound — and data cards (charts, t
 account cards, rate sheets) keep a plain title. The rule is the same in all three
 directions, so a card does not change its treatment when it changes direction.
 
-The audit row is two tiers: the decision and its target on top, and under it a 10px
-muted strip naming the hook that decided, the model, the thinking level and the
-session. Six columns would have eaten the width the path needs, and the path is what
-you read first. All three directions carry the same facts; B groups rows under their
-session instead of repeating it per row.
+The audit row carries what it takes to attribute a decision: which hook made it,
+which model and thinking level were running, and which session asked. A and C put that
+on a 10px muted strip under the decision, so the target keeps the width it needs — six
+columns would have taken it. B moves the same facts into a session group header and
+keeps its rows to one line, which is the shape B's premise implies.
 
 ## What the mockups assume about data
 
@@ -155,6 +155,13 @@ totals on `DailyUsage`.
   Limits page become sections rather than pages; a `settings_query` field on
   `AppState` filters sections. The smallest diff of the three, and the one that keeps
   the existing `SettingsDraft` section logic if the dirty bar stays page-wide.
+
+Whichever direction wins, the audit log asks the same three things of the server: a
+fan-out or a query RPC so a page can show more than the session that asked, a join
+against the session's `model_change` and `thinking_level_change` entries to fill the
+model and thinking level per row, and a store the client can page — `state.audit_events`
+is an in-memory `Vec` truncated at 500, which is enough for a strip and not enough for
+240 rows with filters, paging and export.
 
 ## Known gaps in the mockups
 
