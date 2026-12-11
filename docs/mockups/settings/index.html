@@ -1052,6 +1052,14 @@ body {
   control, so rows in a half-width card stack instead. */
   [data-viewpanel="design"] .grid2 .crow { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   [data-viewpanel="design"] .grid2 .crow .cctl { justify-content: flex-start; }
+  /* Home's account tiles carried the card body's text rhythm — 2px at the top,
+  6px between rows — too tight for a tile of four rows. They get their own
+  padding and a 10px stack. */
+  [data-viewpanel="design"] .accountcard { padding: 14px 16px; }
+  [data-viewpanel="design"] .accountcard > .cbody { padding: 0; }
+  [data-viewpanel="design"] .accountcard .row:first-child { align-items: flex-start; }
+  /* and the grid needs air between the card head's rule and the first tile */
+  [data-viewpanel="design"] .cbody > .grid2 { margin-top: 10px; }
 
   /* Today's nav is 180px wide and has no icons or group labels (views/settings.rs). */
   [data-viewpanel="original"] .snav.today { flex: 0 0 180px; width: 180px; }
@@ -1278,9 +1286,9 @@ body {
               </div>
               <div class="cbody">
                 <div class="grid2">
-                  <div class="setcard">
+                  <div class="setcard accountcard">
                     <div class="cbody">
-                      <div class="stack tight">
+                      <div class="stack">
                         <div class="row">
                           <span class="pmark">OA</span>
                           <span class="stack tight grow"><span class="act-name">OpenAI</span><span class="act-sub">ChatGPT Plus</span></span>
@@ -1292,9 +1300,9 @@ body {
                       </div>
                     </div>
                   </div>
-                  <div class="setcard">
+                  <div class="setcard accountcard">
                     <div class="cbody">
-                      <div class="stack tight">
+                      <div class="stack">
                         <div class="row">
                           <span class="pmark">AN</span>
                           <span class="stack tight grow"><span class="act-name">Anthropic</span><span class="act-sub">Claude Max 20×</span></span>
@@ -1306,9 +1314,9 @@ body {
                       </div>
                     </div>
                   </div>
-                  <div class="setcard">
+                  <div class="setcard accountcard">
                     <div class="cbody">
-                      <div class="stack tight">
+                      <div class="stack">
                         <div class="row">
                           <span class="pmark">XA</span>
                           <span class="stack tight grow"><span class="act-name">xAI</span><span class="act-sub">SuperGrok</span></span>
@@ -1320,9 +1328,9 @@ body {
                       </div>
                     </div>
                   </div>
-                  <div class="setcard">
+                  <div class="setcard accountcard">
                     <div class="cbody">
-                      <div class="stack tight">
+                      <div class="stack">
                         <div class="row">
                           <span class="pmark local">OL</span>
                           <span class="stack tight grow"><span class="act-name">Ollama</span><span class="act-sub">local 127.0.0.1:11434</span></span>
