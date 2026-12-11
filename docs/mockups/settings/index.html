@@ -1053,11 +1053,12 @@ body {
   [data-viewpanel="design"] .grid2 .crow { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   [data-viewpanel="design"] .grid2 .crow .cctl { justify-content: flex-start; }
   /* Home's account tiles carried the card body's text rhythm — 2px at the top,
-  6px between rows — too tight for a tile of four rows. They get their own
-  padding and a 10px stack. */
-  [data-viewpanel="design"] .accountcard { padding: 14px 16px; }
+  6px between rows — too tight for a tile of four rows. They are flat columns
+  now: 14px of padding, a 10px stack, and no box of their own. */
+  [data-viewpanel="design"] .accountcard { padding: 14px 0; border: 0; background: none; }
   [data-viewpanel="design"] .accountcard > .cbody { padding: 0; }
   [data-viewpanel="design"] .accountcard .row:first-child { align-items: flex-start; }
+  [data-viewpanel="design"] .grid2.accounts { column-gap: 32px; row-gap: 4px; }
   /* and the grid needs air between the card head's rule and the first tile */
   [data-viewpanel="design"] .cbody > .grid2 { margin-top: 10px; }
 
@@ -1285,7 +1286,7 @@ body {
                 <div class="cacts"><button class="btn ghost">Refresh models</button></div>
               </div>
               <div class="cbody">
-                <div class="grid2">
+                <div class="grid2 accounts">
                   <div class="setcard accountcard">
                     <div class="cbody">
                       <div class="stack">
