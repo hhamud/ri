@@ -2534,9 +2534,9 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "fixedbitset"
-version = "0.5.7"
+version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
+checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flate2"
@@ -3269,7 +3269,6 @@ dependencies = [
  "gpui-pre-linux",
  "gpui-pre-macos",
  "gpui-pre-web",
- "gpui-pre-wgpu",
  "gpui-pre-windows",
 ]
 
@@ -3376,7 +3375,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-collections",
  "gpui-pre-util",
- "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
@@ -4028,7 +4026,6 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
- "rgb",
  "tiff",
  "zune-core",
  "zune-jpeg",
@@ -6881,13 +6878,11 @@ dependencies = [
  "async-channel",
  "base64 0.22.1",
  "chrono",
- "diffy",
  "dirs",
  "dispatch2",
  "futures",
  "gpui-pre",
  "gpui-pre-platform",
- "image",
  "jsonwebtoken",
  "oauth2",
  "objc2 0.6.4",

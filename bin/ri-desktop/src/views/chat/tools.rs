@@ -381,12 +381,6 @@ pub(in crate::views::chat) fn tool_panel(
     let open = opened || status == Some(ToolStatus::Running) || failed;
     let result = message.tool_result.clone().unwrap_or_default();
     let has_result = !result.trim().is_empty();
-    let diff_text = message
-        .tool_presentation
-        .as_ref()
-        .and_then(|p| p.diff.clone())
-        .unwrap_or_default();
-    let has_diff = !diff_text.trim().is_empty();
 
     let (title, note) = tool_heading(message);
     let mark = if failed {
@@ -465,23 +459,7 @@ pub(in crate::views::chat) fn tool_panel(
                                     .text_color(theme.destructive)
                                     .child("UNRESTRICTED"),
                             )
-                        })
-                        .child(div().flex().gap_2().flex_shrink_0().when(has_diff, |el| {
-                            el.child(
-                                div()
-                                    .id(format!("review-{id}"))
-                                    .font_family(FONT_SANS)
-                                    .text_size(px(11.))
-                                    .text_color(theme.muted_foreground)
-                                    .cursor_pointer()
-                                    .hover(|style| style.text_color(theme.foreground))
-                                    .on_click({
-                                        let cb = handlers.on_review.clone();
-                                        move |event, window, cx| cb(event, window, cx)
-                                    })
-                                    .child("Open diff"),
-                            )
-                        })),
+                        }),
                 )
                 .when(!note.is_empty(), |el| {
                     el.child(

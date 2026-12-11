@@ -25,6 +25,7 @@ pub fn latest_plan(session: &SessionState) -> Option<ExecutionPlan> {
 
 pub fn execution_panel_resize_handle(
     theme: Theme,
+    frost: Frost,
     on_drag_move: impl Fn(&gpui::DragMoveEvent<()>, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     div()
@@ -33,6 +34,9 @@ pub fn execution_panel_resize_handle(
         .w(px(EXECUTION_PANEL_RESIZE_HANDLE))
         .h_full()
         .flex_shrink_0()
+        .bg(theme.surface_chrome(frost))
+        .border_l_1()
+        .border_color(theme.border)
         .cursor(CursorStyle::ResizeLeftRight)
         .hover(move |el| el.bg(theme.info))
         .on_drag((), |_, _, _, cx| cx.new(|_| ExecutionResizeGhost))
@@ -333,14 +337,16 @@ pub fn execution_checklist_with_plan(
         .id("execution-checklist")
         .debug_selector(|| "execution-checklist".into())
         .w_full()
-        .when(!docked, |el| el.my(px(8.)))
+        .when(!docked, |el| {
+            el.my(px(8.))
+                .bg(theme.card)
+                .border_1()
+                .border_color(theme.border)
+                .rounded(px(theme.radius_px))
+                .when(folded, |inner| inner.px(px(8.)).py(px(4.)))
+                .when(!folded, |inner| inner.p(px(14.)))
+        })
         .when(docked, |el| el.flex_shrink_0())
-        .when(folded, |el| el.px(px(8.)).py(px(4.)))
-        .when(!folded, |el| el.p(px(14.)))
-        .bg(theme.card)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(px(theme.radius_px))
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -362,7 +368,7 @@ pub fn execution_checklist_with_plan(
         Some(width_px) => reading_column(width_px, card),
         None => div()
             .w_full()
-            .px(px(24.))
+            .px(px(12.))
             .py(px(8.))
             .flex()
             .flex_col()

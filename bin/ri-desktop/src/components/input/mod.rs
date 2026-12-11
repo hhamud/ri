@@ -255,6 +255,209 @@ pub fn bind_input_keys(cx: &mut App) {
 }
 
 #[cfg(test)]
+mod selection {
+    use super::edit::click_range;
+    use super::*;
+    use crate::theme::{Theme, ThemeId};
+    use gpui::Modifiers;
+
+    struct Shell {
+        focus: FocusHandle,
+        input: Entity<TextInput>,
+    }
+
+    impl Focusable for Shell {
+        fn focus_handle(&self, _: &App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+
+    impl Render for Shell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("ri-shell")
+                .key_context("RiApp")
+                .track_focus(&self.focus)
+                .size_full()
+                .child(self.input.clone())
+        }
+    }
+
+    fn field<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        text: &str,
+    ) -> (Entity<TextInput>, &'a mut gpui::VisualTestContext) {
+        let (input, cx) = unfocused_field(cx, text);
+        input.update_in(cx, |input, window, cx| {
+            window.focus(&input.focus_handle, cx);
+        });
+        (input, cx)
+    }
+
+    fn unfocused_field<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        text: &str,
+    ) -> (Entity<TextInput>, &'a mut gpui::VisualTestContext) {
+        let (host, cx) = cx.add_window_view(|_, cx| Shell {
+            focus: cx.focus_handle(),
+            input: cx.new(|cx| {
+                TextInput::new(cx, "Type a prompt", Theme::get(ThemeId::Nord), "composer").plain()
+            }),
+        });
+        let input = host.read_with(cx, |host, _| host.input.clone());
+        input.update_in(cx, |input, _, cx| input.set_text(text, cx));
+        (input, cx)
+    }
+
+    fn point_at(input: &TextInput, index: usize) -> Point<Pixels> {
+        let layout = input.last_plain.as_ref().expect("plain layout");
+        let bounds = input.last_bounds.expect("bounds");
+        let line_h = input.last_line_height;
+        let pos = plain_position(layout, index, line_h).expect("caret position");
+        point(
+            bounds.left() + pos.x + px(1.),
+            bounds.top() + input.last_center - input.last_scroll_y + pos.y + line_h * 0.5,
+        )
+    }
+
+    fn click(cx: &mut gpui::VisualTestContext, position: Point<Pixels>, click_count: usize) {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: Modifiers::default(),
+            click_count,
+            first_mouse: false,
+        });
+    }
+
+    fn selected(input: &Entity<TextInput>, cx: &mut gpui::VisualTestContext) -> Range<usize> {
+        input.read_with(cx, |input, _| input.selected_range.clone())
+    }
+
+    #[test]
+    fn click_count_picks_a_caret_a_word_or_the_field() {
+        assert_eq!(click_range("hello world", 7, 1), 7..7);
+        assert_eq!(click_range("hello world", 7, 2), 6..11);
+        assert_eq!(click_range("hello world", 2, 2), 0..5);
+        assert_eq!(click_range("hello world", 5, 2), 5..6);
+        assert_eq!(click_range("hello world", 7, 3), 0..11);
+        assert_eq!(click_range("héllo wörld", 1, 2), 0.."héllo".len());
+        assert_eq!(click_range("", 0, 2), 0..0);
+    }
+
+    #[gpui::test]
+    fn one_click_puts_the_caret_where_the_pointer_is(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 7));
+        click(cx, position, 1);
+        assert_eq!(selected(&input, cx), 7..7);
+    }
+
+    #[gpui::test]
+    fn double_click_selects_the_word_under_the_pointer(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 7));
+        click(cx, position, 2);
+        assert_eq!(selected(&input, cx), 6..11);
+    }
+
+    #[gpui::test]
+    fn triple_click_selects_the_whole_field(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 7));
+        click(cx, position, 3);
+        assert_eq!(selected(&input, cx), 0..11);
+    }
+
+    #[gpui::test]
+    fn a_stray_move_keeps_the_word_selected(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = field(cx, "hello world");
+        let (word, elsewhere) =
+            input.read_with(cx, |input, _| (point_at(input, 7), point_at(input, 2)));
+        click(cx, word, 2);
+        cx.simulate_mouse_move(elsewhere, Some(MouseButton::Left), Modifiers::default());
+        assert_eq!(selected(&input, cx), 6..11);
+    }
+
+    #[gpui::test]
+    fn ctrl_a_selects_the_whole_field(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = field(cx, "hello world");
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(selected(&input, cx), 0..11);
+    }
+
+    #[gpui::test]
+    fn cmd_a_selects_the_whole_field(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = field(cx, "hello world");
+        cx.simulate_keystrokes("cmd-a");
+        assert_eq!(selected(&input, cx), 0..11);
+    }
+
+    #[gpui::test]
+    fn copying_a_double_clicked_word_puts_it_on_the_clipboard(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 7));
+        click(cx, position, 2);
+        cx.simulate_keystrokes("cmd-c");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some("world".to_string())
+        );
+    }
+
+    #[gpui::test]
+    fn typing_over_select_all_replaces_everything(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = field(cx, "hello world");
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input("x");
+        assert_eq!(input.read_with(cx, |input, _| input.text()), "x");
+    }
+
+    #[gpui::test]
+    fn clicking_the_field_then_ctrl_a_selects_everything(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = unfocused_field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 7));
+        click(cx, position, 1);
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(selected(&input, cx), 0..11);
+    }
+
+    #[gpui::test]
+    fn clicking_the_field_then_typing_appends(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = unfocused_field(cx, "hello world");
+        let position = input.read_with(cx, |input, _| point_at(input, 11));
+        click(cx, position, 1);
+        cx.simulate_input("!");
+        assert_eq!(input.read_with(cx, |input, _| input.text()), "hello world!");
+    }
+
+    #[gpui::test]
+    fn selected_text_paints_a_wash(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| crate::app::bind_app_keys(cx));
+        let (input, cx) = field(cx, "hello world");
+        cx.simulate_keystrokes("ctrl-a");
+        let quads = input.read_with(cx, |input, _| {
+            let layout = input.last_plain.as_ref().expect("plain layout");
+            plain_selection_quads(
+                layout,
+                &input.selected_range,
+                input.last_line_height,
+                px(0.),
+                px(0.),
+                px(600.),
+            )
+        });
+        assert!(!quads.is_empty(), "selection painted nothing");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::element::{content_x_for_view, input_scroll, line_box_height, view_x_for_content};
     use gpui::px;

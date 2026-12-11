@@ -1,7 +1,5 @@
 use std::collections::VecDeque;
 use std::sync::OnceLock;
-#[cfg(test)]
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
@@ -47,10 +45,6 @@ impl TransportEvent {
 pub struct TransportHandle {
     commands: Sender<TransportCommand>,
     pub events: Receiver<TransportEvent>,
-    #[cfg(test)]
-    recorded: Arc<Mutex<Vec<ClientMessage>>>,
-    #[cfg(test)]
-    scripted: bool,
 }
 
 enum TransportCommand {
@@ -68,31 +62,7 @@ impl TransportHandle {
         Self {
             commands: cmd_tx,
             events: ev_rx,
-            #[cfg(test)]
-            recorded: Arc::new(Mutex::new(Vec::new())),
-            #[cfg(test)]
-            scripted: false,
         }
-    }
-
-    #[cfg(test)]
-    pub fn scripted() -> (Self, Sender<TransportEvent>) {
-        let (ev_tx, ev_rx) = async_channel::unbounded();
-        let (cmd_tx, _cmd_rx) = async_channel::unbounded();
-        (
-            Self {
-                commands: cmd_tx,
-                events: ev_rx,
-                recorded: Arc::new(Mutex::new(Vec::new())),
-                scripted: true,
-            },
-            ev_tx,
-        )
-    }
-
-    #[cfg(test)]
-    pub fn take_recorded(&self) -> Vec<ClientMessage> {
-        std::mem::take(&mut *self.recorded.lock().expect("recorded messages"))
     }
 
     pub fn configure(&self, config: BootstrapConfig) {
@@ -110,13 +80,6 @@ impl TransportHandle {
     }
 
     pub fn send(&self, msg: ClientMessage) {
-        #[cfg(test)]
-        if self.scripted {
-            self.recorded
-                .lock()
-                .expect("recorded messages")
-                .push(msg.clone());
-        }
         let _ = self.commands.try_send(TransportCommand::Send(msg));
     }
 }

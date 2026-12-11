@@ -166,299 +166,6 @@ impl RiApp {
         }
         self.cached_handlers.as_ref().expect("cached handlers")
     }
-
-    /// Where the diff panel's changeset comes from this frame.
-    ///
-    /// Parsing never happens on the render path. A cache hit renders at once; a
-    /// miss hands the raw diff to the parse worker and renders a placeholder
-    /// until it reports back, whatever the size of the diff.
-    pub(super) fn diff_source(&mut self) -> DiffSource {
-        if self.state.diff_origin == crate::state::DiffOrigin::WorkingTree {
-            return self.workspace_diff_source();
-        }
-        let Some(key) = self.agent_patch_key() else {
-            return DiffSource::default();
-        };
-        if self.diff_is_cached(&key) {
-            return DiffSource {
-                parsed: self.diff_cache_hit(&key),
-                parsing: false,
-            };
-        }
-        if !self.diff_parse.asked(&key)
-            && let Some(raw) = self.agent_patch().map(str::to_string)
-        {
-            self.diff_parse.request(key, raw);
-        }
-        DiffSource {
-            parsed: None,
-            parsing: true,
-        }
-    }
-
-    fn agent_patch_key(&self) -> Option<diff_parse::DiffKey> {
-        let session = self.state.current_session()?;
-        let (msg_id, raw_len) = session.messages.iter().rev().find_map(|message| {
-            message
-                .tool_presentation
-                .as_ref()
-                .and_then(|presentation| presentation.diff.as_deref())
-                .map(|diff| (message.id.as_str(), diff.len()))
-        })?;
-        let sid = self.state.active_session_id.as_deref().unwrap_or("");
-        Some((sid.to_string(), msg_id.to_string(), raw_len))
-    }
-
-    fn agent_patch(&self) -> Option<&str> {
-        self.state
-            .current_session()?
-            .messages
-            .iter()
-            .rev()
-            .find_map(|message| {
-                message
-                    .tool_presentation
-                    .as_ref()
-                    .and_then(|presentation| presentation.diff.as_deref())
-            })
-    }
-
-    fn diff_cache_hit(
-        &mut self,
-        key: &diff_parse::DiffKey,
-    ) -> Option<Rc<crate::views::diff::ParsedChangeset>> {
-        let position = self
-            .diff_cache
-            .iter()
-            .position(|(s, m, l, _)| s == &key.0 && m == &key.1 && *l == key.2)?;
-        let entry = self.diff_cache.remove(position)?;
-        let parsed = Rc::clone(&entry.3);
-        self.diff_cache.push_back(entry);
-        Some(parsed)
-    }
-
-    pub(super) fn diff_is_cached(&self, key: &diff_parse::DiffKey) -> bool {
-        self.diff_cache
-            .iter()
-            .any(|(s, m, l, _)| s == &key.0 && m == &key.1 && *l == key.2)
-    }
-
-    /// The working-tree diff the server last reported, parsed through the same
-    /// cache as an agent patch.
-    ///
-    /// The cache key uses a synthetic source id (`git:<workspace>`) so a
-    /// workspace diff and the agent's last patch never collide in the LRU.
-    fn workspace_diff_source(&mut self) -> DiffSource {
-        let Some(key) = self.workspace_diff_key() else {
-            return DiffSource {
-                parsed: None,
-                parsing: false,
-            };
-        };
-        if self.diff_is_cached(&key) {
-            return DiffSource {
-                parsed: self.diff_cache_hit(&key),
-                parsing: false,
-            };
-        }
-        if !self.diff_parse.asked(&key)
-            && let Some(raw) = self
-                .state
-                .workspace_diff
-                .as_ref()
-                .map(|diff| diff.diff.clone())
-        {
-            self.diff_parse.request(key, raw);
-        }
-        DiffSource {
-            parsed: None,
-            parsing: true,
-        }
-    }
-
-    fn workspace_diff_key(&self) -> Option<diff_parse::DiffKey> {
-        let diff = self.state.workspace_diff.as_ref()?;
-        if !diff.is_git_repo || diff.diff.is_empty() {
-            return None;
-        }
-        Some((
-            format!("git:{}", diff.workspace_id),
-            "working-tree".to_string(),
-            diff.diff.len(),
-        ))
-    }
-
-    /// The prepared diff body, rebuilt only when what it is made of changes.
-    ///
-    /// Streaming a token, scrolling, or any other repaint reuses the same
-    /// `Rc<DiffBody>`: rows, fold state, whitespace filtering and per-row lexer
-    /// state are all decided once, here, instead of once per frame.
-    pub(super) fn refresh_diff_body(
-        &mut self,
-        source: &DiffSource,
-    ) -> Rc<crate::views::diff::DiffBody> {
-        let key = crate::views::diff::DiffBodyKey::of(
-            &self.state,
-            source.parsed.as_ref(),
-            source.parsing,
-        );
-        if self.diff_body_key == Some(key)
-            && let Some(body) = self.diff_body.as_ref()
-        {
-            return Rc::clone(body);
-        }
-        let theme = Theme::get(self.state.theme);
-        let body = Rc::new(crate::views::diff::build_diff_body(
-            theme,
-            &self.state,
-            source.parsed.clone(),
-            source.parsing,
-        ));
-        self.install_diff_rows(&body);
-        self.install_diff_files(&body);
-        self.diff_body_key = Some(key);
-        self.diff_body = Some(Rc::clone(&body));
-        body
-    }
-
-    pub(super) fn pump_diff_parse(&self, cx: &mut Context<Self>) {
-        let results = self.diff_parse.results();
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(8))
-                    .await;
-                let mut landed: Vec<diff_parse::DiffParse> = Vec::new();
-                while let Ok(result) = results.try_recv() {
-                    landed.push(result);
-                }
-                let mut drew = false;
-                let idle = this.update(cx, |app, cx| {
-                    for (key, parsed) in landed {
-                        drew = true;
-                        app.diff_parse.settle(&key);
-                        let (sid, msg_id, raw_len) = key;
-                        app.cache_parsed_diff(sid, msg_id, raw_len, parsed);
-                    }
-                    if drew {
-                        cx.notify();
-                    }
-                    if app.diff_parse.waiting().is_none() {
-                        app.diff_pump_running = false;
-                        return true;
-                    }
-                    false
-                });
-                if !matches!(idle, Ok(false)) {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    fn start_diff_pump(&mut self, cx: &mut Context<Self>) {
-        if self.diff_pump_running {
-            return;
-        }
-        self.diff_pump_running = true;
-        self.pump_diff_parse(cx);
-    }
-
-    fn install_diff_files(&mut self, body: &crate::views::diff::DiffBody) {
-        let count = body
-            .changeset
-            .as_deref()
-            .map_or(0, |changeset| changeset.files.len());
-        if self.diff_file_list.item_count() != count {
-            self.diff_file_list
-                .reset_with_uniform_height(count, px(crate::views::diff::DIFF_FILE_ROW_HEIGHT));
-        }
-    }
-
-    fn install_diff_rows(&mut self, body: &crate::views::diff::DiffBody) {
-        let count = body.rows.len();
-        if self.diff_list.item_count() == count {
-            // Same number of rows, possibly different content: keep the reader
-            // where they were instead of snapping back to the top.
-            self.diff_list.remeasure();
-            return;
-        }
-        let anchor = self.diff_list.logical_scroll_top();
-        self.diff_list
-            .reset_with_uniform_height(count, px(crate::views::diff::DIFF_ROW_HEIGHT));
-        if count > 0 && anchor.item_ix > 0 && anchor.offset_in_item > px(0.) {
-            self.diff_list.scroll_to(ListOffset {
-                item_ix: anchor.item_ix.min(count),
-                offset_in_item: anchor.offset_in_item,
-            });
-        }
-    }
-}
-
-#[cfg(all(test, feature = "visual-capture"))]
-impl RiApp {
-    /// Parse the active session's diff inline and cache it.
-    ///
-    /// Render tests seed state directly and then expect a parsed panel; the app
-    /// itself never parses on the render path, and waiting on the background
-    /// worker from a test is a race, so tests prime the cache explicitly.
-    pub(crate) fn prime_diff_for_tests(&mut self) {
-        let Some(session) = self.state.current_session() else {
-            return;
-        };
-        let found = session.messages.iter().rev().find_map(|message| {
-            message
-                .tool_presentation
-                .as_ref()
-                .and_then(|presentation| presentation.diff.as_deref())
-                .map(|diff| (message.id.clone(), diff))
-        });
-        let Some((msg_id, raw_diff)) = found else {
-            return;
-        };
-        let sid = self.state.active_session_id.clone().unwrap_or_default();
-        let raw_len = raw_diff.len();
-        if self
-            .diff_cache
-            .iter()
-            .any(|(s, m, l, _)| *s == sid && *m == msg_id && *l == raw_len)
-        {
-            return;
-        }
-        let parsed = crate::views::diff::parse_unified_diff(raw_diff);
-        self.cache_parsed_diff(sid, msg_id, raw_len, parsed);
-    }
-
-    /// The working-tree equivalent: parse the server's patch inline and cache it
-    /// under the same synthetic key the render path looks up.
-    pub(crate) fn prime_workspace_diff_for_tests(&mut self) {
-        let Some(diff) = self.state.workspace_diff.as_ref().cloned() else {
-            return;
-        };
-        if diff.diff.is_empty() {
-            return;
-        }
-        let sid = format!("git:{}", diff.workspace_id);
-        let source_id = "working-tree".to_string();
-        let raw_len = diff.diff.len();
-        if self
-            .diff_cache
-            .iter()
-            .any(|(s, m, l, _)| *s == sid && *m == source_id && *l == raw_len)
-        {
-            return;
-        }
-        let parsed = crate::views::diff::parse_unified_diff(&diff.diff);
-        self.cache_parsed_diff(sid, source_id, raw_len, parsed);
-    }
-}
-
-/// What the diff panel can draw this frame.
-#[derive(Default)]
-pub(super) struct DiffSource {
-    pub(super) parsed: Option<Rc<crate::views::diff::ParsedChangeset>>,
-    pub(super) parsing: bool,
 }
 
 impl Render for RiApp {
@@ -519,16 +226,6 @@ impl Render for RiApp {
         let show_artifact = session.and_then(|s| s.artifact.as_ref()).is_some();
         let show_pdf = session.and_then(|s| s.pdf_panel.as_ref()).is_some() && !show_artifact;
         let show_browser = session.is_some_and(|s| s.browser_shown());
-        let show_diff = self.state.diff_open && !show_artifact && !show_pdf && !show_browser;
-        let diff_body = if show_diff {
-            let source = self.diff_source();
-            if source.parsing {
-                self.start_diff_pump(cx);
-            }
-            Some(self.refresh_diff_body(&source))
-        } else {
-            None
-        };
         let session = self.state.current_session();
         let browser_covered = covers_browser_pane(
             &self.state,
@@ -627,14 +324,6 @@ impl Render for RiApp {
                 Some(execution_toggle.clone()),
             )
         };
-
-        let changeset_workspace = self.state.active_workspace_id.as_ref().and_then(|id| {
-            self.state
-                .workspaces
-                .iter()
-                .find(|workspace| &workspace.id == id)
-                .map(|workspace| workspace.name.clone())
-        });
 
         let confirm_delete_all = drawer.on_confirm_delete_all.clone();
         let cancel_delete_all = drawer.on_cancel_delete_all.clone();
@@ -736,7 +425,6 @@ impl Render for RiApp {
                                 header,
                                 content_px,
                                 !drawer_docked,
-                                &mut self.change_count,
                             ))
                             .child(host_access_banner(
                                 theme,
@@ -774,8 +462,7 @@ impl Render for RiApp {
                                         && !files_open
                                         && !show_browser
                                         && !show_artifact
-                                        && !show_pdf
-                                        && !show_diff;
+                                        && !show_pdf;
                                     let checklist_open =
                                         checklist_wide && self.execution_plan.is_some();
                                     let checklist_px = if checklist_open {
@@ -923,6 +610,7 @@ impl Render for RiApp {
                                         .when(checklist_open, |el| {
                                             el.child(execution_panel_resize_handle(
                                                     theme,
+                                                    frost,
                                                     cx.listener(
                                                         move |this,
                                                               event: &gpui::DragMoveEvent<()>,
@@ -961,8 +649,6 @@ impl Render for RiApp {
                                                         .overflow_x_hidden()
                                                         .overflow_y_scroll()
                                                         .bg(theme.surface_chrome(frost))
-                                                        .border_l_1()
-                                                        .border_color(theme.border)
                                                         .child(execution_panel(None)),
                                                 )
                                         })
@@ -1110,160 +796,6 @@ impl Render for RiApp {
                                 .into_any_element(),
                             }),
                     )
-                    .when_some(diff_body, |el, body| {
-                        el.child(git_diff_panel(
-                            theme,
-                            &self.state,
-                            body,
-                            self.diff_list.clone(),
-                            self.diff_file_list.clone(),
-                            changeset_workspace.clone(),
-                            DiffHandlers {
-                                on_wrap: Rc::new(cx.listener(|this, _, _, cx| {
-                                    this.dispatch(ChatAction::ToggleWrapDiffs, cx)
-                                })),
-                                on_whitespace: Rc::new(cx.listener(|this, _, _, cx| {
-                                    this.dispatch(ChatAction::ToggleDiffWhitespace, cx)
-                                })),
-                                on_select_file: Rc::new({
-                                    let entity = entity.clone();
-                                    move |index, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.dispatch(
-                                                    ChatAction::SetDiffFileIndex { index },
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_toggle_hunk: Rc::new({
-                                    let entity = entity.clone();
-                                    move |path, hunk, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.dispatch(
-                                                    ChatAction::ToggleDiffHunk { path, hunk },
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_close: Rc::new({
-                                    let entity = entity.clone();
-                                    move |_, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.dispatch(
-                                                    ChatAction::SetDiffOpen { open: false },
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_toggle_undo_history: Rc::new({
-                                    let entity = entity.clone();
-                                    move |_, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.dispatch(ChatAction::ToggleUndoHistory, cx)
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_toggle_undo_turn: Rc::new({
-                                    let entity = entity.clone();
-                                    move |turn_id, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.dispatch(
-                                                    ChatAction::ToggleUndoTurnExpanded { turn_id },
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_undo_turn: Rc::new({
-                                    let entity = entity.clone();
-                                    move |turn_id, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.send_undo_turn(Some(turn_id), false, cx)
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_redo_turn: Rc::new({
-                                    let entity = entity.clone();
-                                    move |turn_id, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.send_redo_turn(Some(turn_id), false, cx)
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_undo_step: Rc::new({
-                                    let entity = entity.clone();
-                                    move |step_id, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.send_undo_step(step_id, false, cx)
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_undo_file: Rc::new({
-                                    let entity = entity.clone();
-                                    move |turn_id, rel_path, _, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.send_undo_file(turn_id, rel_path, false, cx)
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_show_turns: Rc::new({
-                                    let entity = entity.clone();
-                                    move |_, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.show_diff_origin(
-                                                    crate::state::DiffOrigin::AgentTurns,
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_show_tree: Rc::new({
-                                    let entity = entity.clone();
-                                    move |_, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| {
-                                                app.show_diff_origin(
-                                                    crate::state::DiffOrigin::WorkingTree,
-                                                    cx,
-                                                )
-                                            })
-                                            .ok();
-                                    }
-                                }),
-                                on_refresh_diff: Rc::new({
-                                    let entity = entity.clone();
-                                    move |_, _, cx| {
-                                        entity
-                                            .update(cx, |app, cx| app.request_workspace_diff(cx))
-                                            .ok();
-                                    }
-                                }),
-                            },
-                        ))
-                    })
                     .when(show_artifact, |el| {
                         el.child(artifact_workspace(
                             theme,

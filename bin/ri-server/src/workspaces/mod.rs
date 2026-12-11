@@ -2,7 +2,6 @@ pub mod agents;
 pub mod context;
 pub mod documents;
 pub mod files;
-pub(crate) mod git_diff;
 pub mod github;
 pub mod mentions;
 pub mod remote;

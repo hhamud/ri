@@ -1,8 +1,8 @@
 use super::*;
 
 mod limits_tests;
+mod settings_section_tests;
 mod skill_palette_tests;
-mod working_tree_diff_tests;
 use ri_sdk::config::{ProviderCategory, ProviderCredentialKind, ProviderSummary};
 use ri_sdk::protocol::ModelSummaryData;
 
