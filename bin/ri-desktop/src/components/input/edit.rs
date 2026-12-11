@@ -1,5 +1,16 @@
 use super::*;
 
+pub(super) fn click_range(text: &str, index: usize, click_count: usize) -> Range<usize> {
+    match click_count {
+        2 => crate::components::select::word_bounds(text, index),
+        count if count >= 3 => 0..text.len(),
+        _ => {
+            let index = text.floor_char_boundary(index.min(text.len()));
+            index..index
+        }
+    }
+}
+
 impl TextInput {
     pub(super) fn cursor_offset(&self) -> usize {
         if self.selection_reversed {
@@ -120,14 +131,24 @@ impl TextInput {
         self.select_to(self.next_boundary(self.cursor_offset()), cx);
     }
 
+    pub(super) fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        let range = self.clamp_range(range);
+        self.selection_reversed = false;
+        self.selected_range = range;
+        if !self.selected_range.is_empty() {
+            self.dismiss_prose(cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn select_all(
         &mut self,
         _: &InputSelectAll,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.move_to(0, cx);
-        self.select_to(self.content.len(), cx);
+        let end = self.content.len();
+        self.select_range(0..end, cx);
     }
 
     pub(super) fn home(&mut self, _: &InputHome, _: &mut Window, cx: &mut Context<Self>) {
@@ -408,12 +429,14 @@ impl TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_selecting = true;
-        if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
-        } else {
-            self.move_to(self.index_for_mouse_position(event.position), cx);
+        let index = self.index_for_mouse_position(event.position);
+        self.is_selecting = event.click_count <= 1;
+        if self.is_selecting && event.modifiers.shift {
+            self.select_to(index, cx);
+            return;
         }
+        let range = click_range(&self.content, index, event.click_count);
+        self.select_range(range, cx);
     }
 
     pub(super) fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {

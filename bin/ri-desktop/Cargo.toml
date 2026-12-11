@@ -61,6 +61,7 @@ security-framework = "3.2"
 ri-server = { workspace = true, features = ["linux-ebpf"] }
 
 [dev-dependencies]
+gpui = { package = "gpui-pre", version = "0.3.14", features = ["test-support"] }
 proptest = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 tokio-tungstenite = "0.21"
