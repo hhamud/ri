@@ -610,6 +610,7 @@ impl Render for RiApp {
                                         .when(checklist_open, |el| {
                                             el.child(execution_panel_resize_handle(
                                                     theme,
+                                                    frost,
                                                     cx.listener(
                                                         move |this,
                                                               event: &gpui::DragMoveEvent<()>,
@@ -648,8 +649,6 @@ impl Render for RiApp {
                                                         .overflow_x_hidden()
                                                         .overflow_y_scroll()
                                                         .bg(theme.surface_chrome(frost))
-                                                        .border_l_1()
-                                                        .border_color(theme.border)
                                                         .child(execution_panel(None)),
                                                 )
                                         })
