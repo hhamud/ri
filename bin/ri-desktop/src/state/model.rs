@@ -902,7 +902,7 @@ impl SettingsSection {
         match self {
             SettingsSection::Accounts => {
                 "Every provider ri can run, the credential it signs in with, and the usage \
-                 windows the provider reports for it."
+                 windows ri counts against it."
             }
             SettingsSection::Costs => {
                 "Tokens, spend and cache reads this server recorded, with the limits that \

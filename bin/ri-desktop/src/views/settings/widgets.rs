@@ -81,7 +81,32 @@ pub(super) fn setcard(
     hint: &'static str,
     build: impl FnOnce(gpui::Div) -> gpui::Div,
 ) -> impl IntoElement {
-    let body = div().flex().flex_col().px_4().pb_3();
+    card_shell(
+        theme,
+        icon,
+        title,
+        hint,
+        build(div().flex().flex_col().px_4().pb_3()),
+    )
+}
+
+pub(super) fn setcard_flush(
+    theme: Theme,
+    icon: Icon,
+    title: &'static str,
+    hint: &'static str,
+    build: impl FnOnce(gpui::Div) -> gpui::Div,
+) -> impl IntoElement {
+    card_shell(theme, icon, title, hint, build(div().flex().flex_col()))
+}
+
+fn card_shell(
+    theme: Theme,
+    icon: Icon,
+    title: &'static str,
+    hint: &'static str,
+    body: gpui::Div,
+) -> impl IntoElement {
     div()
         .w_full()
         .min_w_0()
@@ -124,7 +149,7 @@ pub(super) fn setcard(
                         ),
                 ),
         )
-        .child(build(body))
+        .child(body)
 }
 
 pub(super) fn crow(
@@ -133,13 +158,33 @@ pub(super) fn crow(
     desc: Option<String>,
     control: impl IntoElement,
 ) -> impl IntoElement {
+    crow_with(theme, label, desc, control.into_any_element(), true)
+}
+
+pub(super) fn crow_last(
+    theme: Theme,
+    label: impl Into<String>,
+    desc: Option<String>,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    crow_with(theme, label, desc, control.into_any_element(), false)
+}
+
+fn crow_with(
+    theme: Theme,
+    label: impl Into<String>,
+    desc: Option<String>,
+    control: AnyElement,
+    divider: bool,
+) -> impl IntoElement {
     div()
         .flex()
         .items_center()
         .gap_4()
         .py_2()
-        .border_b_1()
-        .border_color(theme.border.opacity(0.6))
+        .when(divider, |el| {
+            el.border_b_1().border_color(theme.border.opacity(0.6))
+        })
         .child(
             div()
                 .flex_1()
@@ -178,13 +223,31 @@ pub(super) fn crow_wide(
     label: &'static str,
     control: impl IntoElement,
 ) -> impl IntoElement {
+    crow_wide_with(theme, label, control.into_any_element(), true)
+}
+
+pub(super) fn crow_wide_last(
+    theme: Theme,
+    label: &'static str,
+    control: impl IntoElement,
+) -> impl IntoElement {
+    crow_wide_with(theme, label, control.into_any_element(), false)
+}
+
+fn crow_wide_with(
+    theme: Theme,
+    label: &'static str,
+    control: AnyElement,
+    divider: bool,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
         .gap_2()
         .py_2()
-        .border_b_1()
-        .border_color(theme.border.opacity(0.6))
+        .when(divider, |el| {
+            el.border_b_1().border_color(theme.border.opacity(0.6))
+        })
         .child(
             div()
                 .text_xs()
@@ -322,7 +385,7 @@ pub(super) fn seg_button(
 
 pub(super) fn table_head(
     theme: Theme,
-    cols: impl IntoIterator<Item = &'static str>,
+    cols: impl IntoIterator<Item = (&'static str, f32)>,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -332,13 +395,13 @@ pub(super) fn table_head(
         .py_2()
         .border_b_1()
         .border_color(theme.border)
-        .children(cols.into_iter().map(|col| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(col)
+        .children(cols.into_iter().map(|(col, width)| {
+            let cell = if width > 0.0 {
+                div().w(px(width)).flex_shrink_0()
+            } else {
+                div().flex_1().min_w_0()
+            };
+            cell.text_xs().text_color(theme.muted_foreground).child(col)
         }))
 }
 

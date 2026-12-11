@@ -273,6 +273,8 @@ fn section_acts(theme: Theme, section: SettingsSection, handlers: &SettingsHandl
     }
 }
 
+const ACCOUNT_COLS: [f32; 4] = [0.0, 150.0, 60.0, 220.0];
+
 fn accounts_body(theme: Theme, state: &AppState, provider_panel: AnyElement) -> AnyElement {
     let empty = state.providers.is_empty();
     div()
@@ -291,7 +293,12 @@ fn accounts_body(theme: Theme, state: &AppState, provider_panel: AnyElement) -> 
                 .flex_col()
                 .child(table_head(
                     theme,
-                    ["Account", "Credential", "Models", "Usage windows"],
+                    [
+                        ("Account", ACCOUNT_COLS[0]),
+                        ("Credential", ACCOUNT_COLS[1]),
+                        ("Models", ACCOUNT_COLS[2]),
+                        ("Usage windows", ACCOUNT_COLS[3]),
+                    ],
                 ))
                 .when(empty, |el| {
                     el.child(
@@ -368,13 +375,13 @@ fn account_row(theme: Theme, provider: &ProviderSummary, state: &AppState) -> im
         )
         .child(
             div()
-                .w(px(150.))
+                .w(px(ACCOUNT_COLS[1]))
                 .flex_shrink_0()
                 .child(credential_chip(theme, provider)),
         )
         .child(
             div()
-                .w(px(60.))
+                .w(px(ACCOUNT_COLS[2]))
                 .flex_shrink_0()
                 .text_xs()
                 .text_color(theme.muted_foreground)
@@ -382,7 +389,7 @@ fn account_row(theme: Theme, provider: &ProviderSummary, state: &AppState) -> im
         )
         .child(
             div()
-                .w(px(220.))
+                .w(px(ACCOUNT_COLS[3]))
                 .flex_shrink_0()
                 .flex()
                 .flex_col()
@@ -664,7 +671,7 @@ fn costs_body(theme: Theme, state: &AppState) -> AnyElement {
                     "Recorded on this server".to_string(),
                 )),
         )
-        .child(setcard(
+        .child(setcard_flush(
             theme,
             Icon::ShieldCheck,
             "Windows",
@@ -674,6 +681,7 @@ fn costs_body(theme: Theme, state: &AppState) -> AnyElement {
                     .when(no_windows, |el| {
                         el.child(
                             div()
+                                .px_4()
                                 .py_3()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
@@ -683,7 +691,7 @@ fn costs_body(theme: Theme, state: &AppState) -> AnyElement {
                     .child(window_rows)
             },
         ))
-        .child(setcard(
+        .child(setcard_flush(
             theme,
             Icon::BarChart3,
             "By model",
@@ -693,6 +701,7 @@ fn costs_body(theme: Theme, state: &AppState) -> AnyElement {
                     .when(usage.is_none(), |el| {
                         el.child(
                             div()
+                                .px_4()
                                 .py_3()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
@@ -936,7 +945,7 @@ fn general_body(
             |inner| {
                 inner
                     .child(crow_wide(theme, "Default model", model_chips))
-                    .child(crow_wide(theme, "Reasoning", thinking_row))
+                    .child(crow_wide_last(theme, "Reasoning", thinking_row))
             },
         ))
         .child(setcard(
@@ -945,7 +954,7 @@ fn general_body(
             "Workspace",
             "Panels that hold their own page",
             |inner| {
-                inner.child(crow(
+                inner.child(crow_last(
                     theme,
                     "Files",
                     Some("Browse the workspace and preview files".to_string()),
@@ -1154,7 +1163,7 @@ fn machine_body(
                             on_remove_rule.clone(),
                         )
                     }))
-                    .child(crow_wide(
+                    .child(crow_wide_last(
                         theme,
                         "Add a path",
                         div()
@@ -1369,7 +1378,7 @@ fn audit_body(theme: Theme, state: &AppState) -> AnyElement {
                         None,
                         chip(theme, state.net_posture.as_str(), Tone::Neutral),
                     ))
-                    .child(crow(
+                    .child(crow_last(
                         theme,
                         "Full Computer",
                         None,
@@ -1389,16 +1398,17 @@ fn audit_body(theme: Theme, state: &AppState) -> AnyElement {
                     ))
             },
         ))
-        .child(setcard(
+        .child(setcard_flush(
             theme,
             Icon::ShieldCheck,
             "Events",
-            "Newest first, grouped by the session that ran them",
+            "Newest first, the last 80 decisions the cage made",
             |inner| {
                 inner
                     .when(state.audit_events.is_empty(), |el| {
                         el.child(
                             div()
+                                .px_4()
                                 .py_3()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
