@@ -1,4 +1,5 @@
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use ri_sdk::config::{ProviderCategory, ProviderCredentialKind, ProviderSummary};
 
 use super::super::{RiApp, bind_app_keys};
 use crate::platform::config::BootstrapConfig;
@@ -202,4 +203,47 @@ fn the_nav_rail_and_pane_stay_inside_a_narrow_window(cx: &mut TestAppContext) {
             "the pane stays inside the window at width {width}"
         );
     }
+}
+
+fn provider(name: &str) -> ProviderSummary {
+    ProviderSummary {
+        name: name.to_string(),
+        api_url: "http://127.0.0.1:11434".to_string(),
+        category: ProviderCategory::Llm,
+        config: None,
+        credential_kind: ProviderCredentialKind::ApiKey,
+        oauth_status: None,
+        cached_model_count: 3,
+    }
+}
+
+#[gpui::test]
+fn an_account_cell_sits_under_its_own_column_header(cx: &mut TestAppContext) {
+    let (desktop, cx) = boot(cx);
+    cx.update(|_, cx| {
+        desktop.app.update(cx, |app, cx| {
+            app.dispatch(
+                ChatAction::ProvidersLoaded {
+                    providers: vec![provider("acme")],
+                },
+                cx,
+            )
+        });
+    });
+    go_settings(cx, &desktop);
+
+    let header = cx
+        .debug_bounds("accounts-head-1")
+        .expect("the credential column header");
+    let cell = cx
+        .debug_bounds("account-acme-credential")
+        .expect("the credential cell of the acme row");
+    assert_eq!(
+        header.origin.x, cell.origin.x,
+        "the credential cell starts where its header does"
+    );
+    assert_eq!(
+        header.size.width, cell.size.width,
+        "and spans the same width"
+    );
 }

@@ -293,6 +293,7 @@ fn accounts_body(theme: Theme, state: &AppState, provider_panel: AnyElement) -> 
                 .flex_col()
                 .child(table_head(
                     theme,
+                    "accounts",
                     [
                         ("Account", ACCOUNT_COLS[0]),
                         ("Credential", ACCOUNT_COLS[1]),
@@ -375,6 +376,11 @@ fn account_row(theme: Theme, provider: &ProviderSummary, state: &AppState) -> im
         )
         .child(
             div()
+                .id(format!("account-{}-credential", provider.name))
+                .debug_selector({
+                    let selector = format!("account-{}-credential", provider.name);
+                    move || selector.clone()
+                })
                 .w(px(ACCOUNT_COLS[1]))
                 .flex_shrink_0()
                 .child(credential_chip(theme, provider)),

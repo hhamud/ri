@@ -385,6 +385,7 @@ pub(super) fn seg_button(
 
 pub(super) fn table_head(
     theme: Theme,
+    id: &'static str,
     cols: impl IntoIterator<Item = (&'static str, f32)>,
 ) -> impl IntoElement {
     div()
@@ -395,13 +396,18 @@ pub(super) fn table_head(
         .py_2()
         .border_b_1()
         .border_color(theme.border)
-        .children(cols.into_iter().map(|(col, width)| {
+        .children(cols.into_iter().enumerate().map(|(index, (col, width))| {
             let cell = if width > 0.0 {
                 div().w(px(width)).flex_shrink_0()
             } else {
                 div().flex_1().min_w_0()
             };
-            cell.text_xs().text_color(theme.muted_foreground).child(col)
+            let selector = format!("{id}-head-{index}");
+            cell.id(selector.clone())
+                .debug_selector(move || selector.clone())
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(col)
         }))
 }
 
