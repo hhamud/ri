@@ -225,7 +225,9 @@ body {
 .theme-switch button[aria-pressed="true"] { background: var(--page-card); color: var(--page-fg); box-shadow: 0 1px 2px rgba(20, 21, 24, 0.08); }
 
 .page-title { font-size: 22px; font-weight: 590; letter-spacing: -0.02em; margin: 24px 0 6px; }
-.page-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 22px; max-width: 74ch; line-height: 1.55; }/* a grid of linked cards, for a landing page */
+.page-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 22px; max-width: 74ch; line-height: 1.55; }
+
+/* a grid of linked cards, for a landing page */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
 .card {
   display: flex;
@@ -474,7 +476,9 @@ body {
 .row.top { align-items: flex-start; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .sticky-head { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bg); }
-.section-anchor { scroll-margin-top: 12px; }/* ── controls ─────────────────────────────────────────────────────────── */
+.section-anchor { scroll-margin-top: 12px; }
+
+/* ── controls ─────────────────────────────────────────────────────────── */
 
 .btn {
   display: inline-flex;
@@ -781,7 +785,9 @@ body {
 
 .empty { padding: 32px 16px; text-align: center; color: var(--muted-fg); font-size: 13px; }
 .empty .title { color: var(--fg); font-size: 13px; font-weight: 500; margin-bottom: 4px; }
-.empty p { margin: 0 auto 12px; max-width: 44ch; line-height: 1.55; }/* ── accounts ─────────────────────────────────────────────────────────── */
+.empty p { margin: 0 auto 12px; max-width: 44ch; line-height: 1.55; }
+
+/* ── accounts ─────────────────────────────────────────────────────────── */
 
 .actlist { display: flex; flex-direction: column; gap: 4px; }
 .act {
