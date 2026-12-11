@@ -8,6 +8,7 @@ the same data in all three.
 
 ```sh
 open docs/mockups/settings/all.html     # tour: rail of every screen, one preview frame
+open docs/mockups/settings/full.html    # the three directions in one file
 open docs/mockups/settings/index.html   # overview of the three directions
 ```
 
@@ -22,6 +23,12 @@ Every screen has an address, so you can link straight to one from a review comme
 `variant-c.html#permissions`. `app.js` reads the fragment on load and on every hash
 change. The preview frame needs 1240px for the mock's own 1180px window, so on a narrower
 window the frame scrolls sideways rather than rescaling the type.
+
+`full.html` is the same three directions in a single document: the stylesheet, the script
+and each page's local rules are inlined, the header carries a switch between A, B and C,
+and the URL keeps the choice (`full.html#dir-b`). One file, no siblings, no server — for
+handing a review something to open, or for a machine where the folder cannot travel.
+`build-full.py` regenerates it; the three pages stay the source.
 
 Everything is local: `app.css` holds the tokens and geometry, `app.js` supplies the
 lucide icons the app already ships, the light/Nord switch, section switching, the
