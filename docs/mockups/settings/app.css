@@ -12,7 +12,7 @@
  *
  * Component contract — every page uses these class names and no others:
  *   page      .page .page-head .wordmark .mark .sub .tabs .theme-switch .spacer
- *             .lede .cards .card .card .tagline .meta .notes .caption .states
+ *             .cards .card .card .tagline .meta .notes .caption .states
  *   window    .window .wbar .lights .light .wtitle .wstatus .shell
  *   nav       .snav .snav-label .snav-item .snav-item .nm .badge-n .sd .snav-foot
  *   pane      .spane .pane-head .pane-title .pane-desc .pane-acts .pane-body
@@ -22,7 +22,7 @@
  *   data      .tbl .thead .trow .num .bar .ring .tiles .tile .chart .legend
  *   accounts  .actlist .act .pmark .act-main .act-name .act-sub .act-right
  *   sheet     .scrim .sheet .sheet-head .sheet-tabs .sheet-body .sheet-foot
- *   misc      .savebar .ev .callout .mmap .bigsearch .empty .kv .sd
+ *   misc      .savebar .ev .callout .empty .kv .sd
  */
 
 @font-face {
@@ -225,23 +225,7 @@ body {
 .theme-switch button[aria-pressed="true"] { background: var(--page-card); color: var(--page-fg); box-shadow: 0 1px 2px rgba(20, 21, 24, 0.08); }
 
 .page-title { font-size: 22px; font-weight: 590; letter-spacing: -0.02em; margin: 24px 0 6px; }
-.page-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 22px; max-width: 74ch; line-height: 1.55; }
-
-.lede { margin: 20px 0 24px; max-width: 76ch; font-size: 13px; color: var(--page-muted); line-height: 1.55; }
-.lede strong { color: var(--page-fg); font-weight: 590; }
-.lede p { margin: 0 0 8px; }
-.lede code, .caption code, .notes code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--page-card);
-  box-shadow: 0 0 0 1px var(--page-line);
-  color: var(--page-fg);
-}
-.lede a, .page-sub a { color: var(--page-fg); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--border-strong); }
-
-/* a grid of linked cards, for a landing page */
+.page-sub { color: var(--page-muted); font-size: 13px; margin: 0 0 22px; max-width: 74ch; line-height: 1.55; }/* a grid of linked cards, for a landing page */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
 .card {
   display: flex;
@@ -490,12 +474,7 @@ body {
 .row.top { align-items: flex-start; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .sticky-head { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bg); }
-.section-anchor { scroll-margin-top: 12px; }
-.scroll-area { min-height: 0; overflow-y: auto; }
-.scroll-area::-webkit-scrollbar { width: 10px; }
-.scroll-area::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; border: 3px solid transparent; background-clip: padding-box; }
-
-/* ── controls ─────────────────────────────────────────────────────────── */
+.section-anchor { scroll-margin-top: 12px; }/* ── controls ─────────────────────────────────────────────────────────── */
 
 .btn {
   display: inline-flex;
@@ -802,30 +781,7 @@ body {
 
 .empty { padding: 32px 16px; text-align: center; color: var(--muted-fg); font-size: 13px; }
 .empty .title { color: var(--fg); font-size: 13px; font-weight: 500; margin-bottom: 4px; }
-.empty p { margin: 0 auto 12px; max-width: 44ch; line-height: 1.55; }
-
-.bigsearch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--card);
-  color: var(--faint);
-  transition: border-color 110ms ease-out, box-shadow 110ms ease-out;
-}
-.bigsearch:focus-within { border-color: var(--brand); box-shadow: var(--ring); }
-.bigsearch input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--fg); outline: none; }
-.bigsearch input::placeholder { color: var(--faint); }
-
-.mmap { display: flex; flex-direction: column; gap: 1px; border-left: 1px solid var(--border); padding-left: 10px; }
-.mmap a { font-size: 12px; color: var(--faint); text-decoration: none; padding: 3px 6px; border-radius: 4px; }
-.mmap a:hover { color: var(--fg); background: var(--accent); }
-.mmap a[aria-current="true"] { color: var(--fg); font-weight: 500; background: var(--accent); }
-
-/* ── accounts ─────────────────────────────────────────────────────────── */
+.empty p { margin: 0 auto 12px; max-width: 44ch; line-height: 1.55; }/* ── accounts ─────────────────────────────────────────────────────────── */
 
 .actlist { display: flex; flex-direction: column; gap: 4px; }
 .act {

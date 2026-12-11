@@ -1,9 +1,9 @@
 /* ri · settings redesign mockup behaviour
  *
  * Only what a mockup needs to be reviewable: the lucide icons the app already
- * ships, the light/Nord switch, section switching, sheets, switches and a
- * scroll-spy for the single-page direction. Every hook is opt-in through
- * data-* attributes so a page can also ship a static state.
+ * ships, the light/Nord switch, section switching, tabs, sheets and switches.
+ * Every hook is opt-in through data-* attributes so a page can also ship a
+ * static state.
  *
  * Hooks
  *   data-set-theme="light|nord"   palette switch, applied to <html>
@@ -210,32 +210,6 @@ function wireControls() {
   }
 }
 
-/* scroll spy for the single-page direction ----------------------------- */
-
-function wireSpy() {
-  const map = document.querySelector("[data-spy-map]");
-  if (!map) return;
-  const links = [...map.querySelectorAll("[data-spy]")];
-  const sections = links
-    .map((link) => document.getElementById(link.dataset.spy))
-    .filter(Boolean);
-  if (!sections.length) return;
-  const scroller = map.closest(".window")?.querySelector(".scroll-area, .pane-body") || null;
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        for (const link of links) {
-          if (link.dataset.spy === entry.target.id) link.setAttribute("aria-current", "true");
-          else link.removeAttribute("aria-current");
-        }
-      }
-    },
-    { root: scroller, rootMargin: "-8% 0px -72% 0px", threshold: 0 },
-  );
-  for (const section of sections) observer.observe(section);
-}
-
 /* deep links: #pane-costs, #tab-general, or a plain element id ---------- */
 
 function applyHash() {
@@ -270,6 +244,5 @@ wirePanes();
 wireTabs();
 wireSheets();
 wireControls();
-wireSpy();
 requestAnimationFrame(applyHash);
 window.addEventListener("hashchange", applyHash);

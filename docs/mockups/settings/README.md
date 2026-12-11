@@ -15,9 +15,8 @@ Each page links to the other from its header, so a review can move between the
 design and the baseline in one click. Both draw the window at
 1180×760 with a 46px title bar and a 216px sidebar, where the app's default is
 1440×900. `app.css` holds the tokens and the geometry; `app.js` supplies the
-lucide icons the app already ships, the light/Nord switch, tab switching, the
-account sheet and pane switching for the baseline page, plus a scroll-spy written
-for a single-page draft that neither page uses. Geist loads from
+lucide icons the app already ships, the light/Nord switch, tab switching for the
+design and pane switching plus the account sheet for the baseline. Geist loads from
 `bin/ri-desktop/assets/fonts`, falling back to the system UI font if the browser
 refuses `file://` fonts.
 
