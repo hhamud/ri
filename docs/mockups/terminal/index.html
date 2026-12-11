@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · terminal — mockup</title>
+<link rel="stylesheet" href="../left-panel/app.css">
+<link rel="stylesheet" href="terminal.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">terminal · standalone mockup</span>
+    <span class="spacer"></span>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <div class="lede">
+    <p><strong>A standalone terminal window with its own design</strong> — no host-app chrome: the tab strip is the titlebar, the traffic lights sit inside it, and the status bar carries shell state. Geist Mono output, LIGHT/NORD tokens, working tabs, <span class="kbd">⌘K</span> palette, split panes, live command echo and toasts.</p>
+  </div>
+
+  <div class="window" style="width: 980px; height: 640px;">
+    <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+
+    <main class="termcol">
+      <div class="tabsbar">
+        <div class="tab is-active" data-tab="main"><span class="run"></span>zsh — ~/ri<span class="x"><span class="ic" data-ic="x" data-size="11"></span></span></div>
+        <div class="tab" data-tab="build">cargo build<span class="x"><span class="ic" data-ic="x" data-size="11"></span></span></div>
+        <div class="tab" data-tab="ssh">ri-prod · ssh<span class="x"><span class="ic" data-ic="x" data-size="11"></span></span></div>
+        <div class="tail">
+          <button class="iconbtn" data-demo-toast="info" data-toast-title="New tab" data-toast-body="mockup: would spawn another shell"><span class="ic" data-ic="plus"></span></button>
+          <button class="iconbtn" data-split-toggle aria-pressed="false" aria-label="Split pane"><span class="ic" data-ic="columns"></span></button>
+          <button class="iconbtn" data-menu-toggle="termmenu" aria-expanded="false" aria-label="Terminal menu"><span class="ic" data-ic="more-horizontal"></span></button>
+        </div>
+        <div class="menu" data-menu="termmenu" hidden style="right: 10px; top: 38px;">
+          <button class="mrow" data-demo-toast="success" data-toast-title="Bell" data-toast-body="terminal bell → desktop notification">Notify on bell<span class="kbd">⌥⌘N</span></button>
+          <button class="mrow" data-demo-toast="info" data-toast-title="Clear scrollback" data-toast-body="12,481 lines dropped">Clear scrollback<span class="kbd">⌘K</span></button>
+          <div class="msep"></div>
+          <button class="mrow" data-demo-toast="warning" data-toast-title="SSH session" data-toast-body="ri-prod disconnected (mockup)">Disconnect ri-prod</button>
+          <button class="mrow danger">Kill session</button>
+        </div>
+      </div>
+
+      <div class="panes" data-panes>
+        <section class="termpane" data-pane="main">
+          <div class="termbody" data-term-body><span class="ln dim">ri terminal · zsh 5.9 · 120×32 · truecolor</span>
+<span class="termrow"><span class="prompt">~/ri</span> <span class="dir">git</span> log --oneline -4</span>
+<span class="ln"><span class="hash">a1f9c2e</span> (<span class="branch">HEAD → main</span>) terminal mockup pass</span>
+<span class="ln"><span class="hash">7d3b801</span> workspace rail order persistence</span>
+<span class="ln"><span class="hash">c40e5aa</span> fix nord syntax tokens</span>
+<span class="ln"><span class="hash">9b12f76</span> drawer resize handle</span>
+<span class="termrow"><span class="prompt">~/ri</span> <span class="dir">ls</span> -la</span>
+<span class="ln dim">total 96</span>
+<span class="ln"><span class="exe">drwxr-xr-x</span>  <span class="dim">you</span>  <span class="dir">crates/</span>   <span class="dim">docs/</span>  <span class="file">Cargo.toml</span>  <span class="file">justfile</span></span>
+<span class="termrow"><span class="prompt">~/ri</span> <span class="dir">cargo</span> test <span class="dim">▸ running</span></span>
+<span class="ln dim">   Compiling ri-desktop v0.1.0</span>
+<span class="ln"><span class="warn">warning:</span> unused import <span class="file">std::io::Write</span> <span class="dim">→ src/pty.rs:4</span></span>
+<span class="ln"><span class="ok">test result: ok. 214 passed; 0 failed</span> <span class="dim">in 3.42s</span></span>
+<span class="termrow"><span class="prompt">~/ri</span> <input data-term-input placeholder="type and press Enter — try: ls, git log, clear" spellcheck="false"><span class="caretline"></span></span></div>
+        </section>
+
+        <section class="termpane" data-pane="build" hidden>
+          <div class="termbody" data-term-body>
+<span class="termrow"><span class="prompt">~/ri</span> <span class="dir">cargo</span> build --release</span>
+<span class="ln dim">(mockup — second tab placeholder)</span>
+<span class="termrow"><span class="prompt">~/ri</span> <input data-term-input spellcheck="false"></span></div>
+        </section>
+
+        <section class="termpane" data-pane="ssh" hidden>
+          <div class="termbody" data-term-body>
+<span class="ln dim">Connected to ri-prod (us-east-2) · latency 12ms</span>
+<span class="termrow"><span class="prompt">prod:~</span> <input data-term-input spellcheck="false"></span></div>
+        </section>
+      </div>
+
+      <!-- status bar -->
+      <footer class="statusbar">
+        <span class="item"><span class="branchdot"></span>main</span>
+        <span class="item run"><span class="ic" data-ic="check" data-size="11"></span>exit 0</span>
+        <span class="grow"></span>
+        <span class="item" data-demo-toast="info" data-toast-title="Shell" data-toast-body="zsh 5.9 · iTerm2 compat">zsh</span>
+        <span class="item">~/ri</span>
+        <span class="item">120×32</span>
+      </footer>
+    </main>
+
+    <!-- command palette (⌘K) -->
+    <div class="palette-scrim" data-palette-scrim hidden></div>
+    <div class="palette" data-palette hidden>
+      <div class="pin">
+        <span class="ic" data-ic="search" data-size="15"></span>
+        <input placeholder="Search commands, hosts…" spellcheck="false">
+        <span class="kbd">esc</span>
+      </div>
+      <div class="plist">
+        <div class="pgroup">Commands</div>
+        <button class="prow sel"><span class="ic" data-ic="plus"></span>New terminal tab<span class="kbd">⌘T</span></button>
+        <button class="prow"><span class="ic" data-ic="columns"></span>Split pane<span class="kbd">⌘D</span></button>
+        <button class="prow"><span class="ic" data-ic="search"></span>Find in scrollback<span class="kbd">⇧⌘F</span></button>
+        <button class="prow"><span class="ic" data-ic="archive"></span>Clear scrollback</button>
+        <div class="pgroup">Hosts</div>
+        <button class="prow"><span class="ic" data-ic="globe"></span>ri-prod · ssh · us-east-2</button>
+        <button class="prow"><span class="ic" data-ic="globe"></span>staging · ssh · eu-west-1</button>
+        <div class="pgroup">Appearance</div>
+        <button class="prow"><span class="ic" data-ic="settings"></span>Toggle theme<span class="kbd">⇧⌘L</span></button>
+      </div>
+    </div>
+
+    <!-- toast stack -->
+    <div class="toasts" data-toasts></div>
+  </div>
+
+  <div class="caption wide">
+    <div>
+      <h2>Interactions</h2>
+      <ul>
+        <li><span class="kbd">⌘K</span> opens the command palette; Esc closes.</li>
+        <li>Tabs switch shells; the ✕ closes one. The split button doubles the panes.</li>
+        <li>Every pane takes input: Enter echoes it, <code>ls</code>, <code>git log</code>, <code>clear</code> and <code>help</code> answer.</li>
+        <li>The tab menu and status bar items fire toast notifications.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Design notes</h2>
+      <ul>
+        <li>Standalone window: the tab strip is the titlebar, lights inside it, no host chrome.</li>
+        <li>Tokens from <code>theme/mod.rs</code> (LIGHT, NORD) so a future embed needs no recolour.</li>
+        <li>Status bar: git branch, exit code, shell, cwd, grid size.</li>
+        <li>Palette groups: Commands / Hosts / Appearance — the terminal's own surface, not the desktop's sessions.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script src="../left-panel/app.js"></script>
+<script src="terminal.js"></script>
+</body>
+</html>

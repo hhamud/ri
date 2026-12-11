@@ -1,0 +1,215 @@
+/* ri · terminal app mockup — extension of the left-panel kit
+ *
+ * Links ../left-panel/app.css for tokens, window chrome, drawer and menus.
+ * Everything here is terminal-specific: tab strip, terminal panes (with an
+ * optional split), status bar, command palette, toasts.
+ */
+
+/* ── terminal column ───────────────────────────────────────────────────── */
+
+.termcol { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+
+/* tab strip doubles as the titlebar: traffic lights live inside it */
+.window > .lights { top: 15px; } /* centred in the 42px strip */
+.tabsbar {
+  flex: 0 0 42px;
+  height: 42px;
+  display: flex;
+  align-items: stretch;
+  padding-left: 76px; /* TRAFFIC_LIGHT_CLEARANCE */
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 12px;
+  max-width: 210px;
+  border-right: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-fg);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.tab:hover { color: var(--fg); background: var(--accent); }
+.tab.is-active {
+  color: var(--fg);
+  background: var(--bg);
+  box-shadow: inset 0 2px 0 var(--brand);
+  font-weight: 500;
+}
+.tab .run { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.tab .x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--faint); opacity: 0; }
+.tab:hover .x, .tab.is-active .x { opacity: 1; }
+.tab .x:hover { background: var(--secondary); color: var(--fg); }
+.tabsbar .tail {
+  flex: 1;
+  min-width: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-right: 8px;
+}
+
+/* pane grid — one pane by default, split when .split is set */
+.panes { flex: 1; min-height: 0; display: flex; position: relative; }
+.panes.split .termpane { flex: 1 1 50%; }
+.panes.split .termpane + .termpane { border-left: 1px solid var(--border); }
+
+.termpane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.termpane[hidden] { display: none; }
+
+.termbody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  cursor: text;
+}
+.termbody::-webkit-scrollbar { width: 9px; }
+.termbody::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
+
+.termbody .prompt { color: var(--brand); font-weight: 600; }
+.termbody .dir { color: var(--ty, #1c6f8c); }
+[data-theme="light"] .termbody .dir { color: #1c6f8c; }
+[data-theme="nord"] .termbody .dir { color: #88c0d0; }
+.termbody .ok { color: var(--success); }
+.termbody .err { color: var(--destructive); }
+.termbody .warn { color: var(--warning); }
+.termbody .dim { color: var(--muted-fg); }
+.termbody .hash { color: var(--warning); }
+.termbody .branch { color: #9d3f8e; }
+[data-theme="nord"] .termbody .branch { color: #c77dd6; }
+.termbody .file { color: var(--fg); }
+.termbody .exe { color: var(--success); font-weight: 600; }
+.termbody .ln { display: block; }
+
+.caretline {
+  display: inline-block;
+  width: 7.5px;
+  height: 15px;
+  background: var(--brand);
+  vertical-align: -2px;
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caretline { animation: none; } }
+
+/* inline input row lives at the end of the body */
+.termrow { display: flex; align-items: baseline; gap: 8px; }
+.termrow input {
+  flex: 1;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--fg);
+  font: inherit;
+  caret-color: var(--brand);
+}
+.termrow input::placeholder { color: var(--faint); }
+
+/* pane footer chip row (per-terminal controls) */
+.termchips {
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted-fg);
+}
+.termchips .grow { flex: 1; }
+
+/* ── status bar ────────────────────────────────────────────────────────── */
+
+.statusbar {
+  flex: 0 0 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 11px;
+  color: var(--muted-fg);
+}
+.statusbar .item { display: flex; align-items: center; gap: 5px; cursor: default; }
+.statusbar .item.click { cursor: pointer; }
+.statusbar .item.click:hover { color: var(--fg); }
+.statusbar .grow { flex: 1; }
+.statusbar .run { color: var(--success); }
+.statusbar .branchdot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+/* ── command palette (⌘K) ──────────────────────────────────────────────── */
+
+.palette-scrim { position: absolute; inset: 0; z-index: 40; background: rgba(9, 17, 22, 0.28); backdrop-filter: blur(1.5px); }
+.palette {
+  position: absolute;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 41;
+  width: 560px;
+  max-height: 420px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+.palette .pin { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--muted-fg); }
+.palette .pin input { flex: 1; border: 0; background: none; outline: none; color: var(--fg); font: inherit; font-size: 14px; }
+.palette .plist { overflow-y: auto; padding: 6px; }
+.pgroup { padding: 6px 8px 3px; font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); }
+.prow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.prow .ic { color: var(--muted-fg); }
+.prow:hover, .prow.sel { background: var(--secondary); }
+.prow .kbd { margin-left: auto; }
+
+/* ── toasts ────────────────────────────────────────────────────────────── */
+
+.toasts { position: absolute; right: 16px; bottom: 40px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: 320px; }
+.toast {
+  display: flex;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  animation: toast-in 0.22s ease-out;
+}
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+.toast .ic { margin-top: 1px; }
+.toast .grow { flex: 1; min-width: 0; }
+.toast .t1 { font-weight: 600; }
+.toast .t2 { color: var(--muted-fg); font-size: 11.5px; }
+.toast.success .ic { color: var(--success); }
+.toast.warning .ic { color: var(--warning); }
+.toast.info .ic { color: var(--brand); }
