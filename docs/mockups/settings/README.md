@@ -7,8 +7,20 @@ the same data in all three.
 ## Open them
 
 ```sh
-open docs/mockups/settings/index.html
+open docs/mockups/settings/all.html     # tour: rail of every screen, one preview frame
+open docs/mockups/settings/index.html   # overview of the three directions
 ```
+
+`all.html` is the review harness: a rail down the left listing all 28 screens — the
+overview, A's eight panes, B's eight tabs, C's eleven sections — and the chosen screen in
+a frame beside it, so switching between directions does not lose your place. It is a
+frame around the same files, not a fourth mockup; each screen also stands alone.
+
+Every screen has an address, so you can link straight to one from a review comment:
+`variant-a.html#pane-costs`, `variant-b.html#tab-notifications`,
+`variant-c.html#permissions`. `app.js` reads the fragment on load and on every hash
+change. The preview frame needs 1240px for the mock's own 1180px window, so on a narrower
+window the frame scrolls sideways rather than rescaling the type.
 
 Everything is local: `app.css` holds the tokens and geometry, `app.js` supplies the
 lucide icons the app already ships, the light/Nord switch, section switching, the
@@ -109,11 +121,20 @@ totals on `DailyUsage`.
 
 - `python3 docs/mockups/settings/check.py` — tag balance, duplicate ids, one pane per nav
   item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
-  every `data-ic` naming an icon that exists in `app.js`, and every class in the markup
-  defined in `app.css`. All four pages pass. A planted typo (`data-ic="zapp"`) fails it.
+  every `data-ic` naming an icon that exists in `app.js`, every class in the markup
+  defined in `app.css`, and every `page.html#screen` link naming a screen that page has.
+  All five pages pass. A planted typo in a class, an icon name, a pane, a tab, an id or a
+  page name fails it.
 - Permissions and network were rendered in a browser after review, with `app.css`
   inlined, which is how the clipped cards and the mixed row alignment were found. Those
   two faults came from the kit, so the fix is in `app.css` and every page inherits it.
+- The fragment handling in `app.js` was run in Node against the shipped `app.js` under a
+  stub DOM: `#pane-…` reveals that pane and marks its nav item, `#tab-…` clicks the tab,
+  a plain id scrolls to its section, and an unknown fragment leaves the page alone. That
+  last case failed the first time — `showPane` hides every pane before deciding whether
+  one matched, so `#pane-typo` blanked the page — and the fix keys the lookup on the pane
+  rather than on the nav item. The harness needs Node and is not in the repository; the
+  rail it guards is checked statically by `check.py`.
 - The numbers are shared across pages by hand: accounts total $24.22 this month and $2.41
   today, the five model rows sum to the 8.4M input tokens on the tiles, and the account
   shares in the by-account table are those totals divided by $24.22.

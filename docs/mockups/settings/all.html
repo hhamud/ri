@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings redesign — tour</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  /* The tour shell: a rail of every screen, one preview frame beside it.
+     Everything here is viewer chrome and stays out of the mockup kit. */
+  html, body { height: 100%; }
+  body { overflow: hidden; }
+
+  .tour { display: flex; flex-direction: column; height: 100%; }
+
+  .tbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--page-line);
+    background: var(--page-card);
+    flex-wrap: nowrap;
+  }
+  .tbar .wordmark {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .tbar .wordmark .mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: var(--page-fg);
+    color: var(--page-bg);
+    display: grid;
+    place-items: center;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .tbar .sub { color: var(--page-muted); font-size: 12px; white-space: nowrap; }
+  @media (max-width: 1100px) { .tbar .sub { display: none; } }
+  .tspacer { flex: 1; }
+
+  .thint { font-size: 12px; color: var(--page-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 900px) { .thint { display: none; } }
+
+  .topen {
+    font-size: 12px;
+    color: var(--page-muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .topen:hover { color: var(--page-fg); }
+
+  .tbody { flex: 1; display: flex; min-height: 0; }
+
+  .trail {
+    flex: 0 0 200px;
+    overflow-y: auto;
+    padding: 10px 8px 40px;
+    border-right: 1px solid var(--page-line);
+    background: var(--page-bg);
+  }
+  .trail .group {
+    margin: 12px 0 3px;
+    padding: 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--page-muted);
+  }
+  .trail .group:first-child { margin-top: 0; }
+  .trail .who { display: block; margin: 2px 8px 5px; font-size: 11px; color: var(--page-muted); }
+
+  .trail a {
+    display: block;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--page-fg);
+    text-decoration: none;
+  }
+  .trail a:hover { background: var(--well); }
+  .trail a[aria-current="page"] {
+    background: color-mix(in srgb, var(--brand) 12%, transparent);
+    color: var(--brand);
+    font-weight: 500;
+  }
+
+  .tstage { flex: 1; min-width: 0; overflow: auto; background: var(--well); }
+  .tstage iframe {
+    display: block;
+    width: 100%;
+    min-width: 1244px;
+    height: 100%;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="tour">
+
+  <header class="tbar">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign</span>
+    <span class="tspacer"></span>
+    <span class="thint">28 screens · pick one on the left</span>
+    <a class="topen" id="standalone" href="variant-a.html#pane-accounts" target="_blank" rel="noreferrer">Open standalone ↗</a>
+  </header>
+
+  <div class="tbody">
+
+    <aside class="trail">
+      <div class="group">Overview</div>
+      <a href="index.html" data-frame>All three directions</a>
+
+      <div class="group">A · Index</div>
+      <a href="variant-a.html#pane-accounts" data-frame>Accounts &amp; providers</a>
+      <a href="variant-a.html#pane-backend" data-frame>Backend &amp; auth</a>
+      <a href="variant-a.html#pane-costs" data-frame>Costs</a>
+      <a href="variant-a.html#pane-limits" data-frame>Limits</a>
+      <a href="variant-a.html#pane-general" data-frame>General</a>
+      <a href="variant-a.html#pane-notifications" data-frame>Notifications</a>
+      <a href="variant-a.html#pane-machine" data-frame>Permissions &amp; network</a>
+      <a href="variant-a.html#pane-audit" data-frame>Audit log</a>
+
+      <div class="group">B · Accounts first</div>
+      <a href="variant-b.html#tab-home" data-frame>Home dashboard</a>
+      <a href="variant-b.html#tab-accounts" data-frame>Accounts</a>
+      <a href="variant-b.html#tab-costs" data-frame>Costs</a>
+      <a href="variant-b.html#tab-limits" data-frame>Limits</a>
+      <a href="variant-b.html#tab-general" data-frame>General</a>
+      <a href="variant-b.html#tab-notifications" data-frame>Notifications</a>
+      <a href="variant-b.html#tab-machine" data-frame>Machine</a>
+      <a href="variant-b.html#tab-audit" data-frame>Audit</a>
+
+      <div class="group">C · One page</div>
+      <span class="who">one scroll, minimap on the right</span>
+      <a href="variant-c.html#connection" data-frame>Connection</a>
+      <a href="variant-c.html#accounts" data-frame>Accounts</a>
+      <a href="variant-c.html#costs" data-frame>Costs</a>
+      <a href="variant-c.html#limits" data-frame>Limits</a>
+      <a href="variant-c.html#general" data-frame>General</a>
+      <a href="variant-c.html#notifications" data-frame>Notifications</a>
+      <a href="variant-c.html#permissions" data-frame>Permissions</a>
+      <a href="variant-c.html#network" data-frame>Network</a>
+      <a href="variant-c.html#host" data-frame>Host access</a>
+      <a href="variant-c.html#audit" data-frame>Audit</a>
+      <a href="variant-c.html#advanced" data-frame>Advanced</a>
+    </aside>
+
+    <main class="tstage">
+      <iframe id="preview" name="preview" src="variant-a.html#pane-accounts" title="settings redesign mockup"></iframe>
+    </main>
+
+  </div>
+</div>
+
+<script>
+  /* Clicking a screen loads it into the frame. Picking the screen that is
+     already open has to load again — the page inside may have been navigated
+     away since — and an identical src is a no-op, so the repeat gets a
+     trailing escape in its fragment, which app.js trims. */
+  const frame = document.getElementById("preview");
+  const standalone = document.getElementById("standalone");
+  let current = frame.getAttribute("src");
+
+  function mark(href) {
+    standalone.href = href;
+    for (const link of document.querySelectorAll("[data-frame]")) {
+      if (link.getAttribute("href") === href) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+  }
+
+  function select(href) {
+    frame.src = href === current ? href + (href.includes("#") ? "%20" : "#") : href;
+    current = href;
+    mark(href);
+  }
+
+  for (const link of document.querySelectorAll("[data-frame]")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      select(link.getAttribute("href"));
+    });
+  }
+
+  mark(current);
+</script>
+</body>
+</html>

@@ -49,6 +49,7 @@ def main() -> int:
     if len(icons) < 20:
         raise SystemExit(f"parsed only {len(icons)} icons out of app.js")
     failures = 0
+    pages: dict[str, dict[str, set[str]]] = {}
 
     def fail(name: str, message: str) -> None:
         nonlocal failures
@@ -123,10 +124,44 @@ def main() -> int:
                 continue
             fail(name, f'class ".{item}" is not in app.css or the page style block')
 
+        pages[name] = {
+            "ids": seen,
+            "panes": panes,
+            "pane_ids": pane_ids,
+            "tabs": tabs,
+            "panels": panels,
+        }
+
         print(
             f"  {len(html.splitlines())} lines · {len(ids)} ids · {len(pane_ids)} panes · "
             f"{len(panels)} tab panels · {len(classes)} classes"
         )
+
+    # links that cross pages, mostly the tour's rail: `page.html#screen` has to
+    # name a screen that page actually has.
+    print("links")
+    for path in sorted(directory.glob("*.html")):
+        body = strip(path.read_text(encoding="utf-8"))
+        for href in set(re.findall(r'href="([^"]+)"', body)):
+            file, _, fragment = href.partition("#")
+            if not file.endswith(".html"):
+                continue
+            target = pages.get(file)
+            if target is None:
+                fail(path.name, f'href="{href}" names a page that is not here')
+                continue
+            if not fragment:
+                continue
+            for prefix, key in (("pane-", "pane_ids"), ("tab-", "panels")):
+                if fragment.startswith(prefix):
+                    screen = fragment[len(prefix):]
+                    if screen not in target[key]:
+                        fail(path.name, f'href="{href}" has no {prefix}{screen} in {file}')
+                    break
+            else:
+                if fragment not in target["ids"]:
+                    fail(path.name, f'href="{href}" has no id "{fragment}" in {file}')
+    print(f"  {len(pages)} pages")
 
     if failures:
         print(f"\n{failures} problem(s)")

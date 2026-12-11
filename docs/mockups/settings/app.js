@@ -236,6 +236,30 @@ function wireSpy() {
   for (const section of sections) observer.observe(section);
 }
 
+/* deep links: #pane-costs, #tab-general, or a plain element id ---------- */
+
+function applyHash() {
+  const raw = location.hash.replace(/^#/, "");
+  if (!raw) return;
+  const target = decodeURIComponent(raw).trim();
+  if (target.startsWith("pane-")) {
+    const id = target.slice(5);
+    const windowEl = document.querySelector(`[data-pane-id="${id}"]`)?.closest(".window");
+    if (windowEl) {
+      showPane(windowEl, id);
+      return;
+    }
+  }
+  if (target.startsWith("tab-")) {
+    const tab = document.querySelector(`[data-tab="${target.slice(4)}"]`);
+    if (tab) {
+      tab.click();
+      return;
+    }
+  }
+  document.getElementById(target)?.scrollIntoView({ block: "start" });
+}
+
 for (const button of document.querySelectorAll("[data-set-theme]")) {
   button.addEventListener("click", () => applyTheme(button.dataset.setTheme));
 }
@@ -247,3 +271,5 @@ wireTabs();
 wireSheets();
 wireControls();
 wireSpy();
+requestAnimationFrame(applyHash);
+window.addEventListener("hashchange", applyHash);
