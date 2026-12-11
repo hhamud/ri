@@ -7,11 +7,37 @@ Per .html file: tag balance (SVG subtrees aside), duplicate ids, one pane per na
 item, one panel per tab, sheets wired to a trigger and a closer, every data-spy
 resolving to an element id, every data-ic naming an icon in app.js, and every
 class used defined in app.css.
+
+Across app.css: every font size and radius comes from the declared scale, and every
+foreground/background token pair clears its contrast floor in both themes.
 """
 
 import re
 import sys
 from pathlib import Path
+
+TYPE_SCALE = {10, 11, 12, 13, 15, 20, 22}
+RADII = {"4px", "6px", "8px", "12px", "999px", "50%"}
+
+# (foreground, background, floor). Body text needs 4.5, decorative and micro
+# labels 3.0, and anything carrying meaning on a tint 4.0.
+CONTRAST = [
+    ("fg", "bg", 4.5),
+    ("fg", "card", 4.5),
+    ("muted-fg", "bg", 4.5),
+    ("muted-fg", "card", 4.5),
+    ("muted-fg", "sidebar", 4.5),
+    ("faint", "bg", 3.0),
+    ("faint", "card", 3.0),
+    ("page-fg", "page-bg", 4.5),
+    ("page-muted", "page-bg", 4.5),
+    ("brand-fg", "brand", 4.5),
+    ("destructive", "danger-bg", 4.5),
+    ("success", "card", 4.0),
+    ("warning", "card", 4.0),
+    ("destructive", "card", 4.0),
+    ("brand", "card", 4.0),
+]
 
 VOID = {
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
@@ -33,6 +59,64 @@ def strip(html: str) -> str:
 
 def attrs_of(text: str) -> dict[str, str]:
     return {key: value for key, value in ATTR.findall(text)}
+
+
+def luminance(value: str) -> float:
+    channels = []
+    for i in (1, 3, 5):
+        c = int(value[i:i + 2], 16) / 255
+        channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = channels
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(a: str, b: str) -> float:
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def theme_tokens(css: str, selector: str) -> dict[str, str]:
+    block = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    if not block:
+        return {}
+    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", block.group(1)))
+
+
+def audit_scale(css: str, fail, name: str = "app.css") -> None:
+    sizes = {float(v) for v in re.findall(r"font-size:\s*([\d.]+)px", css)}
+    for size in sorted(sizes - TYPE_SCALE):
+        fail(name, f"font-size {size:g}px is off the type scale {sorted(TYPE_SCALE)}")
+
+    for raw in set(re.findall(r"border-radius:\s*([^;]+);", css)):
+        value = raw.strip()
+        if value.startswith("var("):
+            continue
+        for part in (p.strip() for p in value.split("/")[0].split()):
+            if part in {"0", "none"} or part in RADII:
+                continue
+            fail(name, f"border-radius {part} is off the radius scale {sorted(RADII)}")
+
+
+def audit_contrast(css: str, fail) -> None:
+    themes = {
+        "light": theme_tokens(css, ":root"),
+        "nord": theme_tokens(css, '[data-theme="nord"]'),
+    }
+    for name, tokens in themes.items():
+        if not tokens:
+            fail("app.css", f"could not read the {name} theme tokens")
+            continue
+        for fg, bg, floor in CONTRAST:
+            if fg not in tokens or bg not in tokens:
+                fail("app.css", f"{name}: missing --{fg} or --{bg}")
+                continue
+            ratio = contrast_ratio(tokens[fg], tokens[bg])
+            if ratio + 1e-9 < floor:
+                fail(
+                    "app.css",
+                    f"{name}: --{fg} on --{bg} is {ratio:.2f}:1, below {floor}:1",
+                )
 
 
 def main() -> int:
@@ -63,6 +147,7 @@ def main() -> int:
         local = set(re.findall(r"\.(-?[_a-zA-Z][\w-]*)", local_css))
         body = strip(html)
         print(name)
+        audit_scale(local_css, fail, name)
 
         stack: list[tuple[str, int]] = []
         for match in TAG.finditer(body):
@@ -162,6 +247,12 @@ def main() -> int:
                 if fragment not in target["ids"]:
                     fail(path.name, f'href="{href}" has no id "{fragment}" in {file}')
     print(f"  {len(pages)} pages")
+
+    print("kit")
+    audit_scale(css, fail)
+    audit_contrast(css, fail)
+    sizes = len(set(re.findall(r"font-size:\s*([\d.]+)px", css)))
+    print(f"  {sizes} type sizes · {len(CONTRAST) * 2} contrast pairs checked")
 
     if failures:
         print(f"\n{failures} problem(s)")

@@ -7,48 +7,50 @@
 <link rel="stylesheet" href="app.css">
 <style>
   /* Today's nav is 180px wide and has no icons or group labels (views/settings.rs). */
-  .snav.today { width: 180px; }
+  .snav.today { flex: 0 0 180px; width: 180px; }
   .snav.today .snav-item { justify-content: space-between; }
   .snav.today .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); flex: 0 0 auto; }
   /* Pieces the shipped page has and the kit has no class for. */
-  .foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; }
-  .ltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .foot { display: flex; align-items: center; gap: 6px; padding-top: 10px; }
+  .ltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .ltile {
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 6px;
     background: var(--card);
-    padding: 10px 11px;
+    padding: 9px 11px;
     min-width: 0;
     cursor: pointer;
     font: inherit;
     color: var(--fg);
     text-align: left;
+    transition: border-color 110ms ease-out, background-color 110ms ease-out;
   }
+  .ltile:hover { border-color: var(--border-strong); }
   .ltile.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
-  .ltile .ln { font-size: 12px; font-weight: 500; }
-  .ltile .ld { margin-top: 2px; font-size: 11px; color: var(--muted-fg); }
-  .ltile.on .ld { color: color-mix(in srgb, var(--brand-fg) 78%, transparent); }
+  .ltile .ln { font-size: 13px; font-weight: 500; }
+  .ltile .ld { margin-top: 2px; font-size: 12px; color: var(--faint); line-height: 1.4; }
+  .ltile.on .ld { color: color-mix(in srgb, var(--brand-fg) 76%, transparent); }
 
   .rule {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
+    gap: 7px;
+    padding: 6px 9px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--subtle);
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .rule .p { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rule .m { font-size: 11px; color: var(--muted-fg); }
+  .rule .m { font-size: 11px; color: var(--faint); }
   .rwx { display: inline-flex; gap: 2px; }
   .rwx span {
     width: 20px;
-    height: 20px;
+    height: 19px;
     display: grid;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 4px;
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--muted-fg);
@@ -60,33 +62,34 @@
   .scut {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     width: 100%;
-    padding: 10px 12px;
+    padding: 8px 10px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: 6px;
     background: var(--card);
     font: inherit;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--fg);
     cursor: pointer;
     text-align: left;
+    transition: background-color 110ms ease-out, border-color 110ms ease-out;
   }
-  .scut .ic { color: var(--muted-fg); }
+  .scut:hover { background: var(--secondary); }
+  .scut .ic { color: var(--faint); }
   .scut .sp { flex: 1; }
   .scut .ar { color: var(--faint); }
 
-  .signin { display: flex; flex-wrap: wrap; gap: 6px; }
-  .signin button { height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
-  .signin button.on { background: var(--accent); border-color: var(--brand); }
-  .conn { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
-  .conn .n { font-size: 12px; font-weight: 500; }
-  .conn .u, .conn .s { font-size: 11px; color: var(--muted-fg); }
-  .conn .acts { display: flex; gap: 4px; margin-top: 2px; }
-  .remove-confirm { border: 1px solid var(--destructive); border-radius: 8px; padding: 10px 11px; font-size: 11.5px; margin-top: 8px; }
-  .remove-confirm .ft { display: flex; gap: 6px; margin-top: 8px; }
-
-  .caption.wide h3 { margin: 2px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--page-fg); }
+  .signin { display: flex; flex-wrap: wrap; gap: 5px; }
+  .signin button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
+  .signin button:hover { background: var(--secondary); }
+  .signin button.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+  .conn { display: flex; flex-direction: column; gap: 4px; padding: 11px 0; border-bottom: 1px solid var(--border); }
+  .conn .n { font-size: 13px; font-weight: 500; }
+  .conn .u, .conn .s { font-size: 12px; color: var(--faint); }
+  .conn .acts { display: flex; gap: 4px; margin-top: 3px; }
+  .remove-confirm { border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--border)); border-radius: 6px; padding: 9px 10px; font-size: 12px; margin-top: 8px; }
+  .remove-confirm .ft { display: flex; gap: 5px; margin-top: 8px; }
 </style>
 </head>
 <body>

@@ -29,9 +29,32 @@ account sheet and the scroll-spy. Geist is loaded from
 `bin/ri-desktop/assets/fonts` and falls back to the system UI font if the browser
 refuses `file://` fonts.
 
-The geometry is the app's: a 1180×760 page inside a 58px title bar, the colours from
-`theme/mod.rs`, the same 6px status dots and 5% accent wash. A reviewer can put the
-window next to the running desktop and see the same shapes.
+The geometry is the app's: a 1180×760 window with a 46px title bar and a 216px
+sidebar. The colours are not — the kit is a redesign, not a port of `theme/mod.rs`.
+
+## The kit
+
+Everything here draws from `app.css`, so a fix at the kit level reaches all six
+pages at once. The rules it follows:
+
+- **One accent.** `#5e6ad2` (light) / `#7b85e8` (Nord) marks interaction and nothing
+  else: links, focus rings, the primary button, the selected nav item. Every other
+  colour is state — `--success`, `--warning`, `--destructive` — and never decoration.
+- **Depth without shadows.** A surface ladder (`--bg` → `--subtle` → `--card` →
+  `--popover`) plus 1px hairlines carries elevation. The only shadows larger than a
+  1px contact ring are the popover/sheet and the window frame.
+- **Scale, checked mechanically.** Spacing is a 4px grid. Type sizes are
+  `10/11/12/13/15/20/22`, radii are `4/6/8/12/999/50%`, weights are 400/450/500/590,
+  and `check.py` fails the build on anything else. Tracking is negative on headings
+  (`-0.006em` to `-0.02em`) and positive (`0.05em`) only on uppercase micro labels.
+- **Row grammar.** A control row is label left, control right, and `.cctl > .field`
+  caps at 300px so a text input does not stretch a card. A card in a half-width
+  column stacks instead.
+- **Chips carry tint, not borders.** Status pills are tinted text on a 9–12% wash of
+  the same hue. Segments are 12px text in a 6px well with a 1px inset ring on the
+  selected item. Switches are 30×18 with an inset white thumb.
+- **Charts stay on-brand.** The chart ramp is three steps of `--brand`, not the state
+  colours, so a spend line does not read as an alert.
 
 ## The baseline
 
@@ -48,7 +71,7 @@ something to draw.
 ## The three directions
 
 - **A · Index** (`variant-a.html`, recommended) — keep subpages, rebuild the index.
-  The 232px nav groups settings by subject — connections, spend, behaviour, this
+  The 216px nav groups settings by subject — connections, spend, behaviour, this
   computer — and every item carries the number needed to decide whether to open it
   (`5` accounts, `$24.22` this month, `1` limit near). Accounts are a list beside a
   detail card; costs, limits, general, notifications, permissions and network, and
@@ -127,7 +150,7 @@ totals on `DailyUsage`.
   cards in a scrolling pane shrank to their header because they were flex items in a
   fixed-height column (`.pane-body > *` is now `flex: 0 0 auto`), and each card mixed
   left- and right-aligned controls. Rows now share one grammar — label left, control
-  right, a text field capped at 320px — and a half-width card stacks them (`B`'s Machine
+  right, a text field capped at 300px — and a half-width card stacks them (`B`'s Machine
   tab, in a two-up grid).
 
 ## How these were checked
@@ -136,8 +159,16 @@ totals on `DailyUsage`.
   item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
   every `data-ic` naming an icon that exists in `app.js`, every class in the markup
   defined in `app.css`, and every `page.html#screen` link naming a screen that page has.
-  All five pages pass. A planted typo in a class, an icon name, a pane, a tab, an id or a
+  All six pages pass. A planted typo in a class, an icon name, a pane, a tab, an id or a
   page name fails it.
+- Two `kit` audits guard the design itself. `audit_scale()` fails any `font-size` off
+  `10/11/12/13/15/20/22` or any `border-radius` off `4/6/8/12/999/50%` in `app.css`;
+  `audit_contrast()` runs WCAG luminance over 15 foreground/background token pairs in
+  both themes, with floors of 4.5:1 for body text, 4.0:1 for secondary text and 3:1 for
+  faint text and hairlines. The scale audit is what caught the rework: it found twelve
+  off-scale values left over from the previous kit — 7, 9.5, 10.5, 11.5, 12.5, 13.5 and
+  14px type, 2, 3, 5, 7 and 10px radii — which is why a hand-written stylesheet needs
+  a machine to hold the scale.
 - Permissions and network were rendered in a browser after review, with `app.css`
   inlined, which is how the clipped cards and the mixed row alignment were found. Those
   two faults came from the kit, so the fix is in `app.css` and every page inherits it.
@@ -151,10 +182,12 @@ totals on `DailyUsage`.
 - The numbers are shared across pages by hand: accounts total $24.22 this month and $2.41
   today, the five model rows sum to the 8.4M input tokens on the tiles, and the account
   shares in the by-account table are those totals divided by $24.22.
-- No page has been opened at full fidelity: the build session has no display, the
-  embedded browser blocks `file://`, and a local HTTP server cannot bind a port. The
-  render checks above ran on reduced pages with `app.css` inlined and the system font,
-  which verifies layout but not Geist, Nord or the full page height. Open them locally.
+- No page has been opened at full fidelity. This build has no display, the embedded
+  browser blocks `file://`, a local HTTP server cannot bind a port, and the desktop's
+  browser panel did not answer while the rework was made. The layout faults found in
+  review were caught on reduced pages rendered with `app.css` inlined and the system
+  font; the rework itself rests on the audits above and on reading the cascade, so it
+  has not been seen with Geist, in Nord, or at full page height. Open them locally.
 
 ## Open questions for the review
 
