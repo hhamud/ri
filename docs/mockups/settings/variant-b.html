@@ -223,7 +223,7 @@
                         </div>
                         <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:0%"></i></span><span class="num">—</span></div>
                         <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:0%"></i></span><span class="num">—</span></div>
-                        <div class="row"><span class="num">$0.00</span><span class="faint">local</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,20 76,20"></polyline></svg></div>
+                        <div class="row"><span class="num faint">free</span><span class="faint">local · 0.94M in · 0.11M out</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,20 76,20"></polyline></svg></div>
                       </div>
                     </div>
                   </div>
@@ -286,7 +286,7 @@
                     <span class="row"><span class="chip">none · unmetered</span></span>
                     <span class="num">4</span>
                     <span class="faint">unmetered</span>
-                    <span class="row nowrap"><span class="num">$0.00</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                    <span class="row nowrap"><span class="num faint">free</span><span class="faint">0.94M in · 0.11M out</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
                   </button>
                   <button class="trow" data-sheet-open="account">
                     <span class="row"><span class="pmark">AC</span><span class="stack tight"><span class="strong">acme-proxy</span><span class="faint">custom</span></span></span>
@@ -316,8 +316,8 @@
             <div class="tiles">
               <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">↑ $3.10 vs June</div></div>
               <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">Across 3 accounts</div></div>
-              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">8.4M in / 0.62M out</div></div>
-              <div class="tile"><div class="k">Requests</div><div class="v">1,284</div><div class="d">All accounts</div></div>
+              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">9.3M in / 0.73M out</div></div>
+              <div class="tile"><div class="k">Requests</div><div class="v">1,395</div><div class="d">All accounts</div></div>
             </div>
 
             <div class="setcard">
@@ -330,7 +330,7 @@
                   <div class="trow"><span class="row"><span class="pmark">OA</span><span class="strong">OpenAI</span></span><span class="faint">Plan — not billed per token</span><span class="row nowrap"><span class="bar grow"><i style="width:76%"></i></span><span class="num faint">76%</span></span><span class="num">$18.42</span></div>
                   <div class="trow"><span class="row"><span class="pmark">AN</span><span class="strong">Anthropic</span></span><span class="faint">Plan</span><span class="row nowrap"><span class="bar grow"><i style="width:16%"></i></span><span class="num faint">16%</span></span><span class="num">$3.94</span></div>
                   <div class="trow"><span class="row"><span class="pmark">XA</span><span class="strong">xAI</span></span><span class="faint">Prepaid $4.10</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
-                  <div class="trow"><span class="row"><span class="pmark local">OL</span><span class="strong">Ollama</span></span><span class="faint">Local</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="row"><span class="pmark local">OL</span><span class="strong">Ollama</span></span><span class="faint">Local</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="row nowrap"><span class="num faint">free</span><span class="faint">0.94M in · 0.11M out</span></span></div>
                   <div class="trow"><span class="row"><span class="pmark">AC</span><span class="strong">acme-proxy</span></span><span class="faint">Per token</span><span class="row nowrap"><span class="bar grow"><i style="width:8%"></i></span><span class="num faint">8%</span></span><span class="num">$1.86</span></div>
                 </div>
               </div>
@@ -338,7 +338,7 @@
 
             <div class="setcard">
               <div class="chead">
-                <div class="titles"><div class="ctitle">By model</div><div class="chint">8.4M in / 0.62M out across five models</div></div>
+                <div class="titles"><div class="ctitle">By model</div><div class="chint">9.3M in / 0.73M out across six models</div></div>
               </div>
               <div class="cbody flush">
                 <div class="tbl cols-5">
@@ -348,6 +348,27 @@
                   <div class="trow"><span class="mono">acme-internal-70b</span><span>acme-proxy</span><span class="num">0.58M / 0.03M</span><span class="num">41%</span><span class="num">$1.86</span></div>
                   <div class="trow"><span class="mono">claude-opus-4.1</span><span>Anthropic</span><span class="num">0.42M / 0.05M</span><span class="num">62%</span><span class="num">$1.31</span></div>
                   <div class="trow"><span class="mono">grok-4</span><span>xAI</span><span class="num">1.60M / 0.07M</span><span class="num">66%</span><span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span></span></div>
+                  <div class="trow"><span class="mono">qwen3-coder:30b</span><span>Ollama</span><span class="num">0.94M / 0.11M</span><span class="num">70%</span><span class="num faint">free</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Tokens by session</div><div class="chint">Every request is stored with its session, so a run is accounted for whether or not it costs anything.</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Session</span><span class="num">Tokens in</span><span class="num">Tokens out</span><span class="num">Spend</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Cage audit rework</span><span class="mono muted">claude-opus-4.5</span></span><span class="num">2.40M</span><span class="num">0.18M</span><span class="num">$8.90</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Provider cost table</span><span class="mono muted">claude-sonnet-4.5</span></span><span class="num">1.90M</span><span class="num">0.15M</span><span class="num">$5.20</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Left panel review</span><span class="mono muted">gpt-5.1-codex</span></span><span class="num">2.10M</span><span class="num">0.16M</span><span class="num">$7.40</span></div>
+                  <div class="trow"><span class="stack tight"><span class="strong">Palette refactor</span><span class="mono muted">qwen3-coder:30b · Ollama</span></span><span class="num">0.94M</span><span class="num">0.11M</span><span class="num faint">free</span></div>
+                </div>
+                <div class="footrow">
+                  <span class="faint">Showing 4 of 12 sessions</span>
+                  <span class="spacer"></span>
+                  <span class="faint">$21.50 of $24.22 · 0.94M tokens free</span>
                 </div>
               </div>
             </div>
@@ -1053,6 +1074,7 @@
         <li>Window usage per account — <code>1.98M / 2.25M</code>, its ceiling and its clear time — read from provider reports and ri's own meter.</li>
         <li>A model count per account, plus the spend split by account and by model that the costs page totals.</li>
         <li>Rate overrides stored per connection; the built-in table covers the rest, including <code>grok-4</code> as in plan.</li>
+        <li><b>Token usage is already per request.</b> <code>UsageRecord</code> carries <code>model</code>, <code>provider</code>, the four token counts and <code>session_id</code>, and <code>usage_records</code> persists in SQLite, so a per-session table is a <code>GROUP BY session_id</code>. <code>summarize_usage</code> groups by model and by day only, so <code>UsageData</code> needs a session list before the card can be drawn. A local endpoint has no price and <code>ModelUsageCost.cost</code> is <code>0.0</code>, so the page prints the tokens and <code>free</code>: <code>$0.00</code> reads as nothing was used. The hole is the wire — a streamed OpenAI-compatible response carries <code>usage</code> only when the server sends it, and <code>ChatCompletionRequest</code> does not set <code>stream_options.include_usage</code>, so llama.cpp and vLLM report nothing while Ollama's OpenAI-compatible endpoint does.</li>
         <li><b>The session link is already on the event.</b> The audit line the cage writes carries <code>session_id</code>, <code>hook</code>, <code>denied</code>, <code>path</code>, <code>pid</code>, <code>ts</code> and <code>tool</code>, so grouping by session needs no new field. Model and thinking level are not in it: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's <code>ts</code>. The tail routes an event only to subscribers of its own session id, so a cross-session view needs a fan-out or a query RPC.</li>
       </ul>
     </div>

@@ -247,8 +247,8 @@
             <div class="tiles">
               <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">1 Jul – 30 Jul</div></div>
               <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">30 Jul</div></div>
-              <div class="tile"><div class="k">Tokens</div><div class="v sm">8.4M in · 0.62M out</div><div class="d">1,284 requests</div></div>
-              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">6.0M tokens reused</div></div>
+              <div class="tile"><div class="k">Tokens</div><div class="v sm">9.3M in · 0.73M out</div><div class="d">1,395 requests</div></div>
+              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">6.6M tokens reused</div></div>
             </div>
 
             <div class="setcard">
@@ -284,7 +284,7 @@
 
             <div class="setcard">
               <div class="chead">
-                <div class="titles"><div class="ctitle">By model</div><div class="chint">Top five of 14 models with spend this month</div></div>
+                <div class="titles"><div class="ctitle">By model</div><div class="chint">Five of 14 models · the local endpoint has tokens but no price</div></div>
               </div>
               <div class="cbody flush">
                 <div class="tbl cols-5">
@@ -309,8 +309,44 @@
                     <span class="strong"><span class="mono">grok-4</span> <span class="faint">xAI</span></span>
                     <span class="num">1.60M</span><span class="num">0.07M</span><span class="num">66%</span><span class="num">$0.00 <span class="faint">plan</span></span>
                   </div>
+                  <div class="trow">
+                    <span class="strong"><span class="mono">qwen3-coder:30b</span> <span class="faint">Ollama · local</span></span>
+                    <span class="num">0.94M</span><span class="num">0.11M</span><span class="num">70%</span><span class="num"><span class="faint">free</span></span>
+                  </div>
                 </div>
                 <div class="tfoot">All 14 models · $24.22 this month</div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Tokens by session</div><div class="chint">Every request is stored with its session, so a run is accounted for whether or not it costs anything.</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Session</span><span class="num">Tokens in</span><span class="num">Tokens out</span><span class="num">Spend</span></div>
+                  <div class="trow">
+                    <span class="strong">Cage audit rework</span> <span class="mono faint">claude-opus-4.5</span>
+                    <span class="num">2.40M</span><span class="num">0.18M</span><span class="num">$8.90</span>
+                  </div>
+                  <div class="trow">
+                    <span class="strong">Provider cost table</span> <span class="mono faint">claude-sonnet-4.5</span>
+                    <span class="num">1.90M</span><span class="num">0.15M</span><span class="num">$5.20</span>
+                  </div>
+                  <div class="trow">
+                    <span class="strong">Left panel review</span> <span class="mono faint">gpt-5.1-codex</span>
+                    <span class="num">2.10M</span><span class="num">0.16M</span><span class="num">$7.40</span>
+                  </div>
+                  <div class="trow">
+                    <span class="strong">Palette refactor</span> <span class="mono faint">qwen3-coder:30b · Ollama</span>
+                    <span class="num">0.94M</span><span class="num">0.11M</span><span class="num"><span class="faint">free</span></span>
+                  </div>
+                </div>
+                <div class="tfoot">
+                  <span>Showing 4 of 12 sessions</span>
+                  <span class="spacer"></span>
+                  <span>$21.50 of $24.22 · 0.94M tokens free</span>
+                </div>
               </div>
             </div>
 
@@ -325,7 +361,7 @@
                   <div class="trow"><span class="strong">Anthropic</span><span class="bar"><i style="width:16%"></i></span><span class="num">$3.94</span></div>
                   <div class="trow"><span class="strong">acme-proxy</span><span class="bar"><i style="width:8%"></i></span><span class="num">$1.86</span></div>
                   <div class="trow"><span class="strong">xAI</span><span class="bar"><i style="width:0"></i></span><span class="num">$0.00 <span class="faint">plan</span></span></div>
-                  <div class="trow"><span class="strong">Ollama</span><span class="bar"><i style="width:0"></i></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="strong">Ollama</span><span class="bar"><i style="width:0"></i></span><span class="num"><span class="faint">free</span> <span class="faint">0.94M in · 0.11M out</span></span></div>
                 </div>
               </div>
             </div>
@@ -549,7 +585,7 @@
                 <div class="crow">
                   <div class="cmeta"><div class="clabel">Usage history</div><div class="cdesc">Kept on this machine</div></div>
                   <div class="cctl end">
-                    <span class="chip">8.4M tokens</span>
+                    <span class="chip">9.3M tokens</span>
                     <button class="btn sm ghost danger">Clear usage history</button>
                   </div>
                 </div>
@@ -964,7 +1000,7 @@
       <h3>Data it needs</h3>
       <ul>
         <li><b>Per account:</b> plan name, credential kind, credential health as an expiry time, model count, month and today spend, and the two usage windows with <code>used</code>, <code>limit</code> and <code>resets_at</code>.</li>
-        <li><b>Per model:</b> tokens in, tokens out, cache rate and a price keyed on <code>(provider, model)</code>. The rates shown are 3.00 / 0.30 / 15.00 per 1M for the two frontier models and 0.40 / 0.04 / 1.60 for <code>acme-internal-70b</code>.</li>
+        <li><b>Per model and per session:</b> tokens in, tokens out, cache rate and a price keyed on <code>(provider, model)</code>. The rates shown are 3.00 / 0.30 / 15.00 per 1M for the two frontier models and 0.40 / 0.04 / 1.60 for <code>acme-internal-70b</code>. Tokens from a local model are already recorded: <code>UsageRecord</code> carries <code>model</code>, <code>provider</code>, <code>prompt_tokens</code>, <code>completion_tokens</code>, <code>cache_*</code> and <code>session_id</code> for every request, and <code>usage_records</code> persists in SQLite, so per-session totals are a <code>GROUP BY session_id</code>. <code>sumarize_usage</code> groups by model and by day only, so the session list has to be added to <code>UsageData</code>. A local endpoint has no price, and <code>ModelUsageCost.cost</code> is filled with <code>0.0</code>, so the page shows tokens and <code>free</code> instead of <code>$0.00</code>. The one real hole is on the wire: a streamed OpenAI-compatible response carries <code>usage</code> only if the server sends it, and <code>ChatCompletionRequest</code> does not set <code>stream_options.include_usage</code>, so llama.cpp and vLLM report nothing while Ollama's OpenAI-compatible endpoint does.</li>
         <li><b>Per day:</b> spend bucketed by provider. Thirty points fill the chart, and the same query answers the month tile.</li>
         <li><b>Per window:</b> an editable ceiling with a used and a limit. The bars and the 80% warning both read it, so the two cannot disagree.</li>
         <li><b>For the audit page:</b> time, decision, hook, path and pid — all on <code>CageAuditEvent</code> today. <code>session_id</code> is on it too, so the session column is a render change, but the model and thinking level are not in the event: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's <code>ts</code>. The tail also routes an event only to subscribers of its own session, so a log that spans sessions needs a fan-out or a query RPC.</li>

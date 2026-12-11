@@ -82,6 +82,7 @@
         <li>There is no price table anywhere in the repository: no per-model rates, no currency handling, no cache-price distinction. A cost page needs one before it can be honest.</li>
         <li>All three directions therefore show a rate table as a first-class object — built-in defaults with a per-connection override in B, a “Rates…” editor in C, a “Set a price per model” action in A. The numbers in the mockups are placeholders with the right shape ($3.00 in / $0.30 cached / $15.00 out per 1M).</li>
         <li>Two of the three inputs are already recorded per request: prompt, cache-hit, cache-miss and completion tokens (<code>usage_tracking::UsageRecord</code>). Only the price is missing.</li>
+        <li>A model that costs nothing is not a model that was not used. <code>UsageRecord</code> stores the four token counts and the <code>session_id</code> of every request, and <code>usage_records</code> is a SQLite table, so a local endpoint's tokens are already on disk — what is missing is a summary that groups them by session. The mockups label local and plan-covered models <code>free</code> and print their tokens instead of a <code>$0.00</code> that reads as “unused”, and add a Tokens by session table. One wire gap remains: a streamed OpenAI-compatible response carries <code>usage</code> only when the server sends it, and <code>ChatCompletionRequest</code> never sets <code>stream_options.include_usage</code>, so llama.cpp and vLLM report nothing.</li>
       </ul>
     </div>
     <div>

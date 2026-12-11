@@ -105,7 +105,7 @@ keeps its rows to one line, which is the shape B's premise implies.
 
 ## What the mockups assume about data
 
-The screens are drawn against protocol types that exist, with four gaps marked.
+The screens are drawn against protocol types that exist, with five gaps marked.
 
 1. **Limits are real.** `PlanLimits` / `UsageWindow` carry `used_tokens`,
    `ceiling_tokens`, `clears_at` and `source`, and `views/limits.rs` already edits a
@@ -133,6 +133,19 @@ The screens are drawn against protocol types that exist, with four gaps marked.
    and the client keeps the last 500 events in memory, so an audit page with
    filtering, paging and export needs the file or a table behind it, not
    `state.audit_events`.
+5. **Tokens for a free model are real; its price is not.** `UsageRecord` carries
+   `model`, `provider`, `prompt_tokens`, `completion_tokens`, `cache_hit_tokens`,
+   `cache_miss_tokens`, `timestamp` and `session_id`, and `usage_records` is a SQLite
+   table, so every request from a local endpoint is already stored per session.
+   `summarize_usage` groups by model and by day only, so a per-session total is a
+   `GROUP BY session_id` over data that exists — `UsageData` needs a `sessions` list,
+   not a new table, because `recent` carries only the last 50 requests and cannot be
+   totalled into a month. What stays empty is the cost: a local endpoint has no price
+   and `ModelUsageCost.cost` is `0.0`, which is why the mockups print tokens and
+   `free` instead of `$0.00`, since a zero reads as "nothing ran". The one wire gap: a
+   streamed OpenAI-compatible response includes `usage` only when the server sends it,
+   and `ChatCompletionRequest` never sets `stream_options.include_usage`, so Ollama's
+   OpenAI-compatible endpoint reports tokens while llama.cpp and vLLM report none.
 
 What is already recorded per request, and would feed a price table unchanged:
 prompt, cache-hit, cache-miss and completion tokens (`usage_tracking::UsageRecord`),

@@ -206,8 +206,8 @@
             </div>
             <div class="cbody">
               <div class="tiles three">
-                <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">8.4M in · 0.62M out</div></div>
-                <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">212 of 1,284 requests</div></div>
+                <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">9.3M in · 0.73M out</div></div>
+                <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">212 of 1,395 requests</div></div>
                 <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">Across all accounts</div></div>
               </div>
               <div class="row top" style="margin-top:12px">
@@ -249,7 +249,11 @@
                 </div>
                 <div class="trow">
                   <div><div class="strong">grok-4</div><div class="muted">xAI</div></div>
-                  <div class="num">1.60M</div><div class="num">0.07M</div><div class="num">66%</div><div class="num">$0.00</div>
+                  <div class="num">1.60M</div><div class="num">0.07M</div><div class="num">66%</div><div class="num">$0.00 <span class="faint">plan</span></div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">qwen3-coder:30b</div><div class="muted">Ollama · local</div></div>
+                  <div class="num">0.94M</div><div class="num">0.11M</div><div class="num">70%</div><div class="num faint">free</div>
                 </div>
               </div>
               <div class="row" style="padding:8px 14px;border-top:1px solid var(--border)">
@@ -257,6 +261,40 @@
                 <span class="spacer"></span>
                 <button class="btn ghost sm">Export CSV</button>
                 <button class="btn ghost sm">Rates…</button>
+              </div>
+            </div>
+            <div class="cbody" style="border-top:1px solid var(--border)">
+              <div class="cmeta">
+                <div class="clabel">Tokens by session</div>
+                <div class="cdesc">Every request is stored with its session, so a run is accounted for whether or not it costs anything.</div>
+              </div>
+            </div>
+            <div class="cbody flush">
+              <div class="tbl cols-4">
+                <div class="thead">
+                  <div>Session</div><div class="num">In</div><div class="num">Out</div><div class="num">Spend</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Cage audit rework</div><div class="muted">claude-opus-4.5</div></div>
+                  <div class="num">2.40M</div><div class="num">0.18M</div><div class="num">$8.90</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Provider cost table</div><div class="muted">claude-sonnet-4.5</div></div>
+                  <div class="num">1.90M</div><div class="num">0.15M</div><div class="num">$5.20</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Left panel review</div><div class="muted">gpt-5.1-codex</div></div>
+                  <div class="num">2.10M</div><div class="num">0.16M</div><div class="num">$7.40</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Palette refactor</div><div class="muted">qwen3-coder:30b · Ollama</div></div>
+                  <div class="num">0.94M</div><div class="num">0.11M</div><div class="num faint">free</div>
+                </div>
+              </div>
+              <div class="row" style="padding:8px 14px;border-top:1px solid var(--border)">
+                <span class="muted">Showing 4 of 12 sessions</span>
+                <span class="spacer"></span>
+                <span class="faint">$21.50 of $24.22 · 0.94M tokens free</span>
               </div>
             </div>
           </section>
@@ -872,7 +910,8 @@
       <ul>
         <li>The 13 fields in <code>SettingsField</code> stay the model. <code>SettingsDraft</code> already holds a draft, the saved value and a left-field flag per field, which is what the save bar and the "changed" tags count.</li>
         <li>Per-account windows: consumed and ceiling for 5h and 7d, plus the reset time the limits page shows.</li>
-        <li>Per-model tokens for 30 days, which the usage log already aggregates. The Spend column needs a rate table, and the repository has none yet, so every dollar figure here is what the page would show once one exists.</li>
+        <li><b>A model that costs nothing is not a model that was not used.</b> <code>UsageRecord</code> already stores <code>model</code>, <code>provider</code>, the four token counts and <code>session_id</code> per request, and <code>usage_records</code> persists in SQLite, so per-session totals are a <code>GROUP BY session_id</code>. <code>summarize_usage</code> groups by model and by day only, so <code>UsageData</code> needs a session list. A local endpoint has no price and <code>ModelUsageCost.cost</code> is <code>0.0</code>, so the page shows tokens and <code>free</code>, not <code>$0.00</code>, which reads as "nothing was used". The Spend column still needs a rate table, which the repository does not have yet, so every dollar figure here is what the page would show once one exists.</li>
+        <li><b>The wire can drop the tokens entirely.</b> A streamed OpenAI-compatible response carries <code>usage</code> only when the server sends it, and <code>ChatCompletionRequest</code> does not set <code>stream_options.include_usage</code>, so llama.cpp and vLLM report nothing while Ollama's OpenAI-compatible endpoint does. Until it is set, a session on Ollama has its tokens and one on llama.cpp or vLLM has none.</li>
         <li><b>The audit line carries the session, not the model.</b> <code>session_id</code>, <code>hook</code>, <code>denied</code>, <code>path</code>, <code>pid</code>, <code>ts</code> and <code>tool</code> are already written per event, so the session on each row is real today. Model and thinking level are not in the event: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's timestamp.</li>
         <li>Credential state per provider (<code>oauth_status</code>, <code>credential_kind</code>, <code>cached_model_count</code>) is on the wire. A plan name and the health line next to it would have to be stored and sent.</li>
       </ul>
