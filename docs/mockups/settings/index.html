@@ -454,9 +454,11 @@ body {
 .cbody { padding: 2px 16px 12px; }
 .cbody.flush { padding: 0; }
 
+/* The label takes the room it needs and the control sits against the right
+ * edge, so a one-line label stays one line whatever the card is docked to. */
 .crow {
   display: grid;
-  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   gap: 8px 20px;
   align-items: center;
   padding: 10px 0;
@@ -790,7 +792,7 @@ body {
 .tile .d.up { color: var(--success); }
 .tile .d.down { color: var(--destructive); }
 
-.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 0; }
+.kv { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 0; }
 .kv dt { color: var(--muted-fg); }
 .kv dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
@@ -1002,10 +1004,6 @@ body {
   [data-viewpanel="design"] .filters { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
   [data-viewpanel="design"] .footrow { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--border); }
   [data-viewpanel="design"] .savebar.on { display: flex; }
-  /* Machine is a two-up grid: a 240px label column leaves too little for the
-  control, so rows in a half-width card stack instead. */
-  [data-viewpanel="design"] .grid2 .crow { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  [data-viewpanel="design"] .grid2 .crow .cctl { justify-content: flex-start; }
   /* the grid needs air between the card head's rule and the first row */
   [data-viewpanel="design"] .cbody > .grid2 { margin-top: 10px; }
 
@@ -1142,16 +1140,13 @@ body {
               <div class="pane-title">Accounts</div>
               <div class="pane-desc">Four metered accounts and one local endpoint. Credentials live in the macOS Keychain, spend is read from provider reports, and a row opens the account's sheet.</div>
             </div>
+            <div class="pane-acts">
+              <button class="btn ghost">Refresh models</button>
+              <button class="btn primary">Add account</button>
+            </div>
           </div>
           <div class="pane-body">
             <div class="setcard">
-              <div class="chead">
-                <span class="spacer"></span>
-                <div class="cacts">
-                  <button class="btn ghost">Refresh models</button>
-                  <button class="btn primary">Add account</button>
-                </div>
-              </div>
               <div class="cbody flush">
                 <div class="tbl cols-5">
                   <div class="thead"><span>Account</span><span>Credential</span><span class="num">Models</span><span>Windows</span><span class="num">Spend</span></div>
