@@ -336,10 +336,10 @@ pub(super) fn shortcut_row(
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(icon_at(kind, ICON_MD).text_color(theme.muted_foreground))
+                .child(icon_at(kind, ICON_MD, theme.muted_foreground))
                 .child(label),
         )
-        .child(icon_at(Icon::ArrowUpRight, ICON_MD).text_color(theme.muted_foreground))
+        .child(icon_at(Icon::ArrowUpRight, ICON_MD, theme.muted_foreground))
 }
 
 pub(super) fn completion_ping_switch(

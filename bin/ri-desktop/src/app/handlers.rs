@@ -260,6 +260,18 @@ impl RiApp {
                         .ok();
                 }
             }),
+            on_rail_preview: Rc::new({
+                let entity = entity.clone();
+                move |workspace_id, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            if app.state.rail_preview != workspace_id {
+                                app.dispatch(ChatAction::SetRailPreview { workspace_id }, cx);
+                            }
+                        })
+                        .ok();
+                }
+            }),
             on_drawer_drag: Rc::new({
                 let entity = entity.clone();
                 move |event: &gpui::DragMoveEvent<DrawerResizeDrag>, window, cx| {

@@ -202,11 +202,15 @@ pub(in crate::views::sessions) fn session_row(
                             pinned,
                             "session-row",
                             on_pin_click,
-                            icon_at(Icon::Pin, ICON_SM).text_color(if pinned {
-                                theme.foreground
-                            } else {
-                                theme.muted_foreground
-                            }),
+                            icon_at(
+                                Icon::Pin,
+                                ICON_SM,
+                                if pinned {
+                                    theme.foreground
+                                } else {
+                                    theme.muted_foreground
+                                },
+                            ),
                         ))
                         .child(row_action(
                             more_id,
@@ -215,8 +219,7 @@ pub(in crate::views::sessions) fn session_row(
                             menu_open,
                             "session-row",
                             on_menu_click,
-                            icon_at(Icon::MoreHorizontal, ICON_SM)
-                                .text_color(theme.muted_foreground),
+                            icon_at(Icon::MoreHorizontal, ICON_SM, theme.muted_foreground),
                         )),
                 )
                 .when(menu_open, |el| {
@@ -336,7 +339,7 @@ pub(in crate::views::sessions) fn account_row(
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon_at(Icon::GitBranch, ICON_SM).text_color(theme.muted_foreground))
+                    .child(icon_at(Icon::GitBranch, ICON_SM, theme.muted_foreground))
                     .child(branch.to_string()),
             )
         })
@@ -358,14 +361,10 @@ pub(in crate::views::sessions) fn account_row(
                         cx.stop_propagation();
                         on_delete_all(e, w, cx)
                     })
-                    .child(icon_at(Icon::Trash2, ICON_SM).text_color(theme.destructive)),
+                    .child(icon_at(Icon::Trash2, ICON_SM, theme.destructive)),
             )
         })
-        .child(
-            icon_at(Icon::Settings, ICON_MD)
-                .text_color(theme.muted_foreground)
-                .flex_shrink_0(),
-        )
+        .child(icon_at(Icon::Settings, ICON_MD, theme.muted_foreground).flex_shrink_0())
 }
 
 pub(in crate::views::sessions) struct SessionGroupHandlers {
@@ -455,17 +454,15 @@ pub(in crate::views::sessions) fn session_group(
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.accent))
                             .on_click(move |event, window, cx| cb(id.clone(), event, window, cx))
-                            .child(
-                                icon_at(
-                                    if collapsed {
-                                        Icon::ChevronRight
-                                    } else {
-                                        Icon::ChevronDown
-                                    },
-                                    ICON_XS,
-                                )
-                                .text_color(theme.muted_foreground),
-                            ),
+                            .child(icon_at(
+                                if collapsed {
+                                    Icon::ChevronRight
+                                } else {
+                                    Icon::ChevronDown
+                                },
+                                ICON_XS,
+                                theme.muted_foreground,
+                            )),
                     )
                 })
                 .child(parent),
@@ -494,7 +491,7 @@ pub(in crate::views::sessions) fn session_group(
                     .font_family(FONT_SANS)
                     .text_size(px(11.))
                     .text_color(theme.muted_foreground)
-                    .child(icon_at(Icon::GitBranch, ICON_XS).text_color(theme.faint))
+                    .child(icon_at(Icon::GitBranch, ICON_XS, theme.faint))
                     .child(summary),
             )
         })

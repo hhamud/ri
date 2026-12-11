@@ -683,6 +683,7 @@ pub struct AppState {
     /// The session whose workspace the scope last followed, so a scope the user
     /// cleared is not adopted again by the next refresh of the summaries.
     pub rail_scope_followed: Option<String>,
+    pub rail_preview: Option<String>,
     pub workspace_manager_open: bool,
     pub drawer_width: DrawerWidth,
     pub collapsed_subagents: HashSet<String>,
@@ -861,6 +862,7 @@ impl Default for AppState {
             ready_sessions: Vec::new(),
             rail_order: Vec::new(),
             rail_scope_followed: None,
+            rail_preview: None,
             workspace_manager_open: false,
             drawer_width: DrawerWidth::default(),
             collapsed_subagents: HashSet::new(),

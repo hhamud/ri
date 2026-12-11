@@ -667,7 +667,7 @@ fn menu_item(
         .cursor_pointer()
         .hover(|s| s.bg(theme.accent))
         .on_click(move |e, w, cx| on_click(e, w, cx))
-        .child(icon_at(kind, ICON_MD).text_color(theme.popover_foreground))
+        .child(icon_at(kind, ICON_MD, theme.popover_foreground))
         .child(label)
 }
 
@@ -696,11 +696,15 @@ fn icon_btn(
         .cursor_pointer()
         .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
         .on_click(move |e, w, cx| on_click(e, w, cx))
-        .child(icon_at(kind, icon_size).text_color(if active {
-            theme.foreground
-        } else {
-            theme.muted_foreground
-        }))
+        .child(icon_at(
+            kind,
+            icon_size,
+            if active {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            },
+        ))
 }
 
 fn header_text_btn(
@@ -733,7 +737,7 @@ fn header_text_btn(
         })
         .on_click(move |event, window, cx| on_click(event, window, cx))
         .when_some(mark, |el, mark| {
-            el.child(icon_at(mark, 14.).text_color(theme.muted_foreground))
+            el.child(icon_at(mark, 14., theme.muted_foreground))
         })
         .child(label)
 }

@@ -122,10 +122,16 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::ToggleDrawer => AppState {
             drawer_open: !state.drawer_open,
+            rail_preview: if state.drawer_open {
+                None
+            } else {
+                state.rail_preview
+            },
             ..state
         },
         ChatAction::SetDrawer { open } => AppState {
             drawer_open: open,
+            rail_preview: if open { state.rail_preview } else { None },
             ..state
         },
         ChatAction::ToggleArchived => AppState {
@@ -329,6 +335,10 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::SetDrawerQuery { query } => AppState {
             drawer_query: query,
+            ..state
+        },
+        ChatAction::SetRailPreview { workspace_id } => AppState {
+            rail_preview: workspace_id,
             ..state
         },
         ChatAction::MoveRailSlot { from, to } => AppState {

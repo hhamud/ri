@@ -44,9 +44,7 @@ pub fn usage_page(
                             let cb = on_back.clone();
                             move |e, w, cx| cb(e, w, cx)
                         })
-                        .child(
-                            icon_at(Icon::ArrowLeft, ICON_MD).text_color(theme.muted_foreground),
-                        ),
+                        .child(icon_at(Icon::ArrowLeft, ICON_MD, theme.muted_foreground)),
                 )
                 .child(
                     div()

@@ -137,7 +137,7 @@ pub fn composer_chrome(
             .hover(|style| style.bg(theme.subtle).text_color(theme.foreground))
             .on_click(move |event, window, cx| on_click(event, window, cx))
             .child(label)
-            .child(icon_at(Icon::ChevronDown, ICON_XS).text_color(theme.brand))
+            .child(icon_at(Icon::ChevronDown, ICON_XS, theme.brand))
     };
     let model_chip = click_away(
         state.model_menu_open || state.thinking_menu_open,

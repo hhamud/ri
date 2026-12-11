@@ -71,7 +71,7 @@ pub(super) fn workspace_manager(
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
                         .on_click(move |e, w, cx| close_header(e, w, cx))
-                        .child(icon_at(Icon::X, ICON_SM)),
+                        .child(icon_at(Icon::X, ICON_SM, theme.muted_foreground)),
                 ),
         )
         .children(
@@ -202,7 +202,7 @@ pub(super) fn workspace_manager(
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.accent))
                 .on_click(move |e, w, cx| on_new_workspace(e, w, cx))
-                .child(icon_at(Icon::FolderPlus, ICON_SM))
+                .child(icon_at(Icon::FolderPlus, ICON_SM, theme.popover_foreground))
                 .child("New workspace…"),
         )
 }

@@ -27,12 +27,9 @@ pub fn empty_state(
         .gap(px(6.))
         .px(px(12.))
         .py(px(22.))
-        .child(
-            div().text_color(theme.muted_foreground).opacity(0.7).child(
-                crate::components::icon_at(icon, crate::components::ICON_MD)
-                    .text_color(theme.muted_foreground),
-            ),
-        )
+        .child(div().text_color(theme.muted_foreground).opacity(0.7).child(
+            crate::components::icon_at(icon, crate::components::ICON_MD, theme.muted_foreground),
+        ))
         .child(
             div()
                 .font_family(FONT_SANS)

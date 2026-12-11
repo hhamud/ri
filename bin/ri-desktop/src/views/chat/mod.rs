@@ -361,9 +361,7 @@ pub fn delegation_banner(theme: Theme, state: &AppState, on_parent: StrHandler) 
         .text_size(px(11.))
         .text_color(theme.muted_foreground)
         .child(
-            icon_at(Icon::GitBranch, ICON_SM)
-                .text_color(theme.brand)
-                .flex_shrink_0(),
+            icon_at(Icon::GitBranch, ICON_SM, theme.brand).flex_shrink_0(),
         )
         .child(
             div()

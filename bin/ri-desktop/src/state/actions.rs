@@ -104,6 +104,9 @@ pub enum ChatAction {
     SetActiveWorkspace {
         workspace_id: Option<String>,
     },
+    SetRailPreview {
+        workspace_id: Option<String>,
+    },
     /// The drawer's own search field changed. Empty shows the whole list again.
     SetDrawerQuery {
         query: String,

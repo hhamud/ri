@@ -647,8 +647,9 @@ impl Render for RiApp {
                                                         .flex_shrink_0()
                                                         .overflow_x_hidden()
                                                         .overflow_y_scroll()
+                                                        .bg(theme.surface_chrome(frost))
                                                         .border_l_1()
-                                                        .border_color(theme.sidebar_border)
+                                                        .border_color(theme.border)
                                                         .child(execution_panel(None)),
                                                 )
                                         })

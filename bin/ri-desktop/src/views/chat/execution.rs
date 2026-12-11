@@ -162,7 +162,6 @@ pub fn execution_checklist_with_plan(
             .when(!docked, |el| {
                 el.overflow_y_scroll()
                     .max_h(px(EXECUTION_STEPS_MAX_HEIGHT))
-                    .pb(px(6.))
                     .flex_shrink_0()
             })
             .children(steps.iter().enumerate().map(|(i, step)| {
@@ -193,11 +192,15 @@ pub fn execution_checklist_with_plan(
     let footer = div()
         .flex()
         .items_center()
-        .justify_between()
         .gap(px(8.))
         .flex_shrink_0()
         .child(
             div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .text_size(px(10.))
                 .text_color(theme.faint)
                 .child("Session checklist · workspace todos unchanged"),
@@ -206,7 +209,9 @@ pub fn execution_checklist_with_plan(
             el.child(
                 div()
                     .id("execution-pause")
+                    .debug_selector(|| "execution-pause".into())
                     .cursor_pointer()
+                    .flex_shrink_0()
                     .px(px(10.))
                     .py(px(5.))
                     .border_1()
@@ -221,7 +226,9 @@ pub fn execution_checklist_with_plan(
             el.child(
                 div()
                     .id("execution-resume")
+                    .debug_selector(|| "execution-resume".into())
                     .cursor_pointer()
+                    .flex_shrink_0()
                     .px(px(10.))
                     .py(px(5.))
                     .border_1()
@@ -258,17 +265,15 @@ pub fn execution_checklist_with_plan(
             .hover(|style| style.bg(theme.accent).text_color(theme.foreground))
             .on_click(move |e, w, cx| on_toggle(e, w, cx))
             .child(label)
-            .child(
-                icon_at(
-                    if folded {
-                        Icon::ChevronRight
-                    } else {
-                        Icon::ChevronDown
-                    },
-                    ICON_XS,
-                )
-                .text_color(theme.muted_foreground),
-            )
+            .child(icon_at(
+                if folded {
+                    Icon::ChevronRight
+                } else {
+                    Icon::ChevronDown
+                },
+                ICON_XS,
+                theme.muted_foreground,
+            ))
             .child(
                 div()
                     .px(px(3.))
@@ -305,7 +310,10 @@ pub fn execution_checklist_with_plan(
         .flex_shrink_0()
         .child(
             div()
-                .flex_shrink_0()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .font_family(FONT_MONO)
                 .text_size(px(10.))
                 .text_color(theme.brand)

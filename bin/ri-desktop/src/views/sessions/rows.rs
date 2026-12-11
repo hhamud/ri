@@ -1,5 +1,7 @@
 use super::*;
-use crate::callbacks::{ClickHandler, OutsidePress, RailMoveHandler, StrHandler};
+use crate::callbacks::{
+    ClickHandler, OutsidePress, RailMoveHandler, RailPreviewHandler, StrHandler,
+};
 use crate::components::{MENU_WIDTH, MenuRow, click_away, menu_label, menu_row, menu_shell};
 use crate::theme::Frost;
 use gpui::deferred;
@@ -98,13 +100,13 @@ pub(super) fn drawer_header(
             "close-drawer",
             theme,
             on_close,
-            icon_at(Icon::Menu, ICON_MD).text_color(theme.muted_foreground),
+            icon_at(Icon::Menu, ICON_MD, theme.muted_foreground),
         ))
         .child(header_hit(
             "previous-session",
             theme,
             on_back,
-            icon_at(Icon::ChevronLeft, ICON_MD).text_color(theme.muted_foreground),
+            icon_at(Icon::ChevronLeft, ICON_MD, theme.muted_foreground),
         ))
         .child(
             div()
@@ -122,8 +124,8 @@ pub(super) fn drawer_header(
                 .when(open, |el| el.bg(theme.accent).text_color(theme.foreground))
                 .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
                 .on_click(move |e, w, cx| on_menu(e, w, cx))
-                .child(icon_at(Icon::Plus, ICON_MD))
-                .child(icon_at(Icon::ChevronDown, ICON_SM)),
+                .child(icon_at(Icon::Plus, ICON_MD, theme.muted_foreground))
+                .child(icon_at(Icon::ChevronDown, ICON_SM, theme.muted_foreground)),
         )
         .when(open, move |el| {
             el.child(deferred(creation_menu(
@@ -302,7 +304,7 @@ pub(super) fn workspace_card(
                     div()
                         .flex_shrink_0()
                         .text_color(theme.muted_foreground)
-                        .child(icon_at(Icon::ChevronDown, ICON_SM)),
+                        .child(icon_at(Icon::ChevronDown, ICON_SM, theme.muted_foreground)),
                 )
                 .when_some(new_in, |el, wid| {
                     el.child(
@@ -331,7 +333,7 @@ pub(super) fn workspace_card(
                                     cb(id.clone(), e, w, cx)
                                 }
                             })
-                            .child(icon_at(Icon::Plus, ICON_SM)),
+                            .child(icon_at(Icon::Plus, ICON_SM, theme.muted_foreground)),
                     )
                 }),
         )
@@ -372,6 +374,7 @@ pub(in crate::views::sessions) struct RailHandlers {
     pub(in crate::views::sessions) on_choose: StrHandler,
     pub(in crate::views::sessions) on_show_all: ClickHandler,
     pub(in crate::views::sessions) on_move: RailMoveHandler,
+    pub(in crate::views::sessions) on_preview: RailPreviewHandler,
 }
 
 /// A badge in flight. Doubles as the thing drawn under the pointer, so the drag
@@ -404,7 +407,6 @@ impl Render for RailDrag {
 
 pub(super) fn workspace_rail(
     theme: Theme,
-    frost: Frost,
     state: &AppState,
     handlers: RailHandlers,
 ) -> impl IntoElement {
@@ -414,6 +416,7 @@ pub(super) fn workspace_rail(
         on_choose,
         on_show_all,
         on_move,
+        on_preview,
     } = handlers;
     let active = state.active_workspace_id.clone();
     let entries = state.rail_entries();
@@ -446,7 +449,7 @@ pub(super) fn workspace_rail(
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
                 .on_click(move |e, w, cx| on_new_workspace(e, w, cx))
-                .child(icon_at(Icon::Plus, ICON_SM)),
+                .child(icon_at(Icon::Plus, ICON_SM, theme.muted_foreground)),
         )
         .child(
             div()
@@ -470,9 +473,9 @@ pub(super) fn workspace_rail(
                         .find(|workspace| workspace.id == id)
                         .map(|workspace| display_root(&workspace.root_dir))
                         .filter(|path| !path.is_empty());
+                    let previewed = state.rail_preview.as_deref() == Some(id.as_str());
                     rail_badge(
                         theme,
-                        frost,
                         RailBadge {
                             index,
                             id,
@@ -480,10 +483,12 @@ pub(super) fn workspace_rail(
                             path,
                             running,
                             selected,
+                            previewed,
                         },
                         on_choose.clone(),
                         on_show_all.clone(),
                         on_move.clone(),
+                        on_preview.clone(),
                     )
                 }),
         )
@@ -502,17 +507,17 @@ pub(super) fn workspace_rail(
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
                 .on_click(move |e, w, cx| on_settings(e, w, cx))
-                .child(icon_at(Icon::Settings, ICON_MD)),
+                .child(icon_at(Icon::Settings, ICON_MD, theme.muted_foreground)),
         )
 }
 
 fn rail_badge(
     theme: Theme,
-    frost: Frost,
     badge: RailBadge,
     on_choose: StrHandler,
     on_show_all: ClickHandler,
     on_move: RailMoveHandler,
+    on_preview: RailPreviewHandler,
 ) -> impl IntoElement {
     let RailBadge {
         index,
@@ -521,6 +526,7 @@ fn rail_badge(
         path,
         running,
         selected,
+        previewed,
     } = badge;
     let mark = rail_monogram(&name);
     let drag = RailDrag {
@@ -529,6 +535,7 @@ fn rail_badge(
         theme,
     };
     let selector = format!("rail-{id}");
+    let tooltip_selector = format!("rail-tooltip-{id}");
     let label = name.clone();
     div()
         .id(format!("rail-{id}"))
@@ -578,6 +585,13 @@ fn rail_badge(
                 }
             }
         })
+        .on_hover({
+            let wid = id.clone();
+            move |hovered, w, cx| {
+                let preview = if *hovered { Some(wid.clone()) } else { None };
+                on_preview(preview, w, cx);
+            }
+        })
         .child(mark)
         .when(running > 0, |el| {
             el.child(
@@ -590,44 +604,45 @@ fn rail_badge(
                     .bg(theme.success),
             )
         })
-        .child(
-            div()
-                .absolute()
-                .left(px(38.))
-                .top(px(-3.))
-                .w(px(150.))
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme.sidebar_border)
-                .bg(theme.surface_pop(frost))
-                .opacity(0.)
-                .group_hover("rail-badge", |s| s.opacity(1.))
-                .font_family(FONT_SANS)
-                .text_size(px(11.))
-                .text_color(theme.foreground)
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(label),
-                )
-                .when_some(path, |el, path| {
-                    el.child(
+        .when(previewed, |el| {
+            el.child(deferred(
+                div()
+                    .debug_selector(move || tooltip_selector.clone())
+                    .absolute()
+                    .left(px(38.))
+                    .top(px(-3.))
+                    .w(px(150.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.sidebar_border)
+                    .bg(theme.popover)
+                    .font_family(FONT_SANS)
+                    .text_size(px(11.))
+                    .text_color(theme.foreground)
+                    .child(
                         div()
-                            .mt(px(1.))
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .font_family(FONT_MONO)
-                            .text_size(px(9.))
-                            .text_color(theme.muted_foreground)
-                            .child(path),
+                            .child(label),
                     )
-                }),
-        )
+                    .when_some(path, |el, path| {
+                        el.child(
+                            div()
+                                .mt(px(1.))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .font_family(FONT_MONO)
+                                .text_size(px(9.))
+                                .text_color(theme.muted_foreground)
+                                .child(path),
+                        )
+                    }),
+            ))
+        })
 }
 
 /// Everything a badge draws, kept together because the rail builds one per slot
@@ -639,4 +654,5 @@ struct RailBadge {
     path: Option<String>,
     running: usize,
     selected: bool,
+    previewed: bool,
 }
