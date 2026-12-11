@@ -453,6 +453,9 @@ body {
 .cacts { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .cbody { padding: 2px 16px 12px; }
 .cbody.flush { padding: 0; }
+/* A stacked row reads top to bottom, so its control starts under the label
+ * instead of leaving the label's width empty on the left. */
+.crow.wide .cctl { justify-content: flex-start; }
 
 /* The label takes the room it needs and the control sits against the right
  * edge, so a one-line label stays one line whatever the card is docked to. */
@@ -1185,7 +1188,7 @@ body {
                     <span class="row"><span class="chip">none · unmetered</span></span>
                     <span class="num">4</span>
                     <span class="faint">unmetered</span>
-                    <span class="row nowrap"><span class="num faint">free</span><span class="faint">0.94M in · 0.11M out</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                    <span class="row nowrap"><span class="num faint">free</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
                   </button>
                   <button class="trow" data-sheet-open="account">
                     <span class="row"><span class="pmark">AC</span><span class="stack tight"><span class="strong">acme-proxy</span><span class="faint">custom</span></span></span>
