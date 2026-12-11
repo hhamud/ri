@@ -97,9 +97,15 @@ limits, Host access, Startup, Notifications, Sound — and data cards (charts, t
 account cards, rate sheets) keep a plain title. The rule is the same in all three
 directions, so a card does not change its treatment when it changes direction.
 
+The audit row is two tiers: the decision and its target on top, and under it a 10px
+muted strip naming the hook that decided, the model, the thinking level and the
+session. Six columns would have eaten the width the path needs, and the path is what
+you read first. All three directions carry the same facts; B groups rows under their
+session instead of repeating it per row.
+
 ## What the mockups assume about data
 
-The screens are drawn against protocol types that exist, with three gaps marked.
+The screens are drawn against protocol types that exist, with four gaps marked.
 
 1. **Limits are real.** `PlanLimits` / `UsageWindow` carry `used_tokens`,
    `ceiling_tokens`, `clears_at` and `source`, and `views/limits.rs` already edits a
@@ -115,6 +121,18 @@ The screens are drawn against protocol types that exist, with three gaps marked.
    price table in the repository. Every dollar figure in the mockups is what the UI
    would show once one exists; the rates shown ($3.00 in / $0.30 cached / $15.00 out
    per 1M) are placeholders with the right shape.
+4. **Audit provenance is half real.** `CageAuditEvent` carries `session_id`, `hook`,
+   `denied`, `path`, `pid`, `ts` and `tool`, and `AuditEventData` keeps all seven, so
+   naming the session per row is a render change. The model and thinking level are
+   not in the event: the honest source is the session itself, whose
+   `model_change` and `thinking_level_change` entries are timestamped, so the server
+   joins on `(session_id, ts)` to answer "what was running when this was denied".
+   Two further gaps sit behind that: `route_event` in
+   `bin/ri-server/src/cage/audit_tail.rs` fans an event out only to subscribers of
+   its own session id, so a log that spans sessions needs a fan-out or a query RPC;
+   and the client keeps the last 500 events in memory, so an audit page with
+   filtering, paging and export needs the file or a table behind it, not
+   `state.audit_events`.
 
 What is already recorded per request, and would feed a price table unchanged:
 prompt, cache-hit, cache-miss and completion tokens (`usage_tracking::UsageRecord`),

@@ -155,11 +155,11 @@
                     <div class="cctl">
                       <div class="chips">
                         <span class="chip mono">claude-opus-4.5</span>
-                        <span class="chip mono">claude-sonet-4.5</span>
+                        <span class="chip mono">claude-sonnet-4.5</span>
                         <span class="chip mono">claude-haiku-4.5</span>
                         <span class="chip mono">claude-opus-4.1</span>
-                        <span class="chip mono">claude-sonet-4.0</span>
-                        <span class="chip mono">claude-3.7-sonet</span>
+                        <span class="chip mono">claude-sonnet-4.0</span>
+                        <span class="chip mono">claude-3.7-sonnet</span>
                         <span class="chip mono">claude-3.5-haiku</span>
                       </div>
                     </div>
@@ -294,7 +294,7 @@
                     <span class="num">2.70M</span><span class="num">0.19M</span><span class="num">74%</span><span class="num">$12.60</span>
                   </div>
                   <div class="trow">
-                    <span class="strong"><span class="mono">claude-sonet-4.5</span> <span class="faint">Anthropic</span></span>
+                    <span class="strong"><span class="mono">claude-sonnet-4.5</span> <span class="faint">Anthropic</span></span>
                     <span class="num">3.10M</span><span class="num">0.28M</span><span class="num">78%</span><span class="num">$2.11</span>
                   </div>
                   <div class="trow">
@@ -476,7 +476,7 @@
               <div class="cbody">
                 <div class="stack tight">
                   <div class="chips">
-                    <span class="chip mono on"><span class="ic" data-ic="check" data-size="10"></span>claude-sonet-4.5</span>
+                    <span class="chip mono on"><span class="ic" data-ic="check" data-size="10"></span>claude-sonnet-4.5</span>
                     <span class="chip mono">claude-opus-4.5</span>
                     <span class="chip mono">gpt-5.1-codex</span>
                     <span class="chip mono">grok-4</span>
@@ -735,54 +735,113 @@
         <!-- audit --------------------------------------------------------- -->
         <div class="spane" data-pane-id="audit" hidden>
           <div class="pane-head">
-            <div class="titles"><div class="pane-title">Audit log</div><div class="pane-desc">Every filesystem, network and host decision the cage made on this machine.</div></div>
+            <div class="titles"><div class="pane-title">Audit log</div><div class="pane-desc">Every filesystem, network and host decision the cage made on this machine, with the session, model and thinking level behind it.</div></div>
             <div class="pane-acts"><span class="chip">12 new</span></div>
           </div>
           <div class="pane-body">
-            <div class="row nowrap">
-              <button class="pill" aria-pressed="true">ALLOWED</button>
-              <button class="pill">DENIED</button>
-              <button class="pill">GUARDED</button>
-              <button class="pill">UNRESTRICTED</button>
-              <div class="field">
-                <span class="ic" data-ic="search" data-size="12"></span>
-                <input type="text" placeholder="Path, command or pid" aria-label="Filter audit events">
-                <span class="kbd">⌘F</span>
-              </div>
-              <button class="btn sm ghost">Export</button>
-            </div>
-
             <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle">Events</div>
+                  <div class="chint">240 kept for 30 days. Every row names the session, model and thinking level it ran under.</div>
+                </div>
+                <div class="cacts">
+                  <button class="btn sm ghost"><span class="ic" data-ic="users" data-size="12"></span>All sessions</button>
+                  <button class="btn sm ghost"><span class="ic" data-ic="cpu" data-size="12"></span>Any model</button>
+                  <button class="btn sm ghost">Export</button>
+                </div>
+              </div>
+              <div class="cbody">
+                <div class="row nowrap">
+                  <button class="pill" aria-pressed="true">ALLOWED</button>
+                  <button class="pill">DENIED</button>
+                  <button class="pill">GUARDED</button>
+                  <button class="pill">UNRESTRICTED</button>
+                  <div class="field">
+                    <span class="ic" data-ic="search" data-size="12"></span>
+                    <input type="text" placeholder="Path, command, pid or model" aria-label="Filter audit events">
+                    <span class="kbd">⌘F</span>
+                  </div>
+                </div>
+              </div>
               <div class="cbody flush">
-                <div class="ev">
-                  <span class="when">14:02</span><span><span class="tag err">DENIED</span></span>
-                  <span class="path">/home/you/.ssh/id_ed25519</span>
-                  <span class="row nowrap"><span class="hook">cage_fs</span><span class="when">pid 4821</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">14:02</span><span><span class="tag err">DENIED</span></span>
+                    <span class="path">/home/you/.ssh/id_ed25519</span>
+                    <span class="mono faint">pid 4821</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">cage_fs</span>
+                    <span class="mono">claude-opus-4.5</span>
+                    <span><span class="k">thinking</span> <span class="v">high</span></span>
+                    <span class="sess"><span class="nm">Cage audit rework</span><span class="sid">7f2a</span></span>
+                  </div>
                 </div>
-                <div class="ev">
-                  <span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span>
-                  <span class="path">~/work/ri/docs/mockups</span>
-                  <span class="row nowrap"><span class="hook">cage_fs</span><span class="when">pid 4790</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span>
+                    <span class="path">~/work/ri/docs/mockups</span>
+                    <span class="mono faint">pid 4790</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">cage_fs</span>
+                    <span class="mono">claude-opus-4.5</span>
+                    <span><span class="k">thinking</span> <span class="v">high</span></span>
+                    <span class="sess"><span class="nm">Cage audit rework</span><span class="sid">7f2a</span></span>
+                  </div>
                 </div>
-                <div class="ev">
-                  <span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span>
-                  <span class="path">cargo test</span>
-                  <span class="row nowrap"><span class="hook">credential_guard</span><span class="when">pid 4612</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span>
+                    <span class="path">cargo test</span>
+                    <span class="mono faint">pid 4612</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">credential_guard</span>
+                    <span class="mono">claude-sonnet-4.5</span>
+                    <span><span class="k">thinking</span> <span class="v">medium</span></span>
+                    <span class="sess"><span class="nm">Provider cost table</span><span class="sid">3c81</span></span>
+                  </div>
                 </div>
-                <div class="ev">
-                  <span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span>
-                  <span class="path">make install</span>
-                  <span class="row nowrap"><span class="hook">host_unrestricted</span><span class="when">pid 4408</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span>
+                    <span class="path">make install</span>
+                    <span class="mono faint">pid 4408</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">host_unrestricted</span>
+                    <span class="mono">claude-sonnet-4.5</span>
+                    <span><span class="k">thinking</span> <span class="v">medium</span></span>
+                    <span class="sess"><span class="nm">Provider cost table</span><span class="sid">3c81</span></span>
+                  </div>
                 </div>
-                <div class="ev">
-                  <span class="when">12:31</span><span><span class="tag err">DENIED</span></span>
-                  <span class="path">api.github.com:443</span>
-                  <span class="row nowrap"><span class="hook">cage_net</span><span class="when">pid 4399</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">12:31</span><span><span class="tag err">DENIED</span></span>
+                    <span class="path">api.github.com:443</span>
+                    <span class="mono faint">pid 4399</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">cage_net</span>
+                    <span class="mono">gpt-5.1-codex</span>
+                    <span><span class="k">thinking</span> <span class="v">low</span></span>
+                    <span class="sess"><span class="nm">Left panel review</span><span class="sid">b40d</span></span>
+                  </div>
                 </div>
-                <div class="ev">
-                  <span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span>
-                  <span class="path">/tmp/uv-cache</span>
-                  <span class="row nowrap"><span class="hook">cage_fs</span><span class="when">pid 4201</span></span>
+                <div class="ev stack">
+                  <div class="ev-top">
+                    <span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span>
+                    <span class="path">/tmp/uv-cache</span>
+                    <span class="mono faint">pid 4201</span>
+                  </div>
+                  <div class="ev-meta">
+                    <span class="hook">cage_fs</span>
+                    <span class="mono">claude-sonnet-4.5</span>
+                    <span><span class="k">thinking</span> <span class="v">medium</span></span>
+                    <span class="sess"><span class="nm">Provider cost table</span><span class="sid">3c81</span></span>
+                  </div>
                 </div>
               </div>
               <div class="tfoot">
@@ -908,7 +967,7 @@
         <li><b>Per model:</b> tokens in, tokens out, cache rate and a price keyed on <code>(provider, model)</code>. The rates shown are 3.00 / 0.30 / 15.00 per 1M for the two frontier models and 0.40 / 0.04 / 1.60 for <code>acme-internal-70b</code>.</li>
         <li><b>Per day:</b> spend bucketed by provider. Thirty points fill the chart, and the same query answers the month tile.</li>
         <li><b>Per window:</b> an editable ceiling with a used and a limit. The bars and the 80% warning both read it, so the two cannot disagree.</li>
-        <li><b>For the audit page:</b> time, decision, hook, path and pid, plus a total for the footer. The filter row wants the four decisions as an enum rather than a string.</li>
+        <li><b>For the audit page:</b> time, decision, hook, path and pid — all on <code>CageAuditEvent</code> today. <code>session_id</code> is on it too, so the session column is a render change, but the model and thinking level are not in the event: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's <code>ts</code>. The tail also routes an event only to subscribers of its own session, so a log that spans sessions needs a fan-out or a query RPC.</li>
       </ul>
     </div>
     <div>

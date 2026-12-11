@@ -344,7 +344,7 @@
                 <div class="tbl cols-5">
                   <div class="thead"><span>Model</span><span>Account</span><span>Tokens in · out</span><span class="num">Cache</span><span class="num">Spend</span></div>
                   <div class="trow"><span class="mono">gpt-5.1-codex</span><span>OpenAI</span><span class="num">2.70M / 0.19M</span><span class="num">74%</span><span class="num">$12.60</span></div>
-                  <div class="trow"><span class="mono">claude-sonet-4.5</span><span>Anthropic</span><span class="num">3.10M / 0.28M</span><span class="num">78%</span><span class="num">$2.11</span></div>
+                  <div class="trow"><span class="mono">claude-sonnet-4.5</span><span>Anthropic</span><span class="num">3.10M / 0.28M</span><span class="num">78%</span><span class="num">$2.11</span></div>
                   <div class="trow"><span class="mono">acme-internal-70b</span><span>acme-proxy</span><span class="num">0.58M / 0.03M</span><span class="num">41%</span><span class="num">$1.86</span></div>
                   <div class="trow"><span class="mono">claude-opus-4.1</span><span>Anthropic</span><span class="num">0.42M / 0.05M</span><span class="num">62%</span><span class="num">$1.31</span></div>
                   <div class="trow"><span class="mono">grok-4</span><span>xAI</span><span class="num">1.60M / 0.07M</span><span class="num">66%</span><span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span></span></div>
@@ -366,10 +366,10 @@
                     <span class="field mono"><input type="text" value="15.00" aria-label="gpt-5.1-codex output rate"></span>
                   </div>
                   <div class="trow">
-                    <span class="mono">claude-sonet-4.5</span>
-                    <span class="field mono"><input type="text" value="3.00" aria-label="claude-sonet-4.5 input rate"></span>
-                    <span class="field mono"><input type="text" value="0.30" aria-label="claude-sonet-4.5 cached rate"></span>
-                    <span class="field mono"><input type="text" value="15.00" aria-label="claude-sonet-4.5 output rate"></span>
+                    <span class="mono">claude-sonnet-4.5</span>
+                    <span class="field mono"><input type="text" value="3.00" aria-label="claude-sonnet-4.5 input rate"></span>
+                    <span class="field mono"><input type="text" value="0.30" aria-label="claude-sonnet-4.5 cached rate"></span>
+                    <span class="field mono"><input type="text" value="15.00" aria-label="claude-sonnet-4.5 output rate"></span>
                   </div>
                   <div class="trow">
                     <span class="mono">acme-internal-70b</span>
@@ -527,7 +527,7 @@
                 <div class="crow">
                   <div class="cmeta"><div class="clabel">Default model</div><div class="cdesc">Used until a session picks its own</div></div>
                   <div class="cctl">
-                    <span class="chip mono info"><span class="ic" data-ic="check" data-size="10"></span>claude-sonet-4.5</span>
+                    <span class="chip mono info"><span class="ic" data-ic="check" data-size="10"></span>claude-sonnet-4.5</span>
                     <span class="chip mono">gpt-5.1-codex</span>
                     <span class="chip mono">grok-4</span>
                     <button class="btn sm ghost">All 14</button>
@@ -771,7 +771,7 @@
           <div class="pane-head">
             <div class="titles">
               <div class="pane-title">Audit</div>
-              <div class="pane-desc">Every decision the cage made, newest first. 240 events are kept.</div>
+              <div class="pane-desc">Every decision the cage made, newest first, grouped by the session that ran it, with the model and thinking level named on each group.</div>
             </div>
           </div>
           <div class="pane-body">
@@ -782,15 +782,34 @@
                   <button class="pill" data-toggle-pressed aria-pressed="false">DENIED</button>
                   <button class="pill" data-toggle-pressed aria-pressed="false">GUARDED</button>
                   <button class="pill" data-toggle-pressed aria-pressed="false">UNRESTRICTED</button>
-                  <span class="field"><span class="ic" data-ic="search" data-size="12"></span><input type="text" placeholder="Search paths, hooks, commands" aria-label="Search audit events"></span>
+                  <button class="btn ghost"><span class="ic" data-ic="users" data-size="12"></span>Newest session</button>
+                  <span class="field"><span class="ic" data-ic="search" data-size="12"></span><input type="text" placeholder="Search paths, hooks or models" aria-label="Search audit events"></span>
                   <button class="btn ghost">Export</button>
                 </div>
-                <div class="ev"><span class="when">14:02</span><span><span class="tag err">DENIED</span></span><span class="row nowrap"><span class="path grow">/home/you/.ssh/id_ed25519</span><span class="hook">cage_fs</span></span><span class="mono faint num">pid 4821</span></div>
-                <div class="ev"><span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span><span class="row nowrap"><span class="path grow">~/work/ri/docs/mockups</span><span class="hook">cage_fs</span></span><span class="mono faint num">pid 4790</span></div>
-                <div class="ev"><span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span><span class="row nowrap"><span class="path grow">cargo test</span><span class="hook">credential_guard</span></span><span class="mono faint num">pid 4612</span></div>
-                <div class="ev"><span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span><span class="row nowrap"><span class="path grow">make install</span><span class="hook">host_unrestricted</span></span><span class="mono faint num">pid 4408</span></div>
-                <div class="ev"><span class="when">12:31</span><span><span class="tag err">DENIED</span></span><span class="row nowrap"><span class="path grow">api.github.com:443</span><span class="hook">cage_net</span></span><span class="mono faint num">pid 4399</span></div>
-                <div class="ev"><span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span><span class="row nowrap"><span class="path grow">/tmp/uv-cache</span><span class="hook">cage_fs</span></span><span class="mono faint num">pid 4201</span></div>
+                <div class="evgrp">
+                  <span class="ic" data-ic="users" data-size="12"></span>
+                  <span class="nm">Cage audit rework</span>
+                  <span class="mono">claude-opus-4.5</span>
+                  <span><span class="k">thinking</span> <span class="v">high</span></span>
+                  <span class="spacer"></span>
+                  <span class="mono">7f2a</span>
+                  <span>4 events</span>
+                </div>
+                <div class="ev"><span class="when">14:02</span><span><span class="tag err">DENIED</span></span><span class="path">/home/you/.ssh/id_ed25519</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4821</span></span></div>
+                <div class="ev"><span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span><span class="path">~/work/ri/docs/mockups</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4790</span></span></div>
+                <div class="ev"><span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span><span class="path">cargo test</span><span class="row nowrap"><span class="hook">credential_guard</span><span class="mono faint">pid 4612</span></span></div>
+                <div class="ev"><span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span><span class="path">make install</span><span class="row nowrap"><span class="hook">host_unrestricted</span><span class="mono faint">pid 4408</span></span></div>
+                <div class="evgrp">
+                  <span class="ic" data-ic="users" data-size="12"></span>
+                  <span class="nm">Left panel review</span>
+                  <span class="mono">gpt-5.1-codex</span>
+                  <span><span class="k">thinking</span> <span class="v">low</span></span>
+                  <span class="spacer"></span>
+                  <span class="mono">b40d</span>
+                  <span>2 events</span>
+                </div>
+                <div class="ev"><span class="when">12:31</span><span><span class="tag err">DENIED</span></span><span class="path">api.github.com:443</span><span class="row nowrap"><span class="hook">cage_net</span><span class="mono faint">pid 4399</span></span></div>
+                <div class="ev"><span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span><span class="path">/tmp/uv-cache</span><span class="row nowrap"><span class="hook">cage_fs</span><span class="mono faint">pid 4201</span></span></div>
                 <div class="footrow">
                   <span class="faint">Showing 6 of 240</span>
                   <span class="spacer"></span>
@@ -844,7 +863,7 @@
           <div class="stack tight">
             <div class="clabel">Models</div>
             <div class="chips">
-              <span class="chip mono">claude-sonet-4.5</span>
+              <span class="chip mono">claude-sonnet-4.5</span>
               <span class="chip mono">claude-opus-4.1</span>
               <span class="chip">+5 more</span>
             </div>
@@ -910,7 +929,7 @@
           <div class="stack tight">
             <div class="clabel">Models</div>
             <div class="chips">
-              <span class="chip mono">claude-sonet-4.5</span>
+              <span class="chip mono">claude-sonnet-4.5</span>
               <span class="chip mono">claude-opus-4.1</span>
               <span class="chip">+5 more</span>
             </div>
@@ -1025,7 +1044,7 @@
         <li>Window usage per account — <code>1.98M / 2.25M</code>, its ceiling and its clear time — read from provider reports and ri's own meter.</li>
         <li>A model count per account, plus the spend split by account and by model that the costs page totals.</li>
         <li>Rate overrides stored per connection; the built-in table covers the rest, including <code>grok-4</code> as in plan.</li>
-        <li>Audit rows with hook, path, decision and duration, which the runner already records.</li>
+        <li><b>The session link is already on the event.</b> The audit line the cage writes carries <code>session_id</code>, <code>hook</code>, <code>denied</code>, <code>path</code>, <code>pid</code>, <code>ts</code> and <code>tool</code>, so grouping by session needs no new field. Model and thinking level are not in it: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's <code>ts</code>. The tail routes an event only to subscribers of its own session id, so a cross-session view needs a fan-out or a query RPC.</li>
       </ul>
     </div>
     <div>

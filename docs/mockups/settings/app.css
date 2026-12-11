@@ -929,6 +929,7 @@ body {
 
 /* ── audit rows ───────────────────────────────────────────────────────── */
 
+/* The shipped row (original.html) is one line: badge, hook, path. */
 .ev {
   display: grid;
   grid-template-columns: 96px 148px minmax(0, 1fr) auto;
@@ -943,6 +944,61 @@ body {
 .ev .path { font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev .when { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .ev .hook { font-family: var(--font-mono); font-size: 11px; color: var(--muted-fg); }
+
+/* The redesigned row puts provenance under the decision — which hook
+ * decided, which model and thinking level were in force, which session it
+ * came from — so the target keeps the full width instead of splitting it
+ * across six columns. */
+.ev.stack {
+  --evt: 40px;
+  --evd: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 16px;
+  min-height: 0;
+}
+.ev-top {
+  display: grid;
+  grid-template-columns: var(--evt) var(--evd) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.ev-meta {
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--evt) + var(--evd) + 24px);
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.ev-meta > * { flex: 0 0 auto; min-width: 0; }
+.ev-meta > * + *::before { content: "·"; padding: 0 6px; color: var(--border-strong); }
+.ev-meta .hook,
+.ev-meta .mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0; color: var(--muted-fg); }
+.ev-meta .k { color: var(--faint); }
+.ev-meta .v { color: var(--muted-fg); }
+.ev-meta .sess { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
+.ev-meta .sess .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); }
+.ev-meta .sess .sid { font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
+
+/* A run of events from one session, when the log is grouped instead of flat. */
+.evgrp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--subtle);
+  font-size: 11px;
+  color: var(--faint);
+}
+.evgrp .nm { font-weight: 500; color: var(--fg); }
+.evgrp .mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0; }
+.evgrp .k { color: var(--faint); }
+.evgrp .v { color: var(--muted-fg); }
+.evgrp .spacer { flex: 1; }
 
 .callout {
   display: flex;

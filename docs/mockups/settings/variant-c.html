@@ -236,7 +236,7 @@
                   <div class="num">2.70M</div><div class="num">0.19M</div><div class="num">74%</div><div class="num">$12.60</div>
                 </div>
                 <div class="trow">
-                  <div><div class="strong">claude-sonet-4.5</div><div class="muted">Anthropic</div></div>
+                  <div><div class="strong">claude-sonnet-4.5</div><div class="muted">Anthropic</div></div>
                   <div class="num">3.10M</div><div class="num">0.28M</div><div class="num">78%</div><div class="num">$2.11</div>
                 </div>
                 <div class="trow">
@@ -338,7 +338,7 @@
                   <div class="cdesc">Used until a session picks its own.</div>
                 </div>
                 <div class="cctl">
-                  <span class="chip mono info"><span data-ic="check" data-size="10"></span>claude-sonet-4.5</span>
+                  <span class="chip mono info"><span data-ic="check" data-size="10"></span>claude-sonnet-4.5</span>
                   <span class="chip mono">gpt-5.1-codex</span>
                   <span class="chip mono">claude-opus-4.1</span>
                   <span class="chip mono">grok-4</span>
@@ -655,7 +655,7 @@
             <div class="chead">
               <div class="titles">
                 <div class="ctitle"><span class="ic" data-ic="file-text" data-size="13"></span>Audit</div>
-                <div class="chint">The last 240 decisions the cage made.</div>
+                <div class="chint">Each row names the session, model and thinking level it ran under; the log keeps 240 events for 30 days.</div>
               </div>
               <div class="cacts"><button class="btn ghost">Export</button></div>
             </div>
@@ -666,38 +666,67 @@
                   <button class="pill" data-toggle-pressed aria-pressed="false">DENIED</button>
                   <button class="pill" data-toggle-pressed aria-pressed="false">GUARDED</button>
                   <button class="pill" data-toggle-pressed aria-pressed="false">UNRESTRICTED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false"><span class="ic" data-ic="users" data-size="11"></span>Session: any</button>
                 </div>
                 <span class="spacer"></span>
                 <div class="field" style="flex:0 1 240px">
                   <span class="ic" data-ic="search" data-size="13"></span>
-                  <input type="text" placeholder="Filter by path or hook" aria-label="Filter audit rows">
+                  <input type="text" placeholder="Filter by path, hook, model or session" aria-label="Filter audit rows">
                 </div>
               </div>
             </div>
             <div class="cbody flush">
-              <div class="ev">
-                <span class="when">14:02</span>
-                <span class="row nowrap"><span class="tag err">DENIED</span><span class="hook">cage_fs</span></span>
-                <span class="path">/home/you/.ssh/id_ed25519</span>
-                <span class="faint num">pid 4821</span>
+              <div class="ev stack">
+                <div class="ev-top">
+                  <span class="when">14:02</span><span><span class="tag err">DENIED</span></span>
+                  <span class="path">/home/you/.ssh/id_ed25519</span>
+                  <span class="mono faint">pid 4821</span>
+                </div>
+                <div class="ev-meta">
+                  <span class="hook">cage_fs</span>
+                  <span class="mono">claude-opus-4.5</span>
+                  <span><span class="k">thinking</span> <span class="v">high</span></span>
+                  <span class="sess"><span class="nm">Cage audit rework</span><span class="sid">7f2a</span></span>
+                </div>
               </div>
-              <div class="ev">
-                <span class="when">13:48</span>
-                <span class="row nowrap"><span class="tag ok">ALLOWED</span><span class="hook">cage_fs</span></span>
-                <span class="path">~/work/ri/docs/mockups</span>
-                <span class="faint num">pid 4790</span>
+              <div class="ev stack">
+                <div class="ev-top">
+                  <span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span>
+                  <span class="path">~/work/ri/docs/mockups</span>
+                  <span class="mono faint">pid 4790</span>
+                </div>
+                <div class="ev-meta">
+                  <span class="hook">cage_fs</span>
+                  <span class="mono">claude-opus-4.5</span>
+                  <span><span class="k">thinking</span> <span class="v">high</span></span>
+                  <span class="sess"><span class="nm">Cage audit rework</span><span class="sid">7f2a</span></span>
+                </div>
               </div>
-              <div class="ev">
-                <span class="when">12:59</span>
-                <span class="row nowrap"><span class="tag warn">UNRESTRICTED</span><span class="hook">host_unrestricted</span></span>
-                <span class="path">make install</span>
-                <span class="faint num">pid 4408</span>
+              <div class="ev stack">
+                <div class="ev-top">
+                  <span class="when">12:59</span><span><span class="tag warn">UNRESTRICTED</span></span>
+                  <span class="path">make install</span>
+                  <span class="mono faint">pid 4408</span>
+                </div>
+                <div class="ev-meta">
+                  <span class="hook">host_unrestricted</span>
+                  <span class="mono">gpt-5.1-codex</span>
+                  <span><span class="k">thinking</span> <span class="v">low</span></span>
+                  <span class="sess"><span class="nm">Left panel review</span><span class="sid">b40d</span></span>
+                </div>
               </div>
-              <div class="ev">
-                <span class="when">12:31</span>
-                <span class="row nowrap"><span class="tag err">DENIED</span><span class="hook">cage_net</span></span>
-                <span class="path">api.github.com:443</span>
-                <span class="faint num">pid 4399</span>
+              <div class="ev stack">
+                <div class="ev-top">
+                  <span class="when">12:31</span><span><span class="tag err">DENIED</span></span>
+                  <span class="path">api.github.com:443</span>
+                  <span class="mono faint">pid 4399</span>
+                </div>
+                <div class="ev-meta">
+                  <span class="hook">cage_net</span>
+                  <span class="mono">gpt-5.1-codex</span>
+                  <span><span class="k">thinking</span> <span class="v">low</span></span>
+                  <span class="sess"><span class="nm">Left panel review</span><span class="sid">b40d</span></span>
+                </div>
               </div>
               <div class="row" style="padding:8px 14px;border-top:1px solid var(--border)">
                 <span class="muted">Showing 4 of 240</span>
@@ -844,7 +873,7 @@
         <li>The 13 fields in <code>SettingsField</code> stay the model. <code>SettingsDraft</code> already holds a draft, the saved value and a left-field flag per field, which is what the save bar and the "changed" tags count.</li>
         <li>Per-account windows: consumed and ceiling for 5h and 7d, plus the reset time the limits page shows.</li>
         <li>Per-model tokens for 30 days, which the usage log already aggregates. The Spend column needs a rate table, and the repository has none yet, so every dollar figure here is what the page would show once one exists.</li>
-        <li>Audit rows with a verdict, a hook and a run id. The Audit section shows badges today; four verdicts and 240 rows of paging are new.</li>
+        <li><b>The audit line carries the session, not the model.</b> <code>session_id</code>, <code>hook</code>, <code>denied</code>, <code>path</code>, <code>pid</code>, <code>ts</code> and <code>tool</code> are already written per event, so the session on each row is real today. Model and thinking level are not in the event: they have to be joined server-side from the session's <code>model_change</code> and <code>thinking_level_change</code> entries at the event's timestamp.</li>
         <li>Credential state per provider (<code>oauth_status</code>, <code>credential_kind</code>, <code>cached_model_count</code>) is on the wire. A plan name and the health line next to it would have to be stored and sent.</li>
       </ul>
     </div>
