@@ -44,6 +44,11 @@ Every page ends with a states strip (blocked save, empty accounts, expired token
 similar) and a three-column caption: what changes, what data it needs, what is still
 open.
 
+Card titles carry the icon of the thing they configure — Filesystem, Network, Command
+limits, Host access, Startup, Notifications, Sound — and data cards (charts, tables,
+account cards, rate sheets) keep a plain title. The rule is the same in all three
+directions, so a card does not change its treatment when it changes direction.
+
 ## What the mockups assume about data
 
 The screens are drawn against protocol types that exist, with three gaps marked.
@@ -104,16 +109,18 @@ totals on `DailyUsage`.
 
 - `python3 docs/mockups/settings/check.py` — tag balance, duplicate ids, one pane per nav
   item, one panel per tab, sheet triggers and closers, `data-spy` resolving to an id,
-  and every class in the markup defined in `app.css`. All four pages pass.
+  every `data-ic` naming an icon that exists in `app.js`, and every class in the markup
+  defined in `app.css`. All four pages pass. A planted typo (`data-ic="zapp"`) fails it.
 - Permissions and network were rendered in a browser after review, with `app.css`
   inlined, which is how the clipped cards and the mixed row alignment were found. Those
   two faults came from the kit, so the fix is in `app.css` and every page inherits it.
 - The numbers are shared across pages by hand: accounts total $24.22 this month and $2.41
   today, the five model rows sum to the 8.4M input tokens on the tiles, and the account
   shares in the by-account table are those totals divided by $24.22.
-- Not rendered in a browser during the build (the session had no display): layout and
-  colour were checked against the running app's geometry and against
-  `docs/mockups/left-panel`, whose kit this one copies. Open the pages locally to review.
+- No page has been opened at full fidelity: the build session has no display, the
+  embedded browser blocks `file://`, and a local HTTP server cannot bind a port. The
+  render checks above ran on reduced pages with `app.css` inlined and the system font,
+  which verifies layout but not Geist, Nord or the full page height. Open them locally.
 
 ## Open questions for the review
 

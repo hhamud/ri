@@ -5,7 +5,8 @@ usage: python3 docs/mockups/settings/check.py [dir]
 
 Per .html file: tag balance (SVG subtrees aside), duplicate ids, one pane per nav
 item, one panel per tab, sheets wired to a trigger and a closer, every data-spy
-resolving to an element id, and every class used defined in app.css.
+resolving to an element id, every data-ic naming an icon in app.js, and every
+class used defined in app.css.
 """
 
 import re
@@ -38,6 +39,15 @@ def main() -> int:
     directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
     css = (directory / "app.css").read_text(encoding="utf-8")
     defined = set(re.findall(r"\.(-?[_a-zA-Z][\w-]*)", css))
+    icons = set(
+        re.findall(
+            r'^\s{2}"?([a-z][a-z0-9-]*)"?\s*:\s*[\'"`]<',
+            (directory / "app.js").read_text(encoding="utf-8"),
+            re.M,
+        )
+    )
+    if len(icons) < 20:
+        raise SystemExit(f"parsed only {len(icons)} icons out of app.js")
     failures = 0
 
     def fail(name: str, message: str) -> None:
@@ -101,6 +111,9 @@ def main() -> int:
         for spy in set(re.findall(r'data-spy="([^"]+)"', body)):
             if spy not in seen:
                 fail(name, f'data-spy="{spy}" has no element id')
+
+        for ic in sorted(set(re.findall(r'data-ic="([^"]+)"', body)) - icons):
+            fail(name, f'data-ic="{ic}" is not an icon in app.js')
 
         classes: set[str] = set()
         for value in re.findall(r'\sclass="([^"]*)"', body):
