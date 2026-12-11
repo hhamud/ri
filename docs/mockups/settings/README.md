@@ -11,10 +11,11 @@ open docs/mockups/settings/all.html     # tour: rail of every screen, one previe
 open docs/mockups/settings/index.html   # overview of the three directions
 ```
 
-`all.html` is the review harness: a rail down the left listing all 28 screens — the
-overview, A's eight panes, B's eight tabs, C's eleven sections — and the chosen screen in
-a frame beside it, so switching between directions does not lose your place. It is a
-frame around the same files, not a fourth mockup; each screen also stands alone.
+`all.html` is the review harness: a rail down the left listing all 32 screens — the
+overview, today's four settings sections, A's eight panes, B's eight tabs, C's eleven
+sections — and the chosen screen in a frame beside it, so switching between directions
+does not lose your place. It is a frame around the same files, not a fifth mockup; each
+screen also stands alone.
 
 Every screen has an address, so you can link straight to one from a review comment:
 `variant-a.html#pane-costs`, `variant-b.html#tab-notifications`,
@@ -31,6 +32,18 @@ refuses `file://` fonts.
 The geometry is the app's: a 1180×760 page inside a 58px title bar, the colours from
 `theme/mod.rs`, the same 6px status dots and 5% accent wash. A reviewer can put the
 window next to the running desktop and see the same shapes.
+
+## The baseline
+
+`original.html` is settings as it ships today, drawn from `views/settings.rs` and
+`views/settings/widgets.rs` at the same geometry and with the same kit, so the three
+directions can be compared against the thing they replace rather than against a
+paragraph. It is the one page here that is not a proposal: a 180px nav of four sections
+(`General`, `Development`, `AI Providers`, `Audit`), eleven cards, per-section drafts, and
+`Save and connect`, `Save key`, `Save development settings` and `Save changes` in four
+different places. Every user-visible string is one the source renders; the sample data —
+paths, model ids, connection names, audit hooks — is invented, because the page needs
+something to draw.
 
 ## The three directions
 

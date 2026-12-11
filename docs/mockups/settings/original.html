@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings as it ships today</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  /* Today's nav is 180px wide and has no icons or group labels (views/settings.rs). */
+  .snav.today { width: 180px; }
+  .snav.today .snav-item { justify-content: space-between; }
+  .snav.today .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); flex: 0 0 auto; }
+  /* Pieces the shipped page has and the kit has no class for. */
+  .foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; }
+  .ltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .ltile {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--card);
+    padding: 10px 11px;
+    min-width: 0;
+    cursor: pointer;
+    font: inherit;
+    color: var(--fg);
+    text-align: left;
+  }
+  .ltile.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  .ltile .ln { font-size: 12px; font-weight: 500; }
+  .ltile .ld { margin-top: 2px; font-size: 11px; color: var(--muted-fg); }
+  .ltile.on .ld { color: color-mix(in srgb, var(--brand-fg) 78%, transparent); }
+
+  .rule {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--subtle);
+    font-size: 11.5px;
+  }
+  .rule .p { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule .m { font-size: 11px; color: var(--muted-fg); }
+  .rwx { display: inline-flex; gap: 2px; }
+  .rwx span {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted-fg);
+    background: var(--card);
+  }
+  .rwx span.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  .rwx span.off { background: var(--subtle); color: var(--faint); }
+
+  .scut {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--card);
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--fg);
+    cursor: pointer;
+    text-align: left;
+  }
+  .scut .ic { color: var(--muted-fg); }
+  .scut .sp { flex: 1; }
+  .scut .ar { color: var(--faint); }
+
+  .signin { display: flex; flex-wrap: wrap; gap: 6px; }
+  .signin button { height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
+  .signin button.on { background: var(--accent); border-color: var(--brand); }
+  .conn { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .conn .n { font-size: 12px; font-weight: 500; }
+  .conn .u, .conn .s { font-size: 11px; color: var(--muted-fg); }
+  .conn .acts { display: flex; gap: 4px; margin-top: 2px; }
+  .remove-confirm { border: 1px solid var(--destructive); border-radius: 8px; padding: 10px 11px; font-size: 11.5px; margin-top: 8px; }
+  .remove-confirm .ft { display: flex; gap: 6px; margin-top: 8px; }
+
+  .caption.wide h3 { margin: 2px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--page-fg); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign · mockups</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html">Overview</a>
+      <a href="original.html" aria-current="page">Original</a>
+      <a href="variant-a.html">A · Index</a>
+      <a href="variant-b.html">B · Accounts first</a>
+      <a href="variant-c.html">C · One page</a>
+      <a href="all.html">Tour</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <h1 class="page-title">Original — settings as it ships today</h1>
+  <p class="page-sub">The baseline the three directions are measured against, drawn from <code>views/settings.rs</code> and <code>views/settings/widgets.rs</code> at the same geometry and with the same kit: a 180px nav of four sections, one scroll of cards per section, per-section drafts, and a save bar that only exists while something is dirty. Every string on the screen is one the source renders.</p>
+
+  <div class="window dirty">
+    <div class="wbar">
+      <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+      <div class="wtitle">Settings</div>
+      <div class="wstatus"><span class="sd on"></span>connected</div>
+    </div>
+    <div class="shell">
+
+      <nav class="snav today">
+        <button class="snav-item" data-pane="general" aria-current="true">General</button>
+        <button class="snav-item" data-pane="development">Development</button>
+        <button class="snav-item" data-pane="providers">AI Providers</button>
+        <button class="snav-item" data-pane="audit">Audit<span class="dot"></span></button>
+      </nav>
+
+      <!-- General ------------------------------------------------------ -->
+      <div class="spane" data-pane-id="general" data-pane-initial="general">
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">General</div>
+            <div class="pane-desc">Four sections in the nav. A section is one scroll of cards; this one has five.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Connection</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Current backend</div></div>
+                <div class="cctl"><span class="mono">http://127.0.0.1:7360</span></div>
+              </div>
+              <div class="note-line">Choose a local server or a remote gateway. The address is saved on this machine and used the next time you open ri.</div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Auth token</div></div>
+                <div class="cctl"><span class="mono">Stored on this machine</span></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Status</div></div>
+                <div class="cctl"><span class="mono">connected</span></div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Backend URL</div>
+                  <div class="field"><input type="text" value="http://127.0.0.1:7360" aria-label="Backend URL"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Auth token</div>
+                  <div class="field"><input type="text" placeholder="Auth token" aria-label="Auth token"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Save and connect</button>
+                <button class="btn ghost">Reconnect</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Web search</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Serper key</div></div>
+                <div class="cctl"><span class="mono">Stored on the server</span></div>
+              </div>
+              <div class="note-line">web_search reaches Google results through Serper. The key is held by the server and never enters a caged session, so the model can search without holding the credential. Saving and clearing both take effect on the next call, with no restart.</div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Serper API key</div>
+                  <div class="field"><input type="text" placeholder="Serper API key" aria-label="Serper API key"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Save key</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">General</div></div>
+            </div>
+            <div class="cbody">
+              <div class="stack">
+                <div class="clabel">Default Model</div>
+                <div class="stack tight">
+                  <button class="scut"><span class="mono">anthropic / claude-sonet-4-5</span><span class="sp"></span><span class="tag ok">selected</span></button>
+                  <button class="scut"><span class="mono">openai / gpt-5-1-codex</span></button>
+                  <button class="scut"><span class="mono">anthropic / claude-opus-4-1</span></button>
+                  <button class="scut"><span class="mono">xai / grok-4</span></button>
+                </div>
+              </div>
+              <div class="hr"></div>
+              <div class="stack">
+                <div class="clabel">Default Thinking Level</div>
+                <div class="ltiles">
+                  <button class="ltile"><div class="ln">None</div><div class="ld">No reasoning.</div></button>
+                  <button class="ltile"><div class="ln">Minimal</div><div class="ld">Fastest reasoning tier.</div></button>
+                  <button class="ltile"><div class="ln">Low</div><div class="ld">Faster responses, less reasoning.</div></button>
+                  <button class="ltile"><div class="ln">Med</div><div class="ld">Balanced quality and speed.</div></button>
+                  <button class="ltile on"><div class="ln">High</div><div class="ld">Deeper reasoning, slower.</div></button>
+                  <button class="ltile"><div class="ln">Max</div><div class="ld">Highest reasoning depth.</div></button>
+                </div>
+              </div>
+              <div class="hr"></div>
+              <div class="stack">
+                <div class="clabel">Session Net Posture</div>
+                <div class="ltiles">
+                  <button class="ltile"><div class="ln">Hermetic</div><div class="ld">No network at all (cached uv tools only).</div></button>
+                  <button class="ltile on"><div class="ln">Public</div><div class="ld">Internet reachable; uvx self-provisioning works.</div></button>
+                  <button class="ltile"><div class="ln">Allowlist</div><div class="ld">Only explicitly allowed hosts.</div></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Notifications</div></div>
+            </div>
+            <div class="cbody">
+              <div class="switch-row">
+                <div class="clabel">Ping when a session finishes</div>
+                <div class="seg"><button aria-pressed="false">Off</button><button aria-pressed="true">On</button></div>
+              </div>
+              <div class="note-line">Plays the system alert sound on this computer when a turn ends and the session is waiting on you. Device-local, so it follows this window rather than the server: it does not change your system sound settings.</div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Workspace Shortcuts</div></div>
+            </div>
+            <div class="cbody">
+              <div class="stack tight">
+                <button class="scut"><span class="ic" data-ic="bar-chart-3" data-size="14"></span>Usage &amp; Costs<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+                <button class="scut"><span class="ic" data-ic="shield-check" data-size="14"></span>Limits<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+                <button class="scut"><span class="ic" data-ic="folder-open" data-size="14"></span>Files<span class="sp"></span><span class="ic ar" data-ic="arrow-up-right" data-size="13"></span></button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Development -------------------------------------------------- -->
+      <div class="spane" data-pane-id="development" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">Development</div>
+            <div class="pane-desc">Five cards and one save button, at the very bottom of the scroll.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Filesystem permissions</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Extra read, write and execute grants for new sessions. A rule with every mode off denies the path. Built-in denies for credentials, protected paths and other sessions always win.</div>
+              <div class="stack tight">
+                <div class="rule">
+                  <span class="p">/srv/data</span>
+                  <span class="rwx"><span class="on">R</span><span class="on">W</span><span class="on">X</span></span>
+                  <span class="m">rwx</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+                <div class="rule">
+                  <span class="p">/home/me/projects</span>
+                  <span class="rwx"><span class="on">R</span><span class="on">W</span><span class="off">X</span></span>
+                  <span class="m">rw</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+                <div class="rule">
+                  <span class="p">/etc/hosts</span>
+                  <span class="rwx"><span class="on">R</span><span class="off">W</span><span class="off">X</span></span>
+                  <span class="m">r</span>
+                  <button class="btn ghost sm">Remove</button>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Add a path</div>
+                  <div class="field"><input type="text" placeholder="/srv/data" aria-label="Add a path"></div>
+                </div>
+              </div>
+              <div class="foot">
+                <button class="btn primary">Add read rule</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Network</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Allowed destinations (CIDRs or addresses, comma separated)</div>
+                  <div class="field"><input type="text" placeholder="10.0.0.0/8, 192.168.1.0/24" aria-label="Allowed destinations"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">DNS resolvers (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="127.0.0.53" aria-label="DNS resolvers"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Paths and limits</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Shared executable directories (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="/usr, /bin, /opt/toolchain" aria-label="Shared executable directories"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Protected paths (comma separated)</div>
+                  <div class="field"><input type="text" placeholder="/srv/secrets, /home/me/.ssh" aria-label="Protected paths"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Process limit for a session</div>
+                  <div class="field"><input type="text" placeholder="256" aria-label="Process limit"></div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Default command timeout in seconds</div>
+                  <div class="field"><input type="text" placeholder="120" aria-label="Command timeout"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Host access &amp; Full Computer mode</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Allow individual sessions to opt out of the workspace cage and run commands directly on this computer. Sessions always start caged unless you explicitly unlock them or start a Full Computer session. Every host-mode command is written to the audit log.</div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Allow Full Computer sessions:</div></div>
+                <div class="cctl"><div class="seg"><button aria-pressed="true">Disabled</button><button aria-pressed="false">Allowed</button></div></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Default to Credential Guard:</div></div>
+                <div class="cctl"><div class="seg"><button aria-pressed="true">On (protects ~/.ssh &amp; Keychains)</button><button aria-pressed="false">Off</button></div></div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Auto-expire Full Computer after idle (minutes, blank or 0 = never)</div>
+                  <div class="field"><input type="text" placeholder="30" aria-label="Auto-expire Full Computer after idle"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Session loopback</div></div>
+            </div>
+            <div class="cbody">
+              <div class="note-line">Allow a session to connect to TCP listeners it created itself (local dev servers and tests). Host services and other sessions stay unreachable.</div>
+              <div class="crow wide">
+                <div class="cctl start"><div class="seg"><button aria-pressed="true">Blocked</button><button aria-pressed="false">Allowed</button></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="foot">
+            <button class="btn primary">Save development settings</button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- AI Providers -------------------------------------------------- -->
+      <div class="spane" data-pane-id="providers" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">AI Providers</div>
+            <div class="pane-desc">Not wrapped in a card: a sign-in block and a connection list, straight on the page.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="stack">
+            <div class="ctitle">Connect an AI provider</div>
+            <div class="signin">
+              <button>Sign in with OpenAI</button>
+              <button>Sign in with Grok</button>
+              <button class="on">Custom</button>
+            </div>
+            <div class="note-line">Connect any OpenAI-compatible API. Enter its base URL and an API key if it needs one. Models are discovered automatically.</div>
+            <div class="grid2">
+              <div class="field-block">
+                <div class="clabel">Connection name</div>
+                <div class="field"><input type="text" placeholder="Connection name" aria-label="Connection name"></div>
+              </div>
+              <div class="field-block">
+                <div class="clabel">API URL</div>
+                <div class="field"><input type="text" placeholder="https://api.example.com/v1" aria-label="API URL"></div>
+              </div>
+            </div>
+            <div class="field-block">
+              <div class="clabel">API key (optional)</div>
+              <div class="field"><input type="text" placeholder="API key (optional)" aria-label="API key"></div>
+            </div>
+            <div class="foot">
+              <button class="btn primary">Save connection</button>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="ctitle">Your connections</div>
+            <div class="field"><input type="text" placeholder="Search connections" aria-label="Search connections"></div>
+            <div class="conn">
+              <div class="n">Anthropic</div>
+              <div class="u">https://api.anthropic.com</div>
+              <div class="s">Signed in · 12 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="conn">
+              <div class="n">OpenAI</div>
+              <div class="u">https://api.openai.com/v1</div>
+              <div class="s">Session expiring · 9 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="conn">
+              <div class="n">Grok</div>
+              <div class="u">https://api.x.ai/v1</div>
+              <div class="s">No saved credential · 0 models</div>
+              <div class="acts">
+                <button class="btn sm">Edit</button>
+                <button class="btn sm">Refresh models</button>
+                <button class="btn sm">Remove</button>
+              </div>
+            </div>
+            <div class="remove-confirm">
+              Remove Grok? Its saved credential will be removed.
+              <div class="ft">
+                <button class="btn sm">Cancel</button>
+                <button class="btn sm">Remove connection</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Audit --------------------------------------------------------- -->
+      <div class="spane" data-pane-id="audit" hidden>
+        <div class="pane-head">
+          <div class="titles">
+            <div class="pane-title">Audit</div>
+            <div class="pane-desc">The last 40 decisions, as pills. No filter, no search, no export, no timestamps.</div>
+          </div>
+        </div>
+        <div class="pane-body narrow">
+
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Audit</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Net posture</div></div>
+                <div class="cctl"><span class="mono">public</span></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Full Computer mode</div></div>
+                <div class="cctl"><span class="mono">Disabled</span></div>
+              </div>
+            </div>
+            <div class="tbl">
+              <div class="ev"><span class="chip err mono">DENIED</span><span class="hook">fs_write</span><span class="path">/home/me/.ssh/id_ed25519</span></div>
+              <div class="ev"><span class="chip warn mono">GUARDED</span><span class="hook">host_guarded</span><span class="path">/usr/bin/git status</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">net_connect</span><span class="path">api.anthropic.com:443</span></div>
+              <div class="ev"><span class="chip err mono">UNRESTRICTED</span><span class="hook">host_unrestricted</span><span class="path">/Users/me/projects/ri</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">fs_read</span><span class="path">/srv/data/report.csv</span></div>
+              <div class="ev"><span class="chip err mono">DENIED</span><span class="hook">net_connect</span><span class="path">169.254.169.254:80</span></div>
+              <div class="ev"><span class="chip ok mono">ALLOWED</span><span class="hook">exec</span><span class="path">cargo test -p ri-server</span></div>
+              <div class="ev"><span class="chip warn mono">GUARDED</span><span class="hook">host_guarded</span><span class="path">/usr/bin/env python3 -V</span></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <div class="savebar">
+      <span class="msg">2 unsaved changes</span>
+      <span class="where">· Development also unsaved</span>
+      <span class="spacer"></span>
+      <button class="btn sm ghost">Discard</button>
+      <button class="btn sm primary">Save changes</button>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Original — what the three directions are changing</h2>
+    <div>
+      <h3>What it is today</h3>
+      <ul>
+        <li><b>Four sections in a 180px nav.</b> <code>General</code>, <code>Development</code>, <code>AI Providers</code>, <code>Audit</code>. Each section is one scroll of cards and the section name is printed twice — once in the nav, once as the body heading.</li>
+        <li><b>Eleven cards in total.</b> Five under General, five under Development, one under Audit; AI Providers is two blocks with no card around them.</li>
+        <li><b>Two save models side by side.</b> Thirteen draft fields are dirty-tracked per section and the page-level bar appears only while a section is dirty; model, thinking level, net posture, the ping and the cage rules save the moment you click them.</li>
+        <li><b>Three save buttons, in three places.</b> <code>Save and connect</code> and <code>Save key</code> sit inside their cards, <code>Save development settings</code> sits alone below five cards, and the shared <code>Save changes</code> bar is the only one that spans the page.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it cannot show</h3>
+      <ul>
+        <li><b>No money.</b> <code>Usage</code> and <code>Limits</code> are separate pages, reached through the Workspace Shortcuts card in General. Nothing in settings knows what a token cost.</li>
+        <li><b>No account identity.</b> A connection is a name, a URL, a credential status and a model count. No email, no plan, no renewal date, no spend per account.</li>
+        <li><b>No expiry, only a string.</b> <code>Signed in</code>, <code>Session expiring</code>, <code>Sign in again</code> — the audit of credential health the mockups draw as days and hours does not exist on the wire.</li>
+        <li><b>No search, filter or export</b> anywhere: not in the audit list, not in the connection list beyond a name-and-URL match, not across sections.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What the directions change</h3>
+      <ul>
+        <li><b>A</b> keeps the four-section shape and rebuilds the index: eight pages in four groups, each carrying its number, money as a page, one dirty state for the whole page.</li>
+        <li><b>B</b> opens on a dashboard and treats an account as an object with a sheet — credential, models, rates, windows, removal — behind a tab row of eight.</li>
+        <li><b>C</b> deletes the nav: one scroll of eleven sections with a search field and a minimap, which is the smallest diff against this page's single render path.</li>
+        <li>All three flatten the three save buttons into one bar, and all three draw the audit list with a filter, a count and an export.</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>
