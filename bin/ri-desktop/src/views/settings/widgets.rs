@@ -1,210 +1,220 @@
 use super::*;
-use crate::callbacks::{
-    CageRuleHandler, ClickHandler, CompletionPingHandler, IndexHandler, NetPostureHandler,
-    ThinkingHandler,
-};
-use crate::state::CompletionPing;
+use crate::callbacks::{CageRuleHandler, ClickHandler, IndexHandler};
 use std::rc::Rc;
 
-pub(super) fn thinking_grid(
-    theme: Theme,
-    current: ThinkingLevel,
-    on_select: ThinkingHandler,
-) -> impl IntoElement {
-    let levels = [
-        (ThinkingLevel::None, "None", "No reasoning."),
-        (ThinkingLevel::Minimal, "Minimal", "Fastest reasoning tier."),
-        (
-            ThinkingLevel::Low,
-            "Low",
-            "Faster responses, less reasoning.",
-        ),
-        (ThinkingLevel::Medium, "Med", "Balanced quality and speed."),
-        (ThinkingLevel::High, "High", "Deeper reasoning, slower."),
-        (ThinkingLevel::Max, "Max", "Highest reasoning depth."),
-    ];
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_2()
-        .children(levels.into_iter().map(move |(level, label, desc)| {
-            let selected = level == current;
-            let on_select = on_select.clone();
-            div()
-                .id(format!("set-think-{}", level.as_str()))
-                .w(px_col())
-                .p_3()
-                .rounded_lg()
-                .bg(if selected { theme.primary } else { theme.card })
-                .border_1()
-                .border_color(if selected {
-                    theme.primary
-                } else {
-                    theme.border
-                })
-                .cursor_pointer()
-                .on_click(move |e, w, cx| on_select(level, e, w, cx))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if selected {
-                            theme.primary_foreground
-                        } else {
-                            theme.foreground
-                        })
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(if selected {
-                            theme.primary_foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .child(desc),
-                )
-        }))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tone {
+    Neutral,
+    Ok,
+    Warn,
+    Danger,
+    Info,
 }
 
-pub(super) fn px_col() -> gpui::Pixels {
-    gpui::px(160.)
+impl Tone {
+    fn color(self, theme: Theme) -> gpui::Rgba {
+        match self {
+            Tone::Neutral => theme.muted_foreground,
+            Tone::Ok => theme.success,
+            Tone::Warn => theme.warning,
+            Tone::Danger => theme.destructive,
+            Tone::Info => theme.info,
+        }
+    }
+
+    fn wash(self, theme: Theme) -> gpui::Rgba {
+        self.color(theme).opacity(0.14)
+    }
 }
 
-pub(super) fn posture_grid(
-    theme: Theme,
-    current: NetPosture,
-    on_select: NetPostureHandler,
-) -> impl IntoElement {
-    let items = [
-        (
-            NetPosture::Hermetic,
-            "Hermetic",
-            "No network at all (cached uv tools only).",
-        ),
-        (
-            NetPosture::Public,
-            "Public",
-            "Internet reachable; uvx self-provisioning works.",
-        ),
-        (
-            NetPosture::Allowlist,
-            "Allowlist",
-            "Only explicitly allowed hosts.",
-        ),
-    ];
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_2()
-        .children(items.into_iter().map(move |(posture, label, desc)| {
-            let selected = posture == current;
-            let on_select = on_select.clone();
-            div()
-                .id(format!("set-posture-{}", posture.as_str()))
-                .flex_1()
-                .p_3()
-                .rounded_lg()
-                .bg(if selected { theme.primary } else { theme.card })
-                .border_1()
-                .border_color(if selected {
-                    theme.primary
-                } else {
-                    theme.border
-                })
-                .cursor_pointer()
-                .on_click(move |e, w, cx| on_select(posture, e, w, cx))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if selected {
-                            theme.primary_foreground
-                        } else {
-                            theme.foreground
-                        })
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(if selected {
-                            theme.primary_foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .child(desc),
-                )
-        }))
-}
-
-pub(super) fn heading(theme: Theme, text: &'static str) -> impl IntoElement {
-    div()
-        .font_family(FONT_SANS)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.foreground)
-        .text_lg()
-        .child(text)
-}
-
-pub(super) fn card(
+pub(super) fn pane_head(
     theme: Theme,
     title: &'static str,
+    desc: &'static str,
+    acts: impl IntoElement,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_4()
+        .px_6()
+        .py_4()
+        .border_b_1()
+        .border_color(theme.border)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(desc),
+                ),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(acts),
+        )
+}
+
+pub(super) fn setcard(
+    theme: Theme,
+    icon: Icon,
+    title: &'static str,
+    hint: &'static str,
     build: impl FnOnce(gpui::Div) -> gpui::Div,
 ) -> impl IntoElement {
-    let inner = div().flex().flex_col().gap_2();
+    let body = div().flex().flex_col().px_4().pb_3();
     div()
-        .p_4()
+        .w_full()
+        .min_w_0()
         .rounded_lg()
         .border_1()
         .border_color(theme.border)
         .bg(theme.card)
         .flex()
         .flex_col()
-        .gap_3()
         .child(
             div()
-                .font_family(FONT_SANS)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.card_foreground)
-                .child(title),
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .pt_3()
+                .pb_2()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(icon_at(icon, 13., theme.faint))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .font_family(FONT_SANS)
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.card_foreground)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(hint),
+                        ),
+                ),
         )
-        .child(build(inner))
+        .child(build(body))
 }
 
-pub(super) fn row(theme: Theme, k: impl Into<String>, v: impl Into<String>) -> impl IntoElement {
+pub(super) fn crow(
+    theme: Theme,
+    label: impl Into<String>,
+    desc: Option<String>,
+    control: impl IntoElement,
+) -> impl IntoElement {
     div()
         .flex()
-        .justify_between()
+        .items_center()
         .gap_4()
-        .child(
-            div()
-                .font_family(FONT_SANS)
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(k.into()),
-        )
+        .py_2()
+        .border_b_1()
+        .border_color(theme.border.opacity(0.6))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .font_family(FONT_MONO)
-                .text_sm()
-                .text_color(theme.foreground)
-                .child(v.into()),
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_sm()
+                        .text_color(theme.foreground)
+                        .child(label.into()),
+                )
+                .when_some(desc, |el, desc| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(desc),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(control),
         )
 }
 
-pub(super) fn labeled(
+pub(super) fn crow_wide(
     theme: Theme,
     label: &'static str,
-    field: impl IntoElement,
+    control: impl IntoElement,
 ) -> impl IntoElement {
     div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .py_2()
+        .border_b_1()
+        .border_color(theme.border.opacity(0.6))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(control),
+        )
+}
+
+pub(super) fn tile(
+    theme: Theme,
+    key: &'static str,
+    value: String,
+    detail: String,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .p_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.card)
         .flex()
         .flex_col()
         .gap_1()
@@ -212,9 +222,124 @@ pub(super) fn labeled(
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(label),
+                .child(key),
         )
-        .child(field)
+        .child(
+            div()
+                .font_family(FONT_SANS)
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(value),
+        )
+        .child(div().text_xs().text_color(theme.faint).child(detail))
+}
+
+pub(super) fn chip(theme: Theme, label: impl Into<String>, tone: Tone) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(px(4.))
+        .bg(tone.wash(theme))
+        .font_family(FONT_SANS)
+        .text_size(px(11.))
+        .text_color(tone.color(theme))
+        .child(label.into())
+}
+
+pub(super) fn meter(theme: Theme, ratio: Option<f32>, width: f32, tone: Tone) -> impl IntoElement {
+    let fill = ratio.unwrap_or(0.0).clamp(0.0, 1.0);
+    let color = tone.color(theme);
+    div()
+        .w(px(width))
+        .h(px(4.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(theme.border)
+        .when(fill > 0.0, move |el| {
+            el.child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(fill))
+                    .rounded_full()
+                    .bg(color),
+            )
+        })
+}
+
+pub(super) fn note_line(theme: Theme, icon: Icon, text: impl Into<String>) -> impl IntoElement {
+    div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .py_2()
+        .child(icon_at(icon, 12., theme.faint))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(text.into()),
+        )
+}
+
+pub(super) fn seg_button(
+    theme: Theme,
+    id: impl Into<gpui::SharedString>,
+    label: impl Into<String>,
+    selected: bool,
+    on_click: ClickHandler,
+) -> impl IntoElement {
+    let selector: gpui::SharedString = id.into();
+    div()
+        .id(selector.clone())
+        .debug_selector({
+            let selector = selector.clone();
+            move || selector.to_string()
+        })
+        .px_2()
+        .py_1()
+        .rounded(px(4.))
+        .bg(if selected { theme.primary } else { theme.card })
+        .border_1()
+        .border_color(if selected {
+            theme.primary
+        } else {
+            theme.border
+        })
+        .text_color(if selected {
+            theme.primary_foreground
+        } else {
+            theme.foreground
+        })
+        .text_xs()
+        .cursor_pointer()
+        .on_click(move |e, w, cx| on_click(e, w, cx))
+        .child(label.into())
+}
+
+pub(super) fn table_head(
+    theme: Theme,
+    cols: impl IntoIterator<Item = &'static str>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .border_b_1()
+        .border_color(theme.border)
+        .children(cols.into_iter().map(|col| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(col)
+        }))
 }
 
 pub(super) fn primary_btn(
@@ -265,12 +390,14 @@ pub(super) fn labeled_checked(
         .flex()
         .flex_col()
         .gap_1()
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(label),
-        )
+        .when(!label.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(label),
+            )
+        })
         .child(input)
         .when_some(problem, move |el, problem| {
             el.child(
@@ -306,116 +433,6 @@ pub(super) fn ghost(
         .hover(|s| s.bg(theme.accent).text_color(theme.foreground))
         .on_click(move |e, w, cx| on_click(e, w, cx))
         .child(label)
-}
-
-pub(super) fn shortcut_row(
-    theme: Theme,
-    id: &'static str,
-    kind: Icon,
-    label: &'static str,
-    on_click: ClickHandler,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .w_full()
-        .px_4()
-        .py_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(theme.border.opacity(0.4))
-        .flex()
-        .items_center()
-        .justify_between()
-        .text_sm()
-        .text_color(theme.foreground)
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.accent))
-        .on_click(move |e, w, cx| on_click(e, w, cx))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(icon_at(kind, ICON_MD, theme.muted_foreground))
-                .child(label),
-        )
-        .child(icon_at(Icon::ArrowUpRight, ICON_MD, theme.muted_foreground))
-}
-
-pub(super) fn completion_ping_switch(
-    theme: Theme,
-    current: CompletionPing,
-    on_change: CompletionPingHandler,
-) -> impl IntoElement {
-    div()
-        .id("completion-ping")
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_4()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .text_color(theme.foreground)
-                        .child("Ping when a session finishes"),
-                )
-                .child(
-                    div().flex().flex_shrink_0().gap_1().children(
-                        [(CompletionPing::Off, "Off"), (CompletionPing::On, "On")]
-                            .into_iter()
-                            .map(|(state, name)| {
-                                let selected = state == current;
-                                let on_change = on_change.clone();
-                                let selector = format!("completion-ping-{}", name.to_lowercase());
-                                div()
-                                    .id(selector.clone())
-                                    .debug_selector({
-                                        let selector = selector.clone();
-                                        move || selector.clone()
-                                    })
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(if selected { theme.primary } else { theme.card })
-                                    .border_1()
-                                    .border_color(if selected {
-                                        theme.primary
-                                    } else {
-                                        theme.border
-                                    })
-                                    .text_color(if selected {
-                                        theme.primary_foreground
-                                    } else {
-                                        theme.foreground
-                                    })
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .on_click(move |e, w, cx| on_change(state, e, w, cx))
-                                    .child(name)
-                            }),
-                    ),
-                ),
-        )
-        .child(div().text_xs().text_color(theme.muted_foreground).child(
-            "Plays the system alert sound on this computer when a turn ends and \
-                     the session is waiting on you. Device-local, so it follows this \
-                     window rather than the server: it does not change your system \
-                     sound settings.",
-        ))
-}
-
-pub(super) fn muted(theme: Theme, text: &'static str) -> impl IntoElement {
-    div()
-        .text_sm()
-        .text_color(theme.muted_foreground)
-        .child(text)
 }
 
 pub(super) fn cage_rule_row(

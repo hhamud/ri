@@ -396,7 +396,7 @@ impl RiApp {
         let refresh_cage_inputs = matches!(
             &action,
             ChatAction::SetSettingsSection {
-                section: SettingsSection::Development
+                section: SettingsSection::Machine
             }
         );
         self.state = apply_action(std::mem::take(&mut self.state), action);
@@ -405,7 +405,7 @@ impl RiApp {
         } else if refresh_cage_inputs {
             let draft = self.settings_draft(cx);
             if draft
-                .dirty_in(crate::state::SettingsSection::Development)
+                .dirty_in(crate::state::SettingsSection::Machine)
                 .is_empty()
             {
                 let settings = self.state.cage_policy.clone();

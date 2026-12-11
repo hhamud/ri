@@ -236,7 +236,7 @@ impl RiApp {
                     .update(cx, |input, cx| input.clear(cx));
                 self.state.connection_error = None;
             }
-            SettingsSection::Development => {
+            SettingsSection::Machine => {
                 self.fill_cage_inputs(&policy, cx);
                 self.dispatch(
                     ChatAction::SetCageSettings {
@@ -253,7 +253,10 @@ impl RiApp {
                 );
                 self.dispatch(ChatAction::SetCageNotice { notice: None }, cx);
             }
-            SettingsSection::Providers | SettingsSection::Audit => {}
+            SettingsSection::Accounts
+            | SettingsSection::Costs
+            | SettingsSection::Notifications
+            | SettingsSection::Audit => {}
         }
         self.dispatch(ChatAction::DiscardSettings, cx);
     }
@@ -276,8 +279,11 @@ impl RiApp {
                     self.save_serper_key(cx);
                 }
             }
-            SettingsSection::Development => self.save_cage_settings(cx),
-            SettingsSection::Providers | SettingsSection::Audit => {}
+            SettingsSection::Machine => self.save_cage_settings(cx),
+            SettingsSection::Accounts
+            | SettingsSection::Costs
+            | SettingsSection::Notifications
+            | SettingsSection::Audit => {}
         }
     }
 
@@ -379,7 +385,7 @@ impl RiApp {
             settings: settings.clone(),
         });
         self.dispatch(ChatAction::CageSettingsLoaded { settings }, cx);
-        self.settings_saved("Development settings saved", cx);
+        self.settings_saved("Machine settings saved", cx);
     }
 
     pub(super) fn fill_cage_inputs(

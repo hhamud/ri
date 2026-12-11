@@ -599,6 +599,8 @@ mod session_workspace_tests;
 #[cfg(feature = "visual-capture")]
 mod settings_draft_tests;
 #[cfg(feature = "visual-capture")]
+mod settings_sections_tests;
+#[cfg(feature = "visual-capture")]
 mod skill_palette_tests;
 #[cfg(feature = "visual-capture")]
 mod ssh_workspace_tests;

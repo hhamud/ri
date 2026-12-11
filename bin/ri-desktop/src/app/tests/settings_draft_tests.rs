@@ -90,8 +90,8 @@ fn a_clean_page_has_no_dot_and_no_footer(cx: &mut TestAppContext) {
     go_settings(cx, &desktop);
 
     assert!(!mounted(cx, "settings-footer"));
-    assert!(!mounted(cx, "settings-dirty-General"));
-    assert!(!mounted(cx, "settings-dirty-Development"));
+    assert!(!mounted(cx, "settings-dirty-general"));
+    assert!(!mounted(cx, "settings-dirty-machine"));
     assert!(!mounted(cx, "settings-saved"));
 }
 
@@ -99,11 +99,12 @@ fn a_clean_page_has_no_dot_and_no_footer(cx: &mut TestAppContext) {
 fn an_edit_marks_its_section_and_the_footer_counts_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
+    click(cx, "nav-general");
 
     set_field(cx, &desktop, Field::BackendUrl, "http://127.0.0.1:9999");
-    assert!(mounted(cx, "settings-dirty-General"));
+    assert!(mounted(cx, "settings-dirty-general"));
     assert!(
-        !mounted(cx, "settings-dirty-Development"),
+        !mounted(cx, "settings-dirty-machine"),
         "a draft is one section's business"
     );
     assert!(mounted(cx, "settings-footer"));
@@ -127,6 +128,7 @@ fn an_edit_marks_its_section_and_the_footer_counts_it(cx: &mut TestAppContext) {
 fn an_invalid_field_disables_save_and_states_why(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
+    click(cx, "nav-general");
 
     set_field(cx, &desktop, Field::BackendUrl, "nope");
     assert!(mounted(cx, "settings-footer-blocker"));
@@ -153,14 +155,15 @@ fn an_invalid_field_disables_save_and_states_why(cx: &mut TestAppContext) {
 fn discard_restores_the_saved_value_and_clears_the_dot(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
+    click(cx, "nav-general");
     let saved = field_text(cx, &desktop, Field::BackendUrl);
 
     set_field(cx, &desktop, Field::BackendUrl, "http://127.0.0.1:9999");
-    assert!(mounted(cx, "settings-dirty-General"));
+    assert!(mounted(cx, "settings-dirty-general"));
 
     click(cx, "settings-discard");
     assert_eq!(field_text(cx, &desktop, Field::BackendUrl), saved);
-    assert!(!mounted(cx, "settings-dirty-General"));
+    assert!(!mounted(cx, "settings-dirty-general"));
     assert!(!mounted(cx, "settings-footer"));
     assert!(!state_of(cx, &desktop, |app| app
         .state
@@ -172,18 +175,18 @@ fn a_draft_survives_switching_sections(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
 
-    click(cx, "nav-Development");
+    click(cx, "nav-machine");
     set_field(cx, &desktop, Field::NetAllowlist, "10.0.0.0/8");
-    assert!(mounted(cx, "settings-dirty-Development"));
+    assert!(mounted(cx, "settings-dirty-machine"));
 
-    click(cx, "nav-Audit");
+    click(cx, "nav-audit");
     assert!(
         !mounted(cx, "settings-footer"),
         "the footer speaks for the section on screen"
     );
-    click(cx, "nav-Development");
+    click(cx, "nav-machine");
     assert_eq!(field_text(cx, &desktop, Field::NetAllowlist), "10.0.0.0/8");
-    assert!(mounted(cx, "settings-dirty-Development"));
+    assert!(mounted(cx, "settings-dirty-machine"));
     assert!(mounted(cx, "settings-footer"));
 }
 
@@ -191,7 +194,7 @@ fn a_draft_survives_switching_sections(cx: &mut TestAppContext) {
 fn cmd_s_saves_the_section_and_confirms_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     go_settings(cx, &desktop);
-    click(cx, "nav-Development");
+    click(cx, "nav-machine");
 
     set_field(cx, &desktop, Field::NetAllowlist, "10.0.0.0/8");
     desktop.transport.take_recorded();
@@ -208,7 +211,7 @@ fn cmd_s_saves_the_section_and_confirms_it(cx: &mut TestAppContext) {
         state_of(cx, &desktop, |app| app.state.settings_saved),
         "the footer confirms the save"
     );
-    assert!(!mounted(cx, "settings-dirty-Development"));
+    assert!(!mounted(cx, "settings-dirty-machine"));
     assert!(!mounted(cx, "settings-footer"));
     assert!(mounted(cx, "settings-saved"));
     assert_eq!(

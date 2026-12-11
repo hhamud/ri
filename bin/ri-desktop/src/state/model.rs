@@ -847,19 +847,78 @@ impl UsageTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
     #[default]
+    Accounts,
+    Costs,
     General,
-    Development,
-    Providers,
+    Notifications,
+    Machine,
     Audit,
 }
 
 impl SettingsSection {
+    pub const ALL: [SettingsSection; 6] = [
+        SettingsSection::Accounts,
+        SettingsSection::Costs,
+        SettingsSection::General,
+        SettingsSection::Notifications,
+        SettingsSection::Machine,
+        SettingsSection::Audit,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
+            SettingsSection::Accounts => "Accounts",
+            SettingsSection::Costs => "Costs & limits",
             SettingsSection::General => "General",
-            SettingsSection::Development => "Development",
-            SettingsSection::Providers => "AI Providers",
+            SettingsSection::Notifications => "Notifications",
+            SettingsSection::Machine => "Machine",
             SettingsSection::Audit => "Audit",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SettingsSection::Accounts => "accounts",
+            SettingsSection::Costs => "costs",
+            SettingsSection::General => "general",
+            SettingsSection::Notifications => "notifications",
+            SettingsSection::Machine => "machine",
+            SettingsSection::Audit => "audit",
+        }
+    }
+
+    pub fn selector(self) -> &'static str {
+        match self {
+            SettingsSection::Accounts => "settings-section-accounts",
+            SettingsSection::Costs => "settings-section-costs",
+            SettingsSection::General => "settings-section-general",
+            SettingsSection::Notifications => "settings-section-notifications",
+            SettingsSection::Machine => "settings-section-machine",
+            SettingsSection::Audit => "settings-section-audit",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SettingsSection::Accounts => {
+                "Every provider ri can run, the credential it signs in with, and the usage \
+                 windows the provider reports for it."
+            }
+            SettingsSection::Costs => {
+                "Tokens, spend and cache reads this server recorded, with the limits that \
+                 stop a run before a provider does."
+            }
+            SettingsSection::General => {
+                "How ri reaches its server and what a new session starts with."
+            }
+            SettingsSection::Notifications => "What ri may interrupt you for while a run is going.",
+            SettingsSection::Machine => {
+                "What a run can touch on this computer. Changes apply to the next session, \
+                 not to the one in flight."
+            }
+            SettingsSection::Audit => {
+                "Every cage decision ri recorded, newest first, with the path it was made for."
+            }
         }
     }
 }
@@ -919,7 +978,7 @@ impl Default for AppState {
             ceiling_target: None,
             limits_error: None,
             page: AppPage::Chat,
-            settings_section: SettingsSection::General,
+            settings_section: SettingsSection::default(),
             settings_saved: false,
             settings_save_attempted: false,
             drawer_open: true,

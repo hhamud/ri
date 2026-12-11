@@ -347,7 +347,7 @@ impl RiApp {
                             app.dispatch(ChatAction::CloseMenus, cx);
                             app.dispatch(
                                 ChatAction::SetSettingsSection {
-                                    section: SettingsSection::Development,
+                                    section: SettingsSection::Machine,
                                 },
                                 cx,
                             );

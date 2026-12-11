@@ -50,7 +50,9 @@ use crate::views::providers::{ProviderPanel, native_login_effect};
 use crate::views::sessions::{
     DrawerHandlers, delete_all_modal, session_delete_modal, session_drawer,
 };
-use crate::views::settings::{SettingsHandlers, SettingsInputs, settings_page};
+use crate::views::settings::{
+    GeneralInputs, MachineInputs, SettingsHandlers, SettingsInputs, settings_page,
+};
 use crate::views::usage::usage_page;
 
 #[derive(Debug, Default)]
@@ -411,7 +413,7 @@ impl RiApp {
         let prefs = crate::platform::DesktopPrefs::load_from(&prefs_path).unwrap_or_default();
         let drawer_search =
             cx.new(|cx| TextInput::new(cx, "Search sessions…", theme, "drawer-search").compact());
-        let this = Self {
+        let mut this = Self {
             browser: Default::default(),
             browser_address,
             browser_location: None,
@@ -524,6 +526,8 @@ impl RiApp {
             cx.notify();
         })
         .detach();
+        let policy = this.state.cage_policy.clone();
+        this.fill_cage_inputs(&policy, cx);
         this.transport.connect(None);
         this.pump_events(cx);
         cx.spawn(async move |this, cx| {

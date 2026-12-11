@@ -160,6 +160,7 @@ fn settings_switch_turns_the_ping_off_and_persists_it(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     let app = desktop.app.clone();
     open_settings(&app, cx);
+    click(cx, "nav-notifications");
 
     assert!(cx.debug_bounds("completion-ping-on").is_some());
     assert!(cx.debug_bounds("completion-ping-off").is_some());
@@ -193,6 +194,7 @@ fn settings_switch_turns_the_ping_off_and_persists_it(cx: &mut TestAppContext) {
 fn the_switch_stays_inside_a_narrow_window(cx: &mut TestAppContext) {
     let (desktop, cx) = boot(cx);
     open_settings(&desktop.app, cx);
+    click(cx, "nav-notifications");
     for width in [720.0_f32, 900.0, 1440.0] {
         cx.simulate_resize(size(px(width), px(900.)));
         cx.run_until_parked();

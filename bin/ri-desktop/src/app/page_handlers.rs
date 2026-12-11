@@ -46,12 +46,6 @@ impl RiApp {
                         .ok();
                 }
             }),
-            on_save_cage_settings: Rc::new({
-                let entity = entity.clone();
-                move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.save_cage_settings(cx)).ok();
-                }
-            }),
             on_cage_loopback: Rc::new({
                 let entity = entity.clone();
                 move |enabled, _, _, cx| {

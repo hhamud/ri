@@ -208,7 +208,7 @@ fn manage_providers_lands_on_the_providers_section(cx: &mut TestAppContext) {
         (app.state.page, app.state.settings_section)
     });
     assert_eq!(page, crate::state::AppPage::Settings);
-    assert_eq!(section, crate::state::SettingsSection::Providers);
+    assert_eq!(section, crate::state::SettingsSection::Accounts);
 }
 
 fn open_menu(desktop: &Desktop, cx: &mut VisualTestContext) {
