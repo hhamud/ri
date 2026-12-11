@@ -954,6 +954,9 @@ body {
   --evd: 92px;
   display: flex;
   flex-direction: column;
+  /* .ev centers its grid items; a column of tiers has to stretch, or both
+   * lines size to their content and sit centred, off their own columns. */
+  align-items: stretch;
   gap: 2px;
   padding: 8px 16px;
   min-height: 0;
@@ -979,7 +982,7 @@ body {
 .ev-meta .mono { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0; color: var(--muted-fg); }
 .ev-meta .k { color: var(--faint); }
 .ev-meta .v { color: var(--muted-fg); }
-.ev-meta .sess { display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
+.ev-meta .sess { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
 .ev-meta .sess .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); }
 .ev-meta .sess .sid { font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
 
