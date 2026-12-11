@@ -19,47 +19,50 @@
 
   <div class="apphead">
     <span class="logo">RI</span>
-    <span>ri workspace</span>
-    <span class="dim">│</span>
-    <span>fix theme tokens</span>
-    <span class="live">● running</span>
+    <span class="path">ri / <b>fix-theme-tokens</b> <span class="live">●</span></span>
     <span class="grow"></span>
-    <span class="dim">main ↑2 ↓0</span>
-    <span class="dim">14:32</span>
+    <span class="meta">main ↑2 ↓0 · 14:32</span>
   </div>
 
   <div class="appbody">
     <aside class="panel">
       <div class="phead">SESSIONS</div>
       <div class="plist">
-        <div class="srow sel"><span class="dot run"></span><span class="name">fix theme tokens</span><span class="meta">now</span></div>
-        <div class="srow"><span class="dot done"></span><span class="name">clippy sweep</span><span class="meta">14m</span></div>
-        <div class="srow"><span class="dot"></span><span class="name">drawer resize handle</span><span class="meta">1h</span></div>
-        <div class="srow"><span class="dot run"></span><span class="name">acme-web · deploy</span><span class="meta">2h</span></div>
-        <div class="srow"><span class="dot"></span><span class="name">todo: due Friday</span><span class="meta">3</span></div>
+        <div class="srow sel"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+        <div class="srow"><span class="glyph done">✓</span><span class="name">clippy-sweep</span><span class="meta">14m</span></div>
+        <div class="srow"><span class="glyph">○</span><span class="name">drawer-resize</span><span class="meta">1h</span></div>
+        <div class="srow"><span class="glyph run">●</span><span class="name">acme-web/deploy</span><span class="meta">2h</span></div>
+        <div class="srow"><span class="glyph">○</span><span class="name">todos · due fri</span><span class="meta">3</span></div>
       </div>
     </aside>
 
     <main class="stream" data-stream>
       <div class="ev user">
-        <div class="who">❯ you</div>
+        <div class="who">you</div>
         <div class="body">nord syntax tokens are wrong for the terminal pane — fix and add a test</div>
       </div>
 
       <div class="ev agent">
-        <div class="who">● ri</div>
-        <div class="tool">
-          <div class="thead"><span class="tname">read</span> src/theme/mod.rs</div>
-          <div class="tbody">NORD { fg: #e6eef1, bg: #0e151a, … }</div>
-        </div>
-        <div class="tool">
-          <div class="thead"><span class="tname">edit</span> src/theme/mod.rs <span class="diff"><span class="add">+6</span> <span class="del">-2</span></span> <span class="ok">✓</span></div>
-          <div class="tbody">keyword: #c77dd6 · type: #88c0d0 · string: #a3be8c</div>
-        </div>
-        <div class="tool">
-          <div class="thead"><span class="tname">bash</span> cargo test theme <span class="ok">✓ 12 passed</span></div>
+        <div class="who">ri</div>
+        <div class="tools">
+          <div class="tline"><span class="mark">✓</span><span class="tname">read</span> <span class="target">src/theme/mod.rs</span></div>
+          <div class="tline"><span class="mark">✓</span><span class="tname">edit</span> <span class="target">src/theme/mod.rs</span> <span class="diff"><span class="add">+6</span> <span class="del">−2</span></span></div>
+          <div class="tline out">keyword #c77dd6 · type #88c0d0 · string #a3be8c</div>
+          <div class="tline"><span class="mark">✓</span><span class="tname">bash</span> <span class="target">cargo test theme</span> <span class="diff" style="color:var(--ok)">12 passed</span></div>
         </div>
         <div class="body">Fixed the nord palette and pinned it with a snapshot test in theme/tokens.rs.</div>
+      </div>
+
+      <div class="ev user">
+        <div class="who">you</div>
+        <div class="body">also check the paper theme contrast</div>
+      </div>
+
+      <div class="ev agent">
+        <div class="who">ri</div>
+        <div class="tools">
+          <div class="tline"><span class="mark" style="color:var(--accent)">◐</span><span class="tname">read</span> <span class="target">src/theme/tokens.rs</span></div>
+        </div>
       </div>
     </main>
   </div>
@@ -67,24 +70,24 @@
   <div class="composer">
     <div class="cbox">
       <span class="chev">❯</span>
-      <input data-composer placeholder="ask ri…  (@file for context, ! for shell)" spellcheck="false">
+      <input data-composer placeholder="ask ri…  @file for context, ! for shell" spellcheck="false">
       <span class="model" data-demo-toast="info" data-toast-title="Model picker" data-toast-body="mockup: would open a selection list">claude-sonnet ▾</span>
     </div>
     <div class="hints">
       <span><span class="k">ctrl-k</span> commands</span>
       <span><span class="k">enter</span> send</span>
-      <span><span class="k">tab</span> complete</span>
-      <span><span class="k">ctrl-c</span> interrupt</span>
+      <span><span class="k">esc</span> interrupt</span>
+      <span><span class="k">?</span> help</span>
     </div>
   </div>
 
   <div class="statusbar">
-    <span class="mode">RI</span>
+    <span class="seg mode">RI</span>
     <span class="seg">ri/session-fix-theme</span>
-    <span class="seg dim">18.2k tok · $0.04</span>
     <span class="grow"></span>
-    <span class="seg dim" data-demo-toast="success" data-toast-title="Tests" data-toast-body="214 passed in 3.4s">✓ 214</span>
-    <span class="seg dim">ghostty · 120×38</span>
+    <span class="seg" data-demo-toast="success" data-toast-title="Tests" data-toast-body="214 passed in 3.4s">✓ 214</span>
+    <span class="seg">18.2k tok · $0.04</span>
+    <span class="seg">120×38</span>
   </div>
 
   <div class="scrim" data-scrim hidden></div>
@@ -92,14 +95,14 @@
     <div class="pin"><span class="chev">❯</span><input placeholder="commands, hosts, files…" spellcheck="false"></div>
     <div class="plist">
       <div class="pgroup">SESSIONS</div>
-      <button class="prow sel">fix theme tokens<span class="kbd">ctrl-1</span></button>
-      <button class="prow">clippy sweep<span class="kbd">ctrl-2</span></button>
+      <button class="prow sel">fix-theme-tokens<span class="kbd">ctrl-1</span></button>
+      <button class="prow">clippy-sweep<span class="kbd">ctrl-2</span></button>
       <button class="prow">new session<span class="kbd">ctrl-n</span></button>
       <div class="pgroup">WORKSPACES</div>
       <button class="prow">ri · folder</button>
       <button class="prow">acme-web · ssh</button>
       <div class="pgroup">APPEARANCE</div>
-      <button class="prow">toggle palette<span class="kbd">ghostty / paper</span></button>
+      <button class="prow">toggle palette</button>
     </div>
   </div>
 
@@ -109,20 +112,22 @@
 <div class="notes">
   <div class="cols">
     <div>
-      <h2>Design</h2>
+      <h2>Design rules applied</h2>
       <ul>
-        <li>Runs inside any terminal emulator (ghostty shown); the app draws everything itself, ratatui-style: square borders, one inverted status bar, block caret.</li>
-        <li>Same layout language as claude code / opencode — session list, event stream, bordered composer, key hints — with ri's own header, status segments and palette.</li>
-        <li>Two palettes: ghostty (dark, ANSI-tokyo-ish) and paper (light). Real impl would be truecolor + 16-color fallback.</li>
+        <li>Monochrome base, one accent; colour only carries status (● running, ✓ done, +/− diff).</li>
+        <li>Three background layers for depth instead of borders everywhere.</li>
+        <li>Tool calls are quiet one-liners, not cards; the conversation owns the page.</li>
+        <li>Hierarchy via weight and dimness: emphasis text, muted metadata, faint borders.</li>
+        <li>Symbols paired with colour so it survives 16-colour and monochrome.</li>
       </ul>
     </div>
     <div>
       <h2>API surfaces</h2>
       <ul>
-        <li>SessionSummaryData — run dots, names, recency in the sidebar; run state + branch in the header.</li>
-        <li>Tool events — read / edit / bash cards with diff counts, mirroring the desktop's tool rendering.</li>
-        <li>Composer — @file context, !shell, model picker; ctrl-k palette over sessions, workspaces, appearance.</li>
-        <li>Status bar — tokens, cost, last test run, terminal size.</li>
+        <li>SessionSummaryData — run glyph, recency, branch in header and status bar.</li>
+        <li>Tool events — read / edit / bash lines with diff counts.</li>
+        <li>Composer — @file, !shell, model chip; ctrl-k palette, ? help tier.</li>
+        <li>Theme tokens — same semantic slots as theme/mod.rs, ghostty + paper.</li>
       </ul>
     </div>
   </div>

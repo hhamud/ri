@@ -18,10 +18,9 @@ function appendAck() {
   const ev = document.createElement("div");
   ev.className = "ev agent";
   ev.innerHTML =
-    `<div class="who">● ri</div>` +
-    `<div class="tool"><div class="thead"><span class="tname">thinking</span>` +
-    `<span class="spinner">◐</span></div>` +
-    `<div class="tbody">queued — mockup, no model attached</div></div>`;
+    `<div class="who">ri</div>` +
+    `<div class="tools"><div class="tline"><span class="mark" style="color:var(--accent)">◐</span>` +
+    `<span class="tname">thinking</span><span class="target">queued — mockup, no model attached</span></div></div>`;
   stream.appendChild(ev);
   stream.scrollTop = stream.scrollHeight;
 }
