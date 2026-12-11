@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings redesign — overview</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign · mockups</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html" aria-current="page">Overview</a>
+      <a href="variant-a.html">A · Index</a>
+      <a href="variant-b.html">B · Accounts first</a>
+      <a href="variant-c.html">C · One page</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <div class="lede">
+    <p><strong>Three directions for settings, accounts and money.</strong> All three are static HTML at the app's real geometry — 1180×760 page, 58px title bar, the colours from <code>theme/mod.rs</code>, the lucide icons the desktop already ships — so what you review is what the code would have to draw.</p>
+    <p>Every page carries the same five accounts, the same spend, the same limit windows and the same audit rows, so the differences you see are layout and information order, not data. Nothing in <code>crates/</code> or <code>bin/ri-desktop/</code> changed.</p>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="variant-a.html">
+      <span class="tagline">Recommended</span>
+      <h3>A · Index</h3>
+      <p>Keep subpages, rebuild the index. Nav grouped by what things are about — connections, spend, behaviour, this computer — with the number you need on each item. Accounts, costs and limits become settings pages; one save bar for the page.</p>
+      <span class="meta"><span>8 panes</span><span>one dirty state</span><span>accounts split list/detail</span></span>
+    </a>
+    <a class="card" href="variant-b.html">
+      <span class="tagline">Most ambitious</span>
+      <h3>B · Accounts first</h3>
+      <p>Settings opens on a dashboard: spend, limits at risk, cage posture, and an account card for every connection. An account is an object with a sheet — credential, models, rates, windows, removal — and pages are drill-ins behind a tab row.</p>
+      <span class="meta"><span>dashboard home</span><span>account sheets</span><span>editable rates</span></span>
+    </a>
+    <a class="card" href="variant-c.html">
+      <span class="tagline">Smallest diff</span>
+      <h3>C · One page</h3>
+      <p>No navigation at all: search, a minimap that tracks your scroll, and every control on one page. One dirty state, one save bar. The cheapest to fit into today's single-page render path.</p>
+      <span class="meta"><span>no subpages</span><span>search first</span><span>11 sections</span></span>
+    </a>
+  </div>
+
+  <div class="notes">
+    <div>
+      <h2>What settings is today</h2>
+      <ul>
+        <li>Four sections in a 180px nav: <code>General</code>, <code>Development</code>, <code>AI Providers</code>, <code>Audit</code> (<code>views/settings.rs</code>). A section is one scroll of cards; Development runs to six cards and puts its only save button at the very end.</li>
+        <li>Money is not here. <code>Usage</code> and <code>Limits</code> are separate <code>AppPage</code>s, reachable from a “Workspace Shortcuts” card inside General and from each other. <code>Files</code> is a third page linked from the same card.</li>
+        <li>Two save models run side by side. Thirteen draft fields are dirty-tracked per section, with an error that waits until you leave the field (<code>settings_draft.rs</code>); model, thinking level, net posture, notification and cage rules save the moment you click them.</li>
+        <li>The provider form is a single embedded panel: sign-in buttons, a name/URL/key form, then a list of connections with Edit, Refresh models and Remove. Nothing there says what an account costs, which models it serves, or when its token expires beyond a status string.</li>
+        <li>Audit shows the last 40 events as badges, with no filter, no search and no export.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What the wire already carries</h2>
+      <ul>
+        <li><code>ProviderSummary</code>: name, <code>api_url</code>, category, <code>credential_kind</code>, <code>oauth_status</code>, <code>cached_model_count</code>. Credential health is real; account identity is not in the type.</li>
+        <li><code>PlanLimits</code> / <code>UsageWindow</code>: <code>used_tokens</code>, <code>requests</code>, <code>ceiling_tokens</code>, <code>clears_at</code>, <code>source</code>. The rings, bars and “clears in 1h 12m” in every mockup come from fields that exist. The per-window ceiling editor already ships on the Limits page.</li>
+        <li><code>UsageLogEntry</code> carries <code>provider</code> and <code>session_id</code>; <code>DailyUsage</code> carries per-day cache hit, cache miss and completion tokens. Per-account and per-day spend are derivable on the server today.</li>
+        <li><code>ProviderBalance</code> is a display string and a currency — enough for the prepaid and credit rows, not enough to do arithmetic.</li>
+        <li><code>ModelUsageCost</code> has a <code>cost: f64</code> field, and <code>views/usage.rs</code> never reads it: the By Model tab prints tokens only.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Where costs actually stand</h2>
+      <ul>
+        <li>The server fills <code>cost</code> with <code>0.0</code> and never adds to it (<code>bin/ri-server/src/server/dispatch/usage.rs</code>, <code>summarize_usage</code>). Every dollar figure in these mockups is what the UI would show if a price existed.</li>
+        <li>There is no price table anywhere in the repository: no per-model rates, no currency handling, no cache-price distinction. A cost page needs one before it can be honest.</li>
+        <li>All three directions therefore show a rate table as a first-class object — built-in defaults with a per-connection override in B, a “Rates…” editor in C, a “Set a price per model” action in A. The numbers in the mockups are placeholders with the right shape ($3.00 in / $0.30 cached / $15.00 out per 1M).</li>
+        <li>Two of the three inputs are already recorded per request: prompt, cache-hit, cache-miss and completion tokens (<code>usage_tracking::UsageRecord</code>). Only the price is missing.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Open questions</h2>
+      <ul>
+        <li>Do <code>Usage</code> and <code>Limits</code> move inside settings, or stay top-level with links both ways? A and B move them; C inlines them; today they are peers of settings.</li>
+        <li>Is an account a connection with a name, or an identity? B shows an email and a plan next to each credential. Neither exists on <code>ProviderSummary</code> — the OAuth profile would have to be stored and sent.</li>
+        <li>Where do rates come from: a shipped table, the provider's own billing endpoint, or a field you fill in? The mockups assume a shipped table you can override per connection.</li>
+        <li>Should the cage keep one page called Development, or split into Permissions, Network and Host access as A and B do?</li>
+        <li>One dirty state for the whole page, or per card? Today it is per section, and half the controls ignore the draft entirely.</li>
+        <li>Does <code>Files</code> belong under settings, or stay its own page?</li>
+        <li>The “warn at 80% of a window” row needs somewhere to store that it fired. No notification history exists on the wire.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

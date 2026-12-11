@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings · variant C — one page</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  /* Kit gap: the page direction needs a scroll column that fills the window,
+     a search strip above it, and a trailing action column on the accounts table. */
+  .window > .split.map {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: 156px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding-left: 8px;
+  }
+  .split.map > .mmap { position: sticky; top: 0; align-self: start; padding: 18px 0; }
+  .searchbar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 18px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .searchbar .bigsearch { max-width: 520px; }
+  .tbl.rows-act .thead,
+  .tbl.rows-act .trow {
+    grid-template-columns:
+      minmax(0, 1.6fr) minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 0.7fr)
+      minmax(0, 0.9fr) 22px;
+  }
+  .pills { display: flex; gap: 5px; flex-wrap: wrap; }
+  .perm { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted-fg); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign · mockups</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html">Overview</a>
+      <a href="variant-a.html">A · Index</a>
+      <a href="variant-b.html">B · Accounts first</a>
+      <a href="variant-c.html" aria-current="page">C · One page</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <h1 class="page-title">C · One page</h1>
+  <p class="page-sub">Every setting is on one scroll, with search first and a minimap that tracks the section under the read line. One dirty state covers the page, so a change in any section lights the same save bar.</p>
+
+  <div class="vstage">
+    <div class="window dirty">
+
+      <div class="wbar">
+        <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+        <button class="wback" title="Back to sessions"><span data-ic="arrow-left" data-size="16"></span></button>
+        <span class="wtitle">Settings</span>
+        <div class="wstatus"><span class="sd ok"></span>Connected · 127.0.0.1:7360</div>
+      </div>
+
+      <div class="searchbar">
+        <div class="bigsearch">
+          <span data-ic="search" data-size="15"></span>
+          <input type="text" value="spend" aria-label="Search settings">
+          <span class="kbd">⌘/</span>
+        </div>
+        <div class="row">
+          <span class="muted">18 settings match “spend”</span>
+          <button class="btn ghost sm">Clear</button>
+        </div>
+      </div>
+
+      <div class="split map">
+
+        <nav class="mmap" data-spy-map aria-label="Settings sections">
+          <div class="snav-label">On this page</div>
+          <a href="#connection" data-spy="connection" aria-current="true">Connection</a>
+          <a href="#accounts" data-spy="accounts">Accounts</a>
+          <a href="#costs" data-spy="costs">Costs</a>
+          <a href="#limits" data-spy="limits">Limits</a>
+          <a href="#defaults" data-spy="defaults">Defaults</a>
+          <a href="#notifications" data-spy="notifications">Notifications</a>
+          <a href="#permissions" data-spy="permissions">Permissions</a>
+          <a href="#network" data-spy="network">Network</a>
+          <a href="#host" data-spy="host">Host access</a>
+          <a href="#audit" data-spy="audit">Audit</a>
+          <a href="#advanced" data-spy="advanced">Advanced</a>
+        </nav>
+
+        <div class="pane-body scroll-area">
+
+          <section class="setcard section-anchor" id="connection">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Connection</div>
+                <div class="chint">The server this app talks to, and the keys it uses.</div>
+              </div>
+              <div class="cacts">
+                <button class="btn ghost sm" data-dirty>Toggle unsaved state</button>
+                <button class="btn ghost">Reconnect</button>
+                <button class="btn primary">Save and reconnect</button>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Backend <span class="tag">changed</span></div>
+                  <div class="cdesc">Address of the ri server.</div>
+                </div>
+                <div class="cctl">
+                  <div class="field mono"><input type="text" value="http://127.0.0.1:7360" aria-label="Backend URL"></div>
+                  <span class="chip ok">Connected</span>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Auth token</div>
+                  <div class="cdesc">Bearer token for this backend.</div>
+                </div>
+                <div class="cctl">
+                  <div class="field mono">
+                    <input type="text" value="ri_tk_7f3a…c81d" aria-label="Auth token">
+                    <span class="suffix">Keychain</span>
+                  </div>
+                  <button class="btn ghost">Replace</button>
+                  <span class="chip ok">Stored</span>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Web search</div>
+                  <div class="cdesc">Serper key, used by the web search tool.</div>
+                </div>
+                <div class="cctl">
+                  <span class="chip ok">Set by the server</span>
+                  <div class="field"><input type="text" placeholder="Replace key" aria-label="Serper key"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="accounts">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Accounts</div>
+                <div class="chint">Five providers hold credentials on this machine. Spend and windows come from the server.</div>
+              </div>
+              <div class="cacts"><button class="btn primary">Add account</button></div>
+            </div>
+            <div class="cbody flush">
+              <div class="tbl cols-5 rows-act">
+                <div class="thead">
+                  <div>Account</div><div>Credential</div><div class="num">5h</div><div class="num">7d</div><div class="num">Spend</div><div></div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">OpenAI</div><div class="muted">ChatGPT Plus · 9 models</div></div>
+                  <div><div>OAuth</div><div class="muted">signed in</div></div>
+                  <div class="num">62%</div><div class="num">41%</div><div class="num">$18.42</div>
+                  <button class="btn ghost icon" title="Open OpenAI"><span data-ic="chevron-right"></span></button>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Anthropic</div><div class="muted">Claude Max 20× · 7 models</div></div>
+                  <div><div>OAuth</div><div><span class="chip warn">Expires in 3 days</span></div></div>
+                  <div class="num">88%</div><div class="num">54%</div><div class="num">$3.94</div>
+                  <button class="btn ghost icon" title="Open Anthropic"><span data-ic="chevron-right"></span></button>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">xAI</div><div class="muted">SuperGrok · 5 models</div></div>
+                  <div><div>OAuth</div><div class="muted">signed in</div></div>
+                  <div class="num">12%</div><div class="num">9%</div><div class="num">$0.00 <span class="muted">(plan)</span></div>
+                  <button class="btn ghost icon" title="Open xAI"><span data-ic="chevron-right"></span></button>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">Ollama</div><div class="muted">local 127.0.0.1:11434 · 4 models</div></div>
+                  <div><div>none</div><div class="muted">unmetered</div></div>
+                  <div class="num">—</div><div class="num">—</div><div class="num">$0.00</div>
+                  <button class="btn ghost icon" title="Open Ollama"><span data-ic="chevron-right"></span></button>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">acme-proxy</div><div class="muted">custom · 12 models</div></div>
+                  <div><div>API key</div><div class="muted">saved</div></div>
+                  <div>per token</div><div class="num">—</div><div class="num">$1.86</div>
+                  <button class="btn ghost icon" title="Open acme-proxy"><span data-ic="chevron-right"></span></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="costs">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Costs</div>
+                <div class="chint">Spend from the server's usage log, the last 30 days.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="tiles three">
+                <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">8.4M in · 0.62M out</div></div>
+                <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">212 of 1,284 requests</div></div>
+                <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">Across all accounts</div></div>
+              </div>
+              <div class="row top" style="margin-top:12px">
+                <svg class="chart" viewBox="0 0 960 132" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Daily spend for the last 30 days">
+                  <line class="grid" x1="8" y1="20" x2="952" y2="20"></line>
+                  <line class="grid" x1="8" y1="66" x2="952" y2="66"></line>
+                  <line class="grid" x1="8" y1="112" x2="952" y2="112"></line>
+                  <path class="area" d="M8 96.54 L40.6 91.76 L73.1 89.55 L105.7 98.02 L138.2 85.5 L170.8 86.98 L203.3 93.23 L235.9 81.09 L268.4 81.46 L301 87.71 L333.5 78.14 L366.1 79.62 L398.6 84.77 L431.2 82.19 L463.7 77.41 L496.3 82.93 L528.8 88.82 L561.4 80.72 L593.9 80.35 L626.5 85.5 L659 81.09 L691.6 78.51 L724.1 79.62 L756.7 86.61 L789.2 82.19 L821.8 85.14 L854.3 78.14 L886.9 83.66 L919.4 78.14 L952 23.31 L952 112 L8 112 Z"></path>
+                  <path class="line" d="M8 96.54 L40.6 91.76 L73.1 89.55 L105.7 98.02 L138.2 85.5 L170.8 86.98 L203.3 93.23 L235.9 81.09 L268.4 81.46 L301 87.71 L333.5 78.14 L366.1 79.62 L398.6 84.77 L431.2 82.19 L463.7 77.41 L496.3 82.93 L528.8 88.82 L561.4 80.72 L593.9 80.35 L626.5 85.5 L659 81.09 L691.6 78.51 L724.1 79.62 L756.7 86.61 L789.2 82.19 L821.8 85.14 L854.3 78.14 L886.9 83.66 L919.4 78.14 L952 23.31"></path>
+                  <circle class="dot" cx="952" cy="23.31" r="3"></circle>
+                </svg>
+              </div>
+              <div class="row nowrap" style="margin-top:6px">
+                <div class="legend"><span class="sw"></span>Spend per day</div>
+                <span class="spacer"></span>
+                <span class="faint">Feb 4 – Mar 5</span>
+              </div>
+            </div>
+            <div class="cbody flush">
+              <div class="tbl cols-5">
+                <div class="thead">
+                  <div>Model</div><div class="num">In</div><div class="num">Out</div><div class="num">Cache</div><div class="num">Spend</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">gpt-5.1-codex</div><div class="muted">OpenAI</div></div>
+                  <div class="num">2.70M</div><div class="num">0.19M</div><div class="num">74%</div><div class="num">$12.60</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">claude-sonet-4.5</div><div class="muted">Anthropic</div></div>
+                  <div class="num">3.10M</div><div class="num">0.28M</div><div class="num">78%</div><div class="num">$2.11</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">acme-internal-70b</div><div class="muted">acme-proxy</div></div>
+                  <div class="num">0.58M</div><div class="num">0.03M</div><div class="num">41%</div><div class="num">$1.86</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">claude-opus-4.1</div><div class="muted">Anthropic</div></div>
+                  <div class="num">0.42M</div><div class="num">0.05M</div><div class="num">62%</div><div class="num">$1.31</div>
+                </div>
+                <div class="trow">
+                  <div><div class="strong">grok-4</div><div class="muted">xAI</div></div>
+                  <div class="num">1.60M</div><div class="num">0.07M</div><div class="num">66%</div><div class="num">$0.00</div>
+                </div>
+              </div>
+              <div class="row" style="padding:8px 14px;border-top:1px solid var(--border)">
+                <span class="muted">All 14 models · $24.22 this month</span>
+                <span class="spacer"></span>
+                <button class="btn ghost sm">Export CSV</button>
+                <button class="btn ghost sm">Rates…</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="limits">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Limits</div>
+                <div class="chint">Usage windows as the server reports them, with one ceiling per window.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Anthropic</div><div class="cdesc">Claude Max 20×</div></div>
+                <div class="grid2">
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">5h</span><span class="right num">88%</span></div>
+                    <div class="bar warn"><i style="width:88%"></i></div>
+                    <div class="cdesc">1.98M / 2.25M · clears 1h 12m</div>
+                  </div>
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">7d</span><span class="right num">54%</span></div>
+                    <div class="bar"><i style="width:54%"></i></div>
+                    <div class="cdesc">5.13M / 9.5M · clears Tue 09:00</div>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">OpenAI</div><div class="cdesc">ChatGPT Plus</div></div>
+                <div class="grid2">
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">5h</span><span class="right num">62%</span></div>
+                    <div class="bar"><i style="width:62%"></i></div>
+                    <div class="cdesc">1.86M / 3.0M · clears 2h 40m</div>
+                  </div>
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">7d</span><span class="right num">41%</span></div>
+                    <div class="bar"><i style="width:41%"></i></div>
+                    <div class="cdesc">5.74M / 14M · clears Thu 00:00</div>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">xAI</div><div class="cdesc">SuperGrok</div></div>
+                <div class="grid2">
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">5h</span><span class="right num">12%</span></div>
+                    <div class="bar"><i style="width:12%"></i></div>
+                    <div class="cdesc">0.48M / 4.0M · clears 3h 05m</div>
+                  </div>
+                  <div class="stack tight">
+                    <div class="row"><span class="faint">7d</span><span class="right num">9%</span></div>
+                    <div class="bar"><i style="width:9%"></i></div>
+                    <div class="cdesc">1.8M / 20M · clears Mon 12:00</div>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Ceilings</div>
+                  <div class="cdesc">Each window has one editable ceiling.</div>
+                </div>
+                <div class="cctl end"><button class="btn ghost">Edit ceilings…</button></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="defaults">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Defaults</div>
+                <div class="chint">What a new session starts with.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Default model <span class="tag">changed</span></div>
+                  <div class="cdesc">Used until a session picks its own.</div>
+                </div>
+                <div class="cctl">
+                  <span class="chip mono info"><span data-ic="check" data-size="10"></span>claude-sonet-4.5</span>
+                  <span class="chip mono">gpt-5.1-codex</span>
+                  <span class="chip mono">claude-opus-4.1</span>
+                  <span class="chip mono">grok-4</span>
+                  <span class="chip">All 14</span>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Reasoning</div>
+                  <div class="cdesc">Thinking level for new sessions.</div>
+                </div>
+                <div class="cctl">
+                  <div class="seg">
+                    <button aria-pressed="false">None</button>
+                    <button aria-pressed="false">Minimal</button>
+                    <button aria-pressed="false">Low</button>
+                    <button aria-pressed="true">Med</button>
+                    <button aria-pressed="false">High</button>
+                    <button aria-pressed="false">Max</button>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Theme</div>
+                  <div class="cdesc">Palette for the whole app.</div>
+                </div>
+                <div class="cctl">
+                  <div class="seg">
+                    <button aria-pressed="true">Light</button>
+                    <button aria-pressed="false">Nord</button>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Density</div>
+                  <div class="cdesc">Row height in lists and tables.</div>
+                </div>
+                <div class="cctl">
+                  <div class="seg">
+                    <button aria-pressed="true">Comfortable</button>
+                    <button aria-pressed="false">Compact</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="notifications">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Notifications</div>
+                <div class="chint">Desktop notifications from ri.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Ping when a run finishes</div><div class="cdesc">One notification per finished run, whatever the workspace.</div></div>
+                  <button class="switch" role="switch" aria-checked="true" aria-label="Ping when a run finishes"></button>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Notify when a run fails</div><div class="cdesc">Includes runs stopped by a cage denial.</div></div>
+                  <button class="switch" role="switch" aria-checked="true" aria-label="Notify when a run fails"></button>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="switch-row">
+                  <div class="cmeta"><div class="clabel">Warn at 80% of a usage window</div><div class="cdesc">Uses the ceilings in Limits.</div></div>
+                  <button class="switch" role="switch" aria-checked="false" aria-label="Warn at 80% of a usage window"></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="permissions">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Permissions</div>
+                <div class="chint">What a caged session may read, write and execute.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel mono">~/work</div>
+                  <div class="cdesc">Project files.</div>
+                </div>
+                <div class="cctl">
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Read access to ~/work"><span data-ic="check" data-size="10"></span></button>read</span>
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Write access to ~/work"><span data-ic="check" data-size="10"></span></button>write</span>
+                  <span class="perm"><button class="cb" aria-checked="false" aria-label="Execute access to ~/work"><span data-ic="check" data-size="10"></span></button>exec</span>
+                  <span class="right"><button class="btn ghost sm">Remove</button></span>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel mono">/opt/homebrew</div>
+                  <div class="cdesc">Package binaries.</div>
+                </div>
+                <div class="cctl">
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Read access to /opt/homebrew"><span data-ic="check" data-size="10"></span></button>read</span>
+                  <span class="perm"><button class="cb" aria-checked="false" aria-label="Write access to /opt/homebrew"><span data-ic="check" data-size="10"></span></button>write</span>
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Execute access to /opt/homebrew"><span data-ic="check" data-size="10"></span></button>exec</span>
+                  <span class="right"><button class="btn ghost sm">Remove</button></span>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel mono">~/scratch</div>
+                  <div class="cdesc">Temporary files.</div>
+                </div>
+                <div class="cctl">
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Read access to ~/scratch"><span data-ic="check" data-size="10"></span></button>read</span>
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Write access to ~/scratch"><span data-ic="check" data-size="10"></span></button>write</span>
+                  <span class="perm"><button class="cb" aria-checked="true" aria-label="Execute access to ~/scratch"><span data-ic="check" data-size="10"></span></button>exec</span>
+                  <span class="right"><button class="btn ghost sm">Remove</button></span>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="callout warn">
+                  <span class="ic" data-ic="shield-alert" data-size="14"></span>
+                  <div>Built-in denies win over these rules: <span class="mono">~/.ssh</span>, <span class="mono">~/.aws</span> and <span class="mono">~/.config/gh</span> stay unreadable inside any allowed path.</div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Add a path</div>
+                  <div class="cdesc">New rules start read-only.</div>
+                </div>
+                <div class="cctl">
+                  <div class="field"><input type="text" placeholder="~/projects" aria-label="Path for a new rule"></div>
+                  <button class="btn">Add read rule</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="network">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Network</div>
+                <div class="chint">What a caged session can reach.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Mode <span class="tag">changed</span></div>
+                  <div class="cdesc">Hermetic blocks the network, Public allows it.</div>
+                </div>
+                <div class="cctl">
+                  <div class="seg">
+                    <button aria-pressed="false">Hermetic</button>
+                    <button aria-pressed="false">Public</button>
+                    <button aria-pressed="true">Allowlist</button>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Allowed hosts</div>
+                  <div class="cdesc">Everything outside this list is denied.</div>
+                </div>
+                <div class="cctl">
+                  <div class="chips">
+                    <span class="chip mono">api.anthropic.com</span>
+                    <span class="chip mono">api.openai.com</span>
+                    <span class="chip mono">api.x.ai</span>
+                    <span class="chip mono">crates.io</span>
+                    <span class="chip mono">registry.npmjs.org</span>
+                    <span class="chip mono">pypi.org</span>
+                  </div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">DNS</div>
+                  <div class="cdesc">Resolvers handed to sessions.</div>
+                </div>
+                <div class="cctl">
+                  <div class="field"><input type="text" value="1.1.1.1, 8.8.8.8" aria-label="DNS resolvers"></div>
+                </div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Loopback</div>
+                  <div class="cdesc">Sessions can reach services on 127.0.0.1.</div>
+                </div>
+                <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Loopback connections"></button></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor danger" id="host">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Host access</div>
+                <div class="chint">Full Computer sessions run as you do, outside the cage.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Full Computer</div>
+                  <div class="cdesc">Sessions get your user, your files and your shell.</div>
+                </div>
+                <div class="cctl"><button class="switch danger" role="switch" aria-checked="false" aria-label="Allow Full Computer sessions"></button></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Credential Guard</div>
+                  <div class="cdesc">Blocks keychain and ssh-agent reads from sessions.</div>
+                </div>
+                <div class="cctl"><button class="switch" role="switch" aria-checked="true" aria-label="Credential Guard"></button></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Idle expiry <span class="tag err">blocked</span></div>
+                  <div class="cdesc">A Full Computer session ends after this long without input.</div>
+                </div>
+                <div class="field-block">
+                  <div class="field err">
+                    <input type="text" value="30" aria-label="Idle expiry in minutes">
+                    <span class="suffix">min</span>
+                  </div>
+                  <div class="input-err"><span data-ic="alert-triangle" data-size="12"></span>Idle expiry must be a whole number of minutes</div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="note-line">
+                  <span data-ic="shield-check" data-size="14"></span>
+                  <span>Every host command is audited, including the ones Credential Guard refuses.</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="audit">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Audit</div>
+                <div class="chint">The last 240 decisions the cage made.</div>
+              </div>
+              <div class="cacts"><button class="btn ghost">Export</button></div>
+            </div>
+            <div class="cbody">
+              <div class="row">
+                <div class="pills">
+                  <button class="pill" data-toggle-pressed aria-pressed="true">ALLOWED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">DENIED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">GUARDED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">UNRESTRICTED</button>
+                </div>
+                <span class="spacer"></span>
+                <div class="field" style="flex:0 1 240px">
+                  <span class="ic" data-ic="search" data-size="13"></span>
+                  <input type="text" placeholder="Filter by path or hook" aria-label="Filter audit rows">
+                </div>
+              </div>
+            </div>
+            <div class="cbody flush">
+              <div class="ev">
+                <span class="when">14:02</span>
+                <span class="row nowrap"><span class="tag err">DENIED</span><span class="hook">cage_fs</span></span>
+                <span class="path">/home/you/.ssh/id_ed25519</span>
+                <span class="faint num">4821</span>
+              </div>
+              <div class="ev">
+                <span class="when">13:48</span>
+                <span class="row nowrap"><span class="tag ok">ALLOWED</span><span class="hook">cage_fs</span></span>
+                <span class="path">~/work/ri/docs/mockups</span>
+                <span class="faint num">4790</span>
+              </div>
+              <div class="ev">
+                <span class="when">12:59</span>
+                <span class="row nowrap"><span class="tag warn">UNRESTRICTED</span><span class="hook">host_unrestricted</span></span>
+                <span class="path">make install</span>
+                <span class="faint num">4408</span>
+              </div>
+              <div class="ev">
+                <span class="when">12:31</span>
+                <span class="row nowrap"><span class="tag err">DENIED</span><span class="hook">cage_net</span></span>
+                <span class="path">api.github.com:443</span>
+                <span class="faint num">4399</span>
+              </div>
+              <div class="row" style="padding:8px 14px;border-top:1px solid var(--border)">
+                <span class="muted">Showing 4 of 240</span>
+                <span class="spacer"></span>
+                <button class="btn ghost sm">Load more</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="setcard section-anchor" id="advanced">
+            <div class="chead">
+              <div class="titles">
+                <div class="ctitle">Advanced</div>
+                <div class="chint">Local files and history this machine keeps.</div>
+              </div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Usage history</div>
+                  <div class="cdesc">Stored on this machine · 31 days</div>
+                </div>
+                <div class="cctl"><button class="btn danger">Clear usage history</button></div>
+              </div>
+              <div class="crow">
+                <div class="cmeta">
+                  <div class="clabel">Config file</div>
+                  <div class="cdesc">Edit by hand; ri reads it on restart.</div>
+                </div>
+                <div class="cctl">
+                  <span class="mono">~/.config/ri/config.json</span>
+                  <button class="btn ghost">Open folder</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+      <div class="savebar">
+        <span class="msg">4 unsaved changes · 1 blocked</span>
+        <span class="msg err">Idle expiry must be a whole number of minutes</span>
+        <span class="spacer"></span>
+        <button class="btn ghost">Discard</button>
+        <button class="btn primary" disabled>Save</button>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="states">
+    <div class="statecard">
+      <div class="label">Search finds a setting, not a page</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="bigsearch">
+            <span data-ic="search" data-size="14"></span>
+            <input type="text" value="spend" aria-label="Search settings">
+            <span class="kbd">⌘/</span>
+          </div>
+          <div class="setcard">
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Costs · by model<span class="right faint" data-ic="chevron-right" data-size="12"></span></div>
+                  <div class="cdesc">$24.22 this month across 14 models.</div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Limits · ceilings<span class="right faint" data-ic="chevron-right" data-size="12"></span></div>
+                  <div class="cdesc">One ceiling per usage window.</div>
+                </div>
+              </div>
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">Notifications · 80% warning<span class="right faint" data-ic="chevron-right" data-size="12"></span></div>
+                  <div class="cdesc">Off. Uses the ceilings in Limits.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">A section with nothing in it</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="cbody">
+              <div class="empty">
+                <div class="title">No usage recorded yet</div>
+                <p>Nothing has been recorded since the server started on this machine.</p>
+                <button class="btn ghost sm">Refresh</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">A blocked save, inline</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="cbody">
+              <div class="crow wide">
+                <div class="cmeta">
+                  <div class="clabel">PID limit</div>
+                  <div class="cdesc">Maximum processes in a caged session.</div>
+                </div>
+                <div class="field-block">
+                  <div class="field err"><input type="text" value="0" aria-label="PID limit"></div>
+                  <div class="input-err"><span data-ic="alert-triangle" data-size="12"></span>PID limit must be a positive whole number</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="justify-content:flex-end">
+            <button class="btn primary" disabled>Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <div>
+      <h2>What changes</h2>
+      <ul>
+        <li><b>Four sections become eleven blocks.</b> General, Development, AI Providers and Audit keep their contents; every block is visible at once, in one fixed order.</li>
+        <li><b>Search first.</b> The field sits above the content, matches across all sections and reports the count. Clearing it puts the page back where it was.</li>
+        <li><b>One dirty state.</b> Any change in any section lights the same save bar, which names the first blocked field and keeps Save disabled until it is fixed.</li>
+        <li><b>The minimap is the nav.</b> It marks the section under the read line and scrolls when clicked, so moving and reading are the same gesture.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Data it needs</h2>
+      <ul>
+        <li>The 13 fields in <code>SettingsField</code> stay the model. <code>SettingsDraft</code> already holds a draft, the saved value and a left-field flag per field, which is what the save bar and the "changed" tags count.</li>
+        <li>Per-account windows: consumed and ceiling for 5h and 7d, plus the reset time the limits page shows.</li>
+        <li>Per-model tokens for 30 days, which the usage log already aggregates. The Spend column needs a rate table, and the repository has none yet, so every dollar figure here is what the page would show once one exists.</li>
+        <li>Audit rows with a verdict, a hook and a run id. The Audit section shows badges today; four verdicts and 240 rows of paging are new.</li>
+        <li>Credential state per provider (<code>oauth_status</code>, <code>credential_kind</code>, <code>cached_model_count</code>) is on the wire. A plan name and the health line next to it would have to be stored and sent.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Open questions</h2>
+      <ul>
+        <li>Does one page hold up at 900px? The minimap costs 156px before any content, and the costs table wants 700px of its own.</li>
+        <li>Should search rank across sections or jump to the first hit? This page shows a result list and keeps every section mounted.</li>
+        <li>How does a blocked field announce itself when the save bar is scrolled out of the window? Today the bar is the only place that names it.</li>
+        <li>Do eleven sections want collapsing, or is scroll plus the minimap enough?</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

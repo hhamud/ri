@@ -1,0 +1,104 @@
+# Settings mockups
+
+Static HTML for redesigning ri's settings page and every page under it —
+accounts, provider costs, limits, permissions, audit. Three directions, one kit,
+the same data in all three.
+
+## Open them
+
+```sh
+open docs/mockups/settings/index.html
+```
+
+Everything is local: `app.css` holds the tokens and geometry, `app.js` supplies the
+lucide icons the app already ships, the light/Nord switch, section switching, the
+account sheet and the scroll-spy. Geist is loaded from
+`bin/ri-desktop/assets/fonts` and falls back to the system UI font if the browser
+refuses `file://` fonts.
+
+The geometry is the app's: a 1180×760 page inside a 58px title bar, the colours from
+`theme/mod.rs`, the same 6px status dots and 5% accent wash. A reviewer can put the
+window next to the running desktop and see the same shapes.
+
+## The three directions
+
+- **A · Index** (`variant-a.html`, recommended) — keep subpages, rebuild the index.
+  The 232px nav groups settings by subject — connections, spend, behaviour, this
+  computer — and every item carries the number needed to decide whether to open it
+  (`5` accounts, `$24.22` this month, `1` limit near). Accounts are a list beside a
+  detail card; costs, limits, permissions and audit are pages; one dirty state for
+  the whole page instead of one per section.
+- **B · Accounts first** (`variant-b.html`) — settings opens on a dashboard: spend,
+  what needs attention, the cage posture, and a card per account. An account is an
+  object with a sheet (credential, models, rates, windows, removal), and pages are
+  drill-ins behind a tab row. The only direction that treats an account as something
+  with an identity rather than a connection name.
+- **C · One page** (`variant-c.html`) — no navigation. A search field, a minimap that
+  follows the scroll, and all eleven sections on one page. One dirty state, one save
+  bar. This is the direction that fits today's single-page render path with the least
+  structural change, at the cost of a long page.
+
+Every page ends with a states strip (blocked save, empty accounts, expired token or
+similar) and a three-column caption: what changes, what data it needs, what is still
+open.
+
+## What the mockups assume about data
+
+The screens are drawn against protocol types that exist, with three gaps marked.
+
+1. **Limits are real.** `PlanLimits` / `UsageWindow` carry `used_tokens`,
+   `ceiling_tokens`, `clears_at` and `source`, and `views/limits.rs` already edits a
+   ceiling per window. The rings, bars and "clears in 1h 12m" in the mockups are
+   drawn from those fields.
+2. **Accounts are not.** `ProviderSummary` has a connection name, `api_url`,
+   `credential_kind`, `oauth_status` and `cached_model_count` — no email, plan or
+   organisation. B shows `Claude Max 20×` and an account sheet; that needs the OAuth
+   profile stored and sent, or an explicit "account label" the user types.
+3. **Costs do not exist yet.** `ModelUsageCost` has `cost: f64`, and
+   `summarize_usage` in `bin/ri-server/src/server/dispatch/usage.rs` fills it with
+   `0.0` and never adds to it. `views/usage.rs` never reads the field. There is no
+   price table in the repository. Every dollar figure in the mockups is what the UI
+   would show once one exists; the rates shown ($3.00 in / $0.30 cached / $15.00 out
+   per 1M) are placeholders with the right shape.
+
+What is already recorded per request, and would feed a price table unchanged:
+prompt, cache-hit, cache-miss and completion tokens (`usage_tracking::UsageRecord`),
+the provider and the session id on `UsageLogEntry`, and per-day cache and completion
+totals on `DailyUsage`.
+
+## What each direction would cost in code
+
+- **A** — `views/settings.rs` splits into modules per pane; `SettingsSection` grows
+  from 4 variants to 8 and the nav grows groups; `AppPage::Usage` and `AppPage::Limits`
+  fold into `SettingsSection`, which removes two render arms in `app/render.rs` and
+  the "Workspace Shortcuts" card. The provider panel keeps its behaviour and gains a
+  detail column. Costs page needs the price table before it is honest.
+- **B** — the same split, plus a new `views/settings/accounts.rs` for the grid and the
+  sheet, `AppState::settings_account` for the open sheet, and `ProviderSummary` grows
+  an account label (and an `account_id` if two accounts can share a provider).
+  The home dashboard reuses `LimitsSnapshot::tightest_window` and the usage snapshot
+  it already has.
+- **C** — `views/settings.rs` becomes a single scroll with anchors; `UsageTab` and the
+  Limits page become sections rather than pages; a `settings_query` field on
+  `AppState` filters sections. The smallest diff of the three, and the one that keeps
+  the existing `SettingsDraft` section logic if the dirty bar stays page-wide.
+
+## Known gaps in the mockups
+
+- The charts are hand-written SVG for shape, not data-bound; nothing recomputes them.
+- Nord is a palette swap of the same markup, not a second design pass.
+- B's sheet is drawn twice (inside the accounts list and standalone) so it can be
+  read without clicking; the ids are kept unique, the markup is not shared.
+- Keyboard behaviour is what `app.js` does: Escape closes the sheet, the theme switch
+  and section switching work, nothing else is bound.
+
+## Open questions for the review
+
+- Do `Usage` and `Limits` move inside settings (A, B) or stay peers of it?
+- Is an account an identity (email, plan, organisation) or a connection name?
+- Where do rates come from: a shipped table, a provider billing endpoint, or a field
+  per connection? The mockups assume a shipped table with a per-connection override.
+- One dirty state for the page, or per card?
+- Does `Files` belong under settings, or stay its own page?
+- The "warn at 80% of a window" row needs somewhere to record that it fired; the wire
+  has no notification history.

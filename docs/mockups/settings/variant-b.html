@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ri · settings redesign · variant B — accounts first</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  /* page-local: what the kit does not carry */
+  [data-tabscope] > [data-tabpanel] { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .act-sub { display: block; }
+  .wbar .seg { position: absolute; left: 50%; transform: translateX(-50%); }
+  button.trow { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--fg); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+  .btn.ghost.addcard { grid-column: 1 / -1; width: 100%; height: 100%; min-height: 96px; justify-content: center; border: 1px dashed var(--border); }
+  .btn.ghost.addcard:hover { border-color: var(--brand); }
+  .window.sheetonly { width: 430px; height: 620px; background: var(--card); }
+  .window.sheetonly .sheet { border-left: 0; box-shadow: none; }
+  .filters { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--border); }
+  .footrow { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--border); }
+  .savebar.on { display: flex; }
+  .spark { width: 76px; height: 22px; display: block; }
+  .spark polyline { fill: none; stroke: var(--brand); stroke-width: 1.4; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="page-head">
+    <span class="wordmark"><span class="mark">RI</span>ri</span>
+    <span class="sub">settings redesign · mockups</span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <a href="index.html">Overview</a>
+      <a href="variant-a.html">A · Index</a>
+      <a href="variant-b.html" aria-current="page">B · Accounts first</a>
+      <a href="variant-c.html">C · One page</a>
+    </nav>
+    <div class="theme-switch">
+      <button data-set-theme="light" aria-pressed="true">Light</button>
+      <button data-set-theme="nord" aria-pressed="false">Nord</button>
+    </div>
+  </header>
+
+  <h1 class="page-title">B · Accounts first</h1>
+  <p class="page-sub">Settings opens on what is true right now: accounts, money, limits and cage posture, before any preference. Accounts are objects with their own sheet, and the four pages that follow are drill-ins behind a top tab row.</p>
+
+  <div class="vstage">
+
+    <div class="window" data-tabscope>
+      <div class="wbar">
+        <div class="lights"><span class="light r"></span><span class="light y"></span><span class="light g"></span></div>
+        <span class="wtitle">Settings</span>
+        <div class="seg" data-tabgroup>
+          <button data-tab="home" aria-pressed="true">Home</button>
+          <button data-tab="accounts" aria-pressed="false">Accounts</button>
+          <button data-tab="costs" aria-pressed="false">Costs</button>
+          <button data-tab="limits" aria-pressed="false">Limits</button>
+          <button data-tab="machine" aria-pressed="false">Machine</button>
+          <button data-tab="audit" aria-pressed="false">Audit</button>
+        </div>
+        <span class="spacer"></span>
+        <div class="wstatus"><span class="sd ok"></span>3 accounts healthy <span class="chip">v0.9.3</span></div>
+      </div>
+
+      <div class="spane" data-tabscope>
+
+        <!-- home -->
+        <div data-tabpanel="home">
+          <div class="pane-body">
+            <div class="tiles">
+              <div class="tile">
+                <div class="k"><span class="ic" data-ic="wallet" data-size="11"></span>Spend this month</div>
+                <div class="v">$24.22</div>
+                <div class="d">↑ $3.10 vs June</div>
+              </div>
+              <div class="tile">
+                <div class="k"><span class="ic" data-ic="clock" data-size="11"></span>Spend today</div>
+                <div class="v">$2.41</div>
+                <div class="d">Across 3 accounts</div>
+              </div>
+              <div class="tile">
+                <div class="k"><span class="ic" data-ic="users" data-size="11"></span>Accounts</div>
+                <div class="v">3 of 4 metered</div>
+                <div class="d">Anthropic needs a reconnect</div>
+              </div>
+              <div class="tile">
+                <div class="k"><span class="ic" data-ic="shield-check" data-size="11"></span>Cage</div>
+                <div class="v">Allowlist</div>
+                <div class="d">6 hosts · 1 denial today</div>
+              </div>
+            </div>
+
+            <div class="split accounts">
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle">Needs attention</div>
+                    <div class="chint">Token, window, cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="actlist">
+                    <div class="act">
+                      <span class="act-main">
+                        <span class="act-name">Anthropic credential<span class="tag warn">3 days</span></span>
+                        <span class="act-sub">OAuth token expires in 3 days</span>
+                      </span>
+                      <span class="act-right"><button class="btn sm">Reconnect</button></span>
+                    </div>
+                    <div class="act">
+                      <span class="act-main">
+                        <span class="act-name">Anthropic 5h window</span>
+                        <span class="act-sub">88% used · clears in 1h 12m</span>
+                      </span>
+                      <span class="act-right"><button class="btn sm ghost">View limits</button></span>
+                    </div>
+                    <div class="act">
+                      <span class="act-main">
+                        <span class="act-name">Denied read</span>
+                        <span class="act-sub"><span class="mono">~/.ssh/id_ed25519</span> · 14:02</span>
+                      </span>
+                      <span class="act-right"><button class="btn sm ghost">Open audit</button></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle">Spend by day</div>
+                    <div class="chint">Last 30 days · peak $2.41 today</div>
+                  </div>
+                  <div class="cacts"><span class="chip">Read from provider reports</span></div>
+                </div>
+                <div class="cbody">
+                  <svg class="chart" viewBox="0 0 600 132" preserveAspectRatio="none" role="img" aria-label="Daily spend over the last 30 days, highest today at $2.41">
+                    <line class="grid" x1="0" y1="12" x2="600" y2="12" vector-effect="non-scaling-stroke"></line>
+                    <line class="grid" x1="0" y1="56" x2="600" y2="56" vector-effect="non-scaling-stroke"></line>
+                    <line class="grid" x1="0" y1="100" x2="600" y2="100" vector-effect="non-scaling-stroke"></line>
+                    <path class="area" d="M0,100 L0,74.4 L20.7,79.9 L41.4,86.1 L62.1,74.1 L82.8,77.4 L103.4,89 L124.1,91.2 L144.8,75.9 L165.5,70.1 L186.2,66.8 L206.9,73 L227.6,82.5 L248.3,80.6 L269,65.3 L289.7,59.1 L310.3,62 L331,75.2 L351.7,83.9 L372.4,78.5 L393.1,69.7 L413.8,62.8 L434.5,55.8 L455.2,64.6 L475.9,73.7 L496.6,77.7 L517.2,67.9 L537.9,61.3 L558.6,65.7 L579.3,59.5 L596,12 L596,100 Z"></path>
+                    <polyline class="line" points="0,74.4 20.7,79.9 41.4,86.1 62.1,74.1 82.8,77.4 103.4,89 124.1,91.2 144.8,75.9 165.5,70.1 186.2,66.8 206.9,73 227.6,82.5 248.3,80.6 269,65.3 289.7,59.1 310.3,62 331,75.2 351.7,83.9 372.4,78.5 393.1,69.7 413.8,62.8 434.5,55.8 455.2,64.6 475.9,73.7 496.6,77.7 517.2,67.9 537.9,61.3 558.6,65.7 579.3,59.5 596,12" vector-effect="non-scaling-stroke"></polyline>
+                    <circle class="dot" cx="596" cy="12" r="2.6"></circle>
+                  </svg>
+                  <div class="row">
+                    <div class="legend"><span class="sw"></span>Daily spend</div>
+                    <span class="spacer"></span>
+                    <span class="faint">30 days ago</span>
+                    <span class="faint">15 days ago</span>
+                    <span class="faint">today</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle">Accounts</div>
+                  <div class="chint">Four metered accounts and one local endpoint</div>
+                </div>
+                <div class="cacts"><button class="btn ghost">Refresh models</button></div>
+              </div>
+              <div class="cbody">
+                <div class="grid2">
+                  <div class="setcard">
+                    <div class="cbody">
+                      <div class="stack tight">
+                        <div class="row">
+                          <span class="pmark openai">OA</span>
+                          <span class="stack tight grow"><span class="act-name">OpenAI</span><span class="act-sub">ChatGPT Plus</span></span>
+                          <span class="chip ok">OAuth · signed in</span>
+                        </div>
+                        <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:62%"></i></span><span class="num">62%</span></div>
+                        <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:41%"></i></span><span class="num">41%</span></div>
+                        <div class="row"><span class="num">$18.42</span><span class="faint">this month</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,16 6,15 12,17 18,12 24,14 30,18 36,11 42,13 48,9 54,12 60,8 66,10 72,6 76,5"></polyline></svg></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="setcard">
+                    <div class="cbody">
+                      <div class="stack tight">
+                        <div class="row">
+                          <span class="pmark anthropic">AN</span>
+                          <span class="stack tight grow"><span class="act-name">Anthropic</span><span class="act-sub">Claude Max 20×</span></span>
+                          <span class="chip warn">OAuth · expires in 3 days</span>
+                        </div>
+                        <div class="row nowrap"><span class="faint">5h</span><span class="bar warn grow"><i style="width:88%"></i></span><span class="num">88%</span></div>
+                        <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></div>
+                        <div class="row"><span class="num">$3.94</span><span class="faint">this month</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,18 6,17 12,15 18,16 24,13 30,14 36,12 42,13 48,10 54,12 60,9 66,11 72,8 76,7"></polyline></svg></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="setcard">
+                    <div class="cbody">
+                      <div class="stack tight">
+                        <div class="row">
+                          <span class="pmark xai">XA</span>
+                          <span class="stack tight grow"><span class="act-name">xAI</span><span class="act-sub">SuperGrok</span></span>
+                          <span class="chip ok">OAuth · signed in</span>
+                        </div>
+                        <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:12%"></i></span><span class="num">12%</span></div>
+                        <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:9%"></i></span><span class="num">9%</span></div>
+                        <div class="row"><span class="num">$0.00</span><span class="faint">plan · $4.10 prepaid</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,20 76,20"></polyline></svg></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="setcard">
+                    <div class="cbody">
+                      <div class="stack tight">
+                        <div class="row">
+                          <span class="pmark local">OL</span>
+                          <span class="stack tight grow"><span class="act-name">Ollama</span><span class="act-sub">local 127.0.0.1:11434</span></span>
+                          <span class="chip">none · unmetered</span>
+                        </div>
+                        <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:0%"></i></span><span class="num">—</span></div>
+                        <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:0%"></i></span><span class="num">—</span></div>
+                        <div class="row"><span class="num">$0.00</span><span class="faint">local</span><svg class="spark right" viewBox="0 0 76 22" aria-hidden="true"><polyline points="0,20 76,20"></polyline></svg></div>
+                      </div>
+                    </div>
+                  </div>
+                  <button class="btn ghost addcard"><span class="ic" data-ic="plus" data-size="14"></span>Add an account</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- accounts -->
+        <div data-tabpanel="accounts" hidden>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles">
+                  <div class="ctitle">Accounts</div>
+                  <div class="chint">Credentials live in the macOS Keychain; spend is read from provider reports</div>
+                </div>
+                <div class="cacts">
+                  <button class="btn ghost">Refresh models</button>
+                  <button class="btn primary">Add account</button>
+                </div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-5">
+                  <div class="thead"><span>Account</span><span>Credential</span><span class="num">Models</span><span>Windows</span><span class="num">Spend</span></div>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark openai">OA</span><span class="stack tight"><span class="strong">OpenAI</span><span class="faint">ChatGPT Plus</span></span></span>
+                    <span class="row"><span class="chip ok">OAuth · signed in</span></span>
+                    <span class="num">9</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:62%"></i></span><span class="num">62%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:41%"></i></span><span class="num">41%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$18.42</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark anthropic">AN</span><span class="stack tight"><span class="strong">Anthropic</span><span class="faint">Claude Max 20×</span></span></span>
+                    <span class="row"><span class="chip warn">OAuth · expires in 3 days</span></span>
+                    <span class="num">7</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar warn grow"><i style="width:88%"></i></span><span class="num">88%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$3.94</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark xai">XA</span><span class="stack tight"><span class="strong">xAI</span><span class="faint">SuperGrok</span></span></span>
+                    <span class="row"><span class="chip ok">OAuth · signed in</span></span>
+                    <span class="num">5</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:12%"></i></span><span class="num">12%</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:9%"></i></span><span class="num">9%</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark local">OL</span><span class="stack tight"><span class="strong">Ollama</span><span class="faint">local 127.0.0.1:11434</span></span></span>
+                    <span class="row"><span class="chip">none · unmetered</span></span>
+                    <span class="num">4</span>
+                    <span class="faint">unmetered</span>
+                    <span class="row nowrap"><span class="num">$0.00</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                  <button class="trow" data-sheet-open="account">
+                    <span class="row"><span class="pmark">AC</span><span class="stack tight"><span class="strong">acme-proxy</span><span class="faint">custom</span></span></span>
+                    <span class="row"><span class="chip ok">API key · saved</span></span>
+                    <span class="num">12</span>
+                    <span class="stack tight">
+                      <span class="row nowrap"><span class="faint">5h</span><span class="grow faint">per token</span></span>
+                      <span class="row nowrap"><span class="faint">7d</span><span class="grow faint">—</span></span>
+                    </span>
+                    <span class="row nowrap"><span class="num">$1.86</span><span class="ic faint" data-ic="chevron-right" data-size="12"></span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- costs -->
+        <div data-tabpanel="costs" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Costs</div>
+              <div class="pane-desc">Spend for July by account and by model. Cache reads are billed at the cached rate, so the hit rate moves the total.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="tiles">
+              <div class="tile"><div class="k">This month</div><div class="v">$24.22</div><div class="d">↑ $3.10 vs June</div></div>
+              <div class="tile"><div class="k">Today</div><div class="v">$2.41</div><div class="d">Across 3 accounts</div></div>
+              <div class="tile"><div class="k">Cache hit</div><div class="v">71%</div><div class="d">8.4M in / 0.62M out</div></div>
+              <div class="tile"><div class="k">Requests</div><div class="v">1,284</div><div class="d">All accounts</div></div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">By account</div><div class="chint">Month to date · $24.22</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Account</span><span>Billing</span><span>Share</span><span class="num">Month</span></div>
+                  <div class="trow"><span class="row"><span class="pmark openai">OA</span><span class="strong">OpenAI</span></span><span class="faint">Plan — not billed per token</span><span class="row nowrap"><span class="bar grow"><i style="width:76%"></i></span><span class="num faint">76%</span></span><span class="num">$18.42</span></div>
+                  <div class="trow"><span class="row"><span class="pmark anthropic">AN</span><span class="strong">Anthropic</span></span><span class="faint">Plan</span><span class="row nowrap"><span class="bar grow"><i style="width:16%"></i></span><span class="num faint">16%</span></span><span class="num">$3.94</span></div>
+                  <div class="trow"><span class="row"><span class="pmark xai">XA</span><span class="strong">xAI</span></span><span class="faint">Prepaid $4.10</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="row"><span class="pmark local">OL</span><span class="strong">Ollama</span></span><span class="faint">Local</span><span class="row nowrap"><span class="bar grow"><i style="width:0%"></i></span><span class="num faint">0%</span></span><span class="num">$0.00</span></div>
+                  <div class="trow"><span class="row"><span class="pmark">AC</span><span class="strong">acme-proxy</span></span><span class="faint">Per token</span><span class="row nowrap"><span class="bar grow"><i style="width:8%"></i></span><span class="num faint">8%</span></span><span class="num">$1.86</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">By model</div><div class="chint">8.4M in / 0.62M out across five models</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-5">
+                  <div class="thead"><span>Model</span><span>Account</span><span>Tokens in · out</span><span class="num">Cache</span><span class="num">Spend</span></div>
+                  <div class="trow"><span class="mono">gpt-5.1-codex</span><span>OpenAI</span><span class="num">2.70M / 0.19M</span><span class="num">74%</span><span class="num">$12.60</span></div>
+                  <div class="trow"><span class="mono">claude-sonet-4.5</span><span>Anthropic</span><span class="num">3.10M / 0.28M</span><span class="num">78%</span><span class="num">$2.11</span></div>
+                  <div class="trow"><span class="mono">acme-internal-70b</span><span>acme-proxy</span><span class="num">0.58M / 0.03M</span><span class="num">41%</span><span class="num">$1.86</span></div>
+                  <div class="trow"><span class="mono">claude-opus-4.1</span><span>Anthropic</span><span class="num">0.42M / 0.05M</span><span class="num">62%</span><span class="num">$1.31</span></div>
+                  <div class="trow"><span class="mono">grok-4</span><span>xAI</span><span class="num">1.60M / 0.07M</span><span class="num">66%</span><span class="row nowrap"><span class="num">$0.00</span><span class="faint">plan</span></span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Rates</div><div class="chint">Per 1M tokens · edit to override the built-in table</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Model</span><span class="num">Input</span><span class="num">Cached</span><span class="num">Output</span></div>
+                  <div class="trow">
+                    <span class="mono">gpt-5.1-codex</span>
+                    <span class="field mono"><input type="text" value="3.00" aria-label="gpt-5.1-codex input rate"></span>
+                    <span class="field mono"><input type="text" value="0.30" aria-label="gpt-5.1-codex cached rate"></span>
+                    <span class="field mono"><input type="text" value="15.00" aria-label="gpt-5.1-codex output rate"></span>
+                  </div>
+                  <div class="trow">
+                    <span class="mono">claude-sonet-4.5</span>
+                    <span class="field mono"><input type="text" value="3.00" aria-label="claude-sonet-4.5 input rate"></span>
+                    <span class="field mono"><input type="text" value="0.30" aria-label="claude-sonet-4.5 cached rate"></span>
+                    <span class="field mono"><input type="text" value="15.00" aria-label="claude-sonet-4.5 output rate"></span>
+                  </div>
+                  <div class="trow">
+                    <span class="mono">acme-internal-70b</span>
+                    <span class="field mono"><input type="text" value="0.40" aria-label="acme-internal-70b input rate"></span>
+                    <span class="field mono"><input type="text" value="0.04" aria-label="acme-internal-70b cached rate"></span>
+                    <span class="field mono"><input type="text" value="1.60" aria-label="acme-internal-70b output rate"></span>
+                  </div>
+                  <div class="trow"><span class="row"><span class="mono">grok-4</span><span class="chip">in plan</span></span><span class="faint">—</span><span class="faint">—</span><span class="faint">—</span></div>
+                </div>
+                <div class="footrow">
+                  <span class="faint">Rates apply to the connection they are saved on.</span>
+                  <span class="spacer"></span>
+                  <button class="btn ghost">Apply to all OpenAI models</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Balances</div><div class="chint">Prepaid credit read from the provider</div></div>
+              </div>
+              <div class="cbody">
+                <div class="crow">
+                  <div class="cmeta"><div class="clabel"><span class="pmark xai">XA</span>xAI</div><div class="cdesc">Prepaid · SuperGrok</div></div>
+                  <div class="cctl end"><span class="num">$4.10</span><span class="faint">left this month</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="callout info">
+              <span class="ic" data-ic="info" data-size="14"></span>
+              <div class="grow">Rates come from a built-in table and can be overridden per connection.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- limits -->
+        <div data-tabpanel="limits" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Limits</div>
+              <div class="pane-desc">Provider windows refresh every minute. A ceiling stops a run before the provider does.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="grid3">
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark anthropic">AN</span>
+                  <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
+                  <div class="ring warn" style="--p:88"><span>88%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar warn grow"><i style="width:88%"></i></span><span class="num">88%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></div>
+                    <div class="row"><span class="faint">1.98M / 2.25M · clears in 1h 12m</span></div>
+                    <div class="row"><span class="faint">5.13M / 9.5M · clears Tue 09:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="2.25M" aria-label="Anthropic 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark openai">OA</span>
+                  <div class="titles"><div class="ctitle">OpenAI</div><div class="chint">ChatGPT Plus</div></div>
+                  <div class="ring" style="--p:62"><span>62%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:62%"></i></span><span class="num">62%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:41%"></i></span><span class="num">41%</span></div>
+                    <div class="row"><span class="faint">1.86M / 3.0M · clears in 2h 40m</span></div>
+                    <div class="row"><span class="faint">5.74M / 14M · clears Thu 00:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="3.0M" aria-label="OpenAI 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="setcard">
+                <div class="chead">
+                  <span class="pmark xai">XA</span>
+                  <div class="titles"><div class="ctitle">xAI</div><div class="chint">SuperGrok</div></div>
+                  <div class="ring" style="--p:12"><span>12%</span></div>
+                </div>
+                <div class="cbody">
+                  <div class="stack tight">
+                    <div class="row nowrap"><span class="faint">5h</span><span class="bar grow"><i style="width:12%"></i></span><span class="num">12%</span></div>
+                    <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:9%"></i></span><span class="num">9%</span></div>
+                    <div class="row"><span class="faint">0.48M / 4.0M · clears in 3h 05m</span></div>
+                    <div class="row"><span class="faint">1.8M / 20M · clears Mon 12:00</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="stack tight">
+                      <div class="clabel">5h ceiling</div>
+                      <div class="cctl">
+                        <span class="field mono"><input type="text" value="4.0M" aria-label="xAI 5h ceiling"><span class="suffix">tokens</span></span>
+                        <button class="btn ghost">Set ceiling</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setcard">
+              <div class="chead">
+                <div class="titles"><div class="ctitle">Windows</div><div class="chint">Metered accounts · refreshed 14:04</div></div>
+              </div>
+              <div class="cbody flush">
+                <div class="tbl cols-4">
+                  <div class="thead"><span>Plan</span><span class="num">5h</span><span class="num">Weekly</span><span class="num">Next reset</span></div>
+                  <div class="trow"><span class="row"><span class="pmark anthropic">AN</span><span class="strong">Anthropic</span></span><span class="num">1.98M / 2.25M · 88%</span><span class="num">5.13M / 9.5M · 54%</span><span class="num">1h 12m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark openai">OA</span><span class="strong">OpenAI</span></span><span class="num">1.86M / 3.0M · 62%</span><span class="num">5.74M / 14M · 41%</span><span class="num">2h 40m</span></div>
+                  <div class="trow"><span class="row"><span class="pmark xai">XA</span><span class="strong">xAI</span></span><span class="num">0.48M / 4.0M · 12%</span><span class="num">1.8M / 20M · 9%</span><span class="num">3h 05m</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- machine -->
+        <div data-tabpanel="machine" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Machine</div>
+              <div class="pane-desc">What a run can touch on this Mac. Changes apply to the next run, not to the one in flight.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="grid2">
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="folder-open" data-size="13"></span>Filesystem</div>
+                    <div class="chint">Mounts inside the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">~/work</div><div class="cdesc">Read and write</div></div>
+                    <div class="cctl end"><span class="chip mono">rw</span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">/opt/homebrew</div><div class="cdesc">Read and execute</div></div>
+                    <div class="cctl end"><span class="chip mono">r-x</span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel mono">~/scratch</div><div class="cdesc">Scratch space, cleared when the run ends</div></div>
+                    <div class="cctl end"><span class="chip mono">rwx</span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="note-line">
+                      <span class="ic" data-ic="lock" data-size="12"></span>
+                      Built-in denies still cover <span class="mono">~/.ssh</span>, <span class="mono">~/.aws</span> and the keychain, whatever is mounted here.
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="cctl">
+                      <span class="field"><input type="text" placeholder="Add a path" aria-label="Path to mount"></span>
+                      <button class="btn">Add read rule</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="globe" data-size="13"></span>Network</div>
+                    <div class="chint">Outbound traffic from a run</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow wide">
+                    <div class="seg">
+                      <button aria-pressed="false">Hermetic</button>
+                      <button aria-pressed="false">Public</button>
+                      <button aria-pressed="true">Allowlist</button>
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="clabel">Allowed hosts</div>
+                    <div class="chips">
+                      <span class="chip mono">api.openai.com</span>
+                      <span class="chip mono">api.anthropic.com</span>
+                      <span class="chip mono">api.x.ai</span>
+                      <span class="chip mono">pypi.org</span>
+                      <span class="chip mono">crates.io</span>
+                      <span class="chip mono">registry.npmjs.org</span>
+                    </div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="clabel">DNS</div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="1.1.1.1" placeholder="system resolver" aria-label="DNS resolver"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="terminal" data-size="13"></span>Command limits</div>
+                    <div class="chint">Applies to every run in the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">PID limit</div><div class="cdesc">Live processes per run</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="256" aria-label="Process limit"></span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Command timeout</div><div class="cdesc">Killed after this long</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="120" aria-label="Command timeout"><span class="suffix">s</span></span></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Loopback</div><div class="cdesc">Allow 127.0.0.1 from a run</div></div>
+                    <div class="cctl end"><button class="switch" role="switch" aria-checked="true" aria-label="Allow loopback"></button></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setcard danger">
+                <div class="chead">
+                  <div class="titles">
+                    <div class="ctitle"><span class="ic" data-ic="shield-alert" data-size="13"></span>Host access</div>
+                    <div class="chint">Runs outside the cage</div>
+                  </div>
+                </div>
+                <div class="cbody">
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Full Computer</div><div class="cdesc">Off · every run starts inside the cage</div></div>
+                    <div class="cctl end"><button class="switch danger" role="switch" aria-checked="false" aria-label="Full Computer"></button></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Credential Guard</div><div class="cdesc">Strips keychain and tokens from unrestricted runs</div></div>
+                    <div class="cctl end"><button class="switch" role="switch" aria-checked="true" aria-label="Credential Guard"></button></div>
+                  </div>
+                  <div class="crow">
+                    <div class="cmeta"><div class="clabel">Idle timeout</div><div class="cdesc">Ends an unrestricted run that stops working</div></div>
+                    <div class="cctl"><span class="field mono"><input type="text" value="30" aria-label="Idle timeout"><span class="suffix">min</span></span></div>
+                  </div>
+                  <div class="crow wide">
+                    <div class="note-line">
+                      <span class="ic" data-ic="shield-alert" data-size="12"></span>
+                      Every unrestricted run is written to the audit log with the command that started it.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- audit -->
+        <div data-tabpanel="audit" hidden>
+          <div class="pane-head">
+            <div class="titles">
+              <div class="pane-title">Audit</div>
+              <div class="pane-desc">Every decision the cage made, newest first. 240 events are kept.</div>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="setcard">
+              <div class="cbody flush">
+                <div class="filters">
+                  <button class="pill" data-toggle-pressed aria-pressed="false">ALLOWED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">DENIED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">GUARDED</button>
+                  <button class="pill" data-toggle-pressed aria-pressed="false">UNRESTRICTED</button>
+                  <span class="field"><span class="ic" data-ic="search" data-size="12"></span><input type="text" placeholder="Search paths, hooks, commands" aria-label="Search audit events"></span>
+                  <button class="btn ghost">Export</button>
+                </div>
+                <div class="ev"><span class="when">14:02</span><span><span class="tag err">DENIED</span></span><span class="row nowrap"><span class="path grow">/home/you/.ssh/id_ed25519</span><span class="hook">cage_fs</span></span><span class="mono faint num">4821 ms</span></div>
+                <div class="ev"><span class="when">13:48</span><span><span class="tag ok">ALLOWED</span></span><span class="row nowrap"><span class="path grow">~/work/ri/docs/mockups</span><span class="hook">cage_fs</span></span><span class="mono faint num">4790 ms</span></div>
+                <div class="ev"><span class="when">13:21</span><span><span class="tag warn">GUARDED</span></span><span class="row nowrap"><span class="path grow">cargo test</span><span class="hook">credential_guard</span></span><span class="mono faint num">4612 ms</span></div>
+                <div class="ev"><span class="when">12:59</span><span><span class="tag">UNRESTRICTED</span></span><span class="row nowrap"><span class="path grow">make install</span><span class="hook">host_unrestricted</span></span><span class="mono faint num">4408 ms</span></div>
+                <div class="ev"><span class="when">12:31</span><span><span class="tag err">DENIED</span></span><span class="row nowrap"><span class="path grow">api.github.com:443</span><span class="hook">cage_net</span></span><span class="mono faint num">4399 ms</span></div>
+                <div class="ev"><span class="when">11:58</span><span><span class="tag ok">ALLOWED</span></span><span class="row nowrap"><span class="path grow">/tmp/uv-cache</span><span class="hook">cage_fs</span></span><span class="mono faint num">4201 ms</span></div>
+                <div class="footrow">
+                  <span class="faint">Showing 6 of 240</span>
+                  <span class="spacer"></span>
+                  <button class="btn ghost">Load more</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="scrim"></div>
+      <aside class="sheet" data-sheet="account" hidden>
+        <div class="sheet-head">
+          <span class="pmark anthropic">AN</span>
+          <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
+          <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
+        </div>
+        <div class="sheet-tabs">
+          <button aria-current="true">Overview</button>
+          <button>Credential</button>
+          <button>Models</button>
+          <button>Pricing</button>
+        </div>
+        <div class="sheet-body">
+          <div class="callout warn">
+            <span class="ic" data-ic="alert-triangle" data-size="14"></span>
+            <div class="grow stack tight">
+              <span>OAuth token expires in 3 days.</span>
+              <span class="row"><button class="btn sm">Reconnect</button><span class="faint">opens the browser</span></span>
+            </div>
+          </div>
+          <dl class="kv">
+            <dt>Plan</dt><dd>Claude Max 20×</dd>
+            <dt>Credential</dt><dd>OAuth · expires in 3 days</dd>
+            <dt>Account models</dt><dd>7</dd>
+            <dt>Monthly spend</dt><dd>$3.94</dd>
+            <dt>Billed</dt><dd>Per plan</dd>
+          </dl>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">5h window</span><span class="right num">1.98M / 2.25M · 88%</span></div>
+            <div class="bar warn"><i style="width:88%"></i></div>
+            <div class="row"><span class="faint">Clears in 1h 12m</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">7d window</span><span class="right num">5.13M / 9.5M · 54%</span></div>
+            <div class="bar"><i style="width:54%"></i></div>
+            <div class="row"><span class="faint">Clears Tue 09:00</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="clabel">Models</div>
+            <div class="chips">
+              <span class="chip mono">claude-sonet-4.5</span>
+              <span class="chip mono">claude-opus-4.1</span>
+              <span class="chip">+5 more</span>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <div class="row">
+            <div class="grow">
+              <div class="clabel">Remove account</div>
+              <div class="cdesc">Spend history stays in the audit log.</div>
+            </div>
+            <button class="btn danger">Remove account</button>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn primary">Reconnect</button>
+          <button class="btn ghost">Refresh models</button>
+          <span class="spacer"></span>
+          <span class="faint">5h clears in 1h 12m</span>
+        </div>
+      </aside>
+    </div>
+
+    <div class="caption">The account sheet, without the dashboard behind it</div>
+
+    <div class="window sheetonly">
+      <aside class="sheet" data-sheet="account-standalone">
+        <div class="sheet-head">
+          <span class="pmark anthropic">AN</span>
+          <div class="titles"><div class="sheet-title">Anthropic</div><div class="sheet-sub">Claude Max 20× · OAuth</div></div>
+          <button class="btn icon ghost" data-sheet-close aria-label="Close account"><span class="ic" data-ic="x" data-size="14"></span></button>
+        </div>
+        <div class="sheet-tabs">
+          <button aria-current="true">Overview</button>
+          <button>Credential</button>
+          <button>Models</button>
+          <button>Pricing</button>
+        </div>
+        <div class="sheet-body">
+          <div class="callout warn">
+            <span class="ic" data-ic="alert-triangle" data-size="14"></span>
+            <div class="grow stack tight">
+              <span>OAuth token expires in 3 days.</span>
+              <span class="row"><button class="btn sm">Reconnect</button><span class="faint">opens the browser</span></span>
+            </div>
+          </div>
+          <dl class="kv">
+            <dt>Plan</dt><dd>Claude Max 20×</dd>
+            <dt>Credential</dt><dd>OAuth · expires in 3 days</dd>
+            <dt>Account models</dt><dd>7</dd>
+            <dt>Monthly spend</dt><dd>$3.94</dd>
+            <dt>Billed</dt><dd>Per plan</dd>
+          </dl>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">5h window</span><span class="right num">1.98M / 2.25M · 88%</span></div>
+            <div class="bar warn"><i style="width:88%"></i></div>
+            <div class="row"><span class="faint">Clears in 1h 12m</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="row nowrap"><span class="clabel">7d window</span><span class="right num">5.13M / 9.5M · 54%</span></div>
+            <div class="bar"><i style="width:54%"></i></div>
+            <div class="row"><span class="faint">Clears Tue 09:00</span></div>
+          </div>
+          <div class="stack tight">
+            <div class="clabel">Models</div>
+            <div class="chips">
+              <span class="chip mono">claude-sonet-4.5</span>
+              <span class="chip mono">claude-opus-4.1</span>
+              <span class="chip">+5 more</span>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <div class="row">
+            <div class="grow">
+              <div class="clabel">Remove account</div>
+              <div class="cdesc">Spend history stays in the audit log.</div>
+            </div>
+            <button class="btn danger">Remove account</button>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn primary">Reconnect</button>
+          <button class="btn ghost">Refresh models</button>
+          <span class="spacer"></span>
+          <span class="faint">5h clears in 1h 12m</span>
+        </div>
+      </aside>
+    </div>
+
+  </div>
+
+  <div class="states">
+    <div class="statecard">
+      <div class="label">A metered account at 100%</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="chead">
+              <span class="pmark anthropic">AN</span>
+              <div class="titles"><div class="ctitle">Anthropic</div><div class="chint">Claude Max 20×</div></div>
+              <div class="ring err" style="--p:100"><span>100%</span></div>
+            </div>
+            <div class="cbody">
+              <div class="stack tight">
+                <div class="row nowrap"><span class="faint">5h</span><span class="bar err grow"><i style="width:100%"></i></span><span class="num">100%</span></div>
+                <div class="row nowrap"><span class="faint">7d</span><span class="bar grow"><i style="width:54%"></i></span><span class="num">54%</span></div>
+                <div class="callout danger">
+                  <span class="ic" data-ic="alert-triangle" data-size="13"></span>
+                  <div>Window spent · clears in 22m</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn primary sm">Switch to OpenAI</button>
+            <button class="btn ghost sm">View limits</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">First run, nothing connected</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="empty">
+              <div class="title">No accounts yet</div>
+              <p>Sign in to a provider and ri starts metering spend, windows and models from the first run.</p>
+              <button class="btn primary">Sign in with OpenAI</button>
+              <button class="btn ghost">Add a custom endpoint</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statecard">
+      <div class="label">Save blocked</div>
+      <div class="mini">
+        <div class="pane-body">
+          <div class="setcard">
+            <div class="chead">
+              <div class="titles"><div class="ctitle">Command limits</div><div class="chint">Machine · idle timeout</div></div>
+            </div>
+            <div class="cbody">
+              <div class="crow">
+                <div class="cmeta"><div class="clabel">Idle timeout</div><div class="cdesc">Whole minutes only</div></div>
+                <div class="cctl"><span class="field mono err"><input type="text" value="3o" aria-label="Idle timeout"><span class="suffix">min</span></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="savebar on">
+          <span class="msg err"><span class="ic" data-ic="alert-triangle" data-size="12"></span>Idle timeout must be a whole number of minutes</span>
+          <span class="spacer"></span>
+          <button class="btn primary" disabled>Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="caption wide">
+    <h2>Variant B — accounts first</h2>
+    <div>
+      <h2>What changes</h2>
+      <ul>
+        <li><b>Accounts become objects.</b> A row is a button, and the button opens a sheet with plan, credential, both windows, models and pricing on one surface.</li>
+        <li><b>The first screen answers with numbers.</b> Spend, today, account health and cage posture sit above anything that needs a decision.</li>
+        <li><b>Health is one chip, repeated.</b> The same chip says signed in, expires in 3 days or unmetered on the card, in the table and in the sheet.</li>
+        <li><b>The cage gets a page.</b> Filesystem, network, command limits and host access in one place, with Host access drawn as the danger card.</li>
+        <li><b>Audit is a page.</b> Filter, search and export sit on the 240 retained events, next to the denial the dashboard already links to.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Data it needs</h2>
+      <ul>
+        <li>Credential state and expiry per account: signed in, expires in 3 days, saved, unmetered. The keychain entry has no expiry on the wire today.</li>
+        <li>Window usage per account — <code>1.98M / 2.25M</code>, its ceiling and its clear time — read from provider reports and ri's own meter.</li>
+        <li>A model count per account, plus the spend split by account and by model that the costs page totals.</li>
+        <li>Rate overrides stored per connection; the built-in table covers the rest, including <code>grok-4</code> as in plan.</li>
+        <li>Audit rows with hook, path, decision and duration, which the runner already records.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Open questions</h2>
+      <ul>
+        <li>Should spend by day get a month or 30-day switch, or is one window enough beside the month tile?</li>
+        <li>Every row opens the Anthropic sheet here: is one sheet that swaps content worth the state, or does the table want an inline expander?</li>
+        <li>Does "Needs attention" belong on the dashboard, or is the warning chip in the accounts table enough?</li>
+        <li>Is the per-plan ceiling a limit ri enforces before the provider does, or only a number it displays?</li>
+        <li>240 events: is that the retention cap or the page size?</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
