@@ -15,7 +15,7 @@
   .ltiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .ltile {
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 4px;
     background: var(--card);
     padding: 9px 11px;
     min-width: 0;
@@ -37,7 +37,7 @@
     gap: 7px;
     padding: 6px 9px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 4px;
     background: var(--subtle);
     font-size: 12px;
   }
@@ -66,7 +66,7 @@
     width: 100%;
     padding: 8px 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 4px;
     background: var(--card);
     font: inherit;
     font-size: 13px;
@@ -81,14 +81,14 @@
   .scut .ar { color: var(--faint); }
 
   .signin { display: flex; flex-wrap: wrap; gap: 5px; }
-  .signin button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
+  .signin button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--card); font: inherit; font-size: 12px; color: var(--fg); cursor: pointer; }
   .signin button:hover { background: var(--secondary); }
   .signin button.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
   .conn { display: flex; flex-direction: column; gap: 4px; padding: 11px 0; border-bottom: 1px solid var(--border); }
   .conn .n { font-size: 13px; font-weight: 500; }
   .conn .u, .conn .s { font-size: 12px; color: var(--faint); }
   .conn .acts { display: flex; gap: 4px; margin-top: 3px; }
-  .remove-confirm { border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--border)); border-radius: 6px; padding: 9px 10px; font-size: 12px; margin-top: 8px; }
+  .remove-confirm { border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--border)); border-radius: 4px; padding: 9px 10px; font-size: 12px; margin-top: 8px; }
   .remove-confirm .ft { display: flex; gap: 5px; margin-top: 8px; }
 </style>
 </head>
@@ -100,12 +100,8 @@
     <span class="sub">settings redesign · mockups</span>
     <span class="spacer"></span>
     <nav class="tabs">
-      <a href="index.html">Overview</a>
+      <a href="index.html">Design</a>
       <a href="original.html" aria-current="page">Original</a>
-      <a href="variant-a.html">A · Index</a>
-      <a href="variant-b.html">B · Accounts first</a>
-      <a href="variant-c.html">C · One page</a>
-      <a href="all.html">Tour</a>
     </nav>
     <div class="theme-switch">
       <button data-set-theme="light" aria-pressed="true">Light</button>
@@ -114,7 +110,7 @@
   </header>
 
   <h1 class="page-title">Original — settings as it ships today</h1>
-  <p class="page-sub">The baseline the three directions are measured against, drawn from <code>views/settings.rs</code> and <code>views/settings/widgets.rs</code> at the same geometry and with the same kit: a 180px nav of four sections, one scroll of cards per section, per-section drafts, and a save bar that only exists while something is dirty. Every string on the screen is one the source renders.</p>
+  <p class="page-sub">The baseline the redesign is measured against, drawn from <code>views/settings.rs</code> and <code>views/settings/widgets.rs</code> at the same geometry and with the same kit: a 180px nav of four sections, one scroll of cards per section, per-section drafts, and a save bar that only exists while something is dirty. Every string on the screen is one the source renders.</p>
 
   <div class="window dirty">
     <div class="wbar">
@@ -542,7 +538,7 @@
   </div>
 
   <div class="caption wide">
-    <h2>Original — what the three directions are changing</h2>
+    <h2>Original — what settings is today, and what replaces it</h2>
     <div>
       <h3>What it is today</h3>
       <ul>
@@ -563,12 +559,12 @@
       </ul>
     </div>
     <div>
-      <h3>What the directions change</h3>
+      <h3>What the design changes</h3>
       <ul>
-        <li><b>A</b> keeps the four-section shape and rebuilds the index: eight pages in four groups, each carrying its number, money as a page, one dirty state for the whole page.</li>
-        <li><b>B</b> opens on a dashboard and treats an account as an object with a sheet — credential, models, rates, windows, removal — behind a tab row of eight.</li>
-        <li><b>C</b> deletes the nav: one scroll of eleven sections with a search field and a minimap, which is the smallest diff against this page's single render path.</li>
-        <li>All three flatten the three save buttons into one bar, and all three draw the audit list with a filter, a count, an export, and the provenance the row has today: which hook decided, which model and thinking level were running, which session it came from.</li>
+        <li><b>Settings opens on a dashboard.</b> Spend this month, spend today, account health and cage posture sit above anything that needs a decision, followed by a card for each account and one Add an account card.</li>
+        <li><b>An account is an object with a sheet.</b> Credential, models, rates, both windows and removal on one surface, behind a tab row of eight: Home, Accounts, Costs, Limits, General, Notifications, Machine, Audit.</li>
+        <li><b>Money and limits are pages of their own.</b> Costs totals spend by account, by model and by session, with a per-token rate editor; Limits gives each metered plan a card and an editable ceiling.</li>
+        <li><b>One save bar, and an audit with provenance.</b> The three save buttons become one bar, and the audit list gains a filter, a count, an export and the session, model and thinking level each row already carries.</li>
       </ul>
     </div>
   </div>

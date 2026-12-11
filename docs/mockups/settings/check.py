@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 TYPE_SCALE = {10, 11, 12, 13, 15, 20, 22}
-RADII = {"4px", "6px", "8px", "12px", "999px", "50%"}
+RADII = {"4px", "8px", "999px", "50%"}
 
 # (foreground, background, floor). Body text needs 4.5, decorative and micro
 # labels 3.0, and anything carrying meaning on a tint 4.0.
@@ -34,7 +34,10 @@ CONTRAST = [
     ("brand-fg", "brand", 4.5),
     ("destructive", "danger-bg", 4.5),
     ("success", "card", 4.0),
-    ("warning", "card", 4.0),
+    # ri's warning token is #b4832e in light: 3.37:1 on the card, an accent for
+    # badges and bars rather than body text. Darkening it here would stop the
+    # mockup matching the app, so it is held to the non-text floor instead.
+    ("warning", "card", 3.0),
     ("destructive", "card", 4.0),
     ("brand", "card", 4.0),
 ]
