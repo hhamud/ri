@@ -12,7 +12,7 @@ use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
 
 use super::model::{
     AppPage, ArtifactChip, ArtifactState, AuditEventData, CompletionPing, ConnectionStatus,
-    ContentBlock, DiffOrigin, FilePreview, FileSort, NetPosture, PdfPanel, ProviderRefreshState,
+    ContentBlock, FilePreview, FileSort, NetPosture, PdfPanel, ProviderRefreshState,
 };
 
 #[derive(Debug, Clone)]
@@ -81,10 +81,6 @@ pub enum ChatAction {
         target: Option<super::model::UndoRetryTarget>,
     },
     DismissUndoConflict,
-    ToggleUndoHistory,
-    ToggleUndoTurnExpanded {
-        turn_id: String,
-    },
     ModelsLoaded {
         models: Vec<ModelSummaryData>,
     },
@@ -256,32 +252,10 @@ pub enum ChatAction {
     ToggleSubagentsCollapsed {
         parent_id: String,
     },
-    ToggleWrapDiffs,
     SettingsSaved,
     ClearSettingsSaved,
     SettingsSaveBlocked,
     DiscardSettings,
-    ToggleDiffWhitespace,
-    ToggleDiffHunk {
-        path: String,
-        hunk: usize,
-    },
-    /// Pick which patch the Changes panel shows.
-    SetDiffOrigin {
-        origin: DiffOrigin,
-    },
-    /// A working-tree diff request is in flight.
-    WorkspaceDiffRequested {
-        workspace_id: String,
-    },
-    /// The server answered with the working-tree diff.
-    WorkspaceDiffLoaded {
-        diff: ri_sdk::protocol::workspace::WorkspaceDiffData,
-    },
-    /// The request could not be made at all.
-    WorkspaceDiffFailed {
-        message: String,
-    },
     WorkspaceFilesLoaded {
         files: Vec<ri_sdk::protocol::WorkspaceFileData>,
     },
@@ -346,12 +320,6 @@ pub enum ChatAction {
         name: String,
     },
     ClearAttachments,
-    SetDiffOpen {
-        open: bool,
-    },
-    SetDiffFileIndex {
-        index: usize,
-    },
     SetUsageTab {
         tab: crate::state::UsageTab,
     },

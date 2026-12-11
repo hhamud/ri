@@ -2,11 +2,10 @@ use super::super::actions::ChatAction;
 use super::super::model::{
     AgentsMd, AppPage, AppState, FileDeleteRequest, ProviderRefresh, ProviderRefreshState,
     ServerDirectories, SessionDeleteRequest, SkillPalette, SshPicker, Toast, ToastTone,
-    UsageSnapshot, WorkspaceDiffState,
+    UsageSnapshot,
 };
 use super::{reduce_session_action, update_session};
 use crate::theme::Frost;
-use std::collections::HashSet;
 
 fn pick(picker: Option<SshPicker>) -> SshPicker {
     picker.unwrap_or_default()
@@ -365,55 +364,9 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
                 ..state
             }
         }
-        ChatAction::ToggleWrapDiffs => AppState {
-            wrap_diffs: !state.wrap_diffs,
-            ..state
-        },
-        ChatAction::ToggleDiffWhitespace => AppState {
-            diff_whitespace: !state.diff_whitespace,
-            ..state
-        },
-        ChatAction::ToggleDiffHunk { path, hunk } => {
-            let mut collapsed = state.collapsed_hunks;
-            if !collapsed.remove(&(path.clone(), hunk)) {
-                collapsed.insert((path, hunk));
-            }
-            AppState {
-                collapsed_hunks: collapsed,
-                ..state
-            }
-        }
         ChatAction::WorkspaceFilesLoaded { files } => AppState {
             workspace_files: files,
             files_uploading: false,
-            ..state
-        },
-        ChatAction::SetDiffOrigin { origin } => AppState {
-            diff_origin: origin,
-            // Each origin has its own file list, so reset the selection rather
-            // than letting the index from one patch point into the other.
-            diff_file_index: 0,
-            collapsed_hunks: Default::default(),
-            ..state
-        },
-        ChatAction::WorkspaceDiffRequested { workspace_id } => AppState {
-            workspace_diff: Some(WorkspaceDiffState {
-                workspace_id,
-                pending: true,
-                ..state.workspace_diff.clone().unwrap_or_default()
-            }),
-            ..state
-        },
-        ChatAction::WorkspaceDiffLoaded { diff } => AppState {
-            workspace_diff: Some(WorkspaceDiffState::from_wire(diff)),
-            ..state
-        },
-        ChatAction::WorkspaceDiffFailed { message } => AppState {
-            workspace_diff: Some(WorkspaceDiffState {
-                error: Some(message),
-                pending: false,
-                ..state.workspace_diff.clone().unwrap_or_default()
-            }),
             ..state
         },
         ChatAction::SetFilePreview { preview } => AppState {
@@ -565,20 +518,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             pending_attachments: Vec::new(),
             ..state
         },
-        ChatAction::SetDiffOpen { open } => AppState {
-            diff_open: open,
-            diff_file_index: if open { state.diff_file_index } else { 0 },
-            collapsed_hunks: if open {
-                state.collapsed_hunks
-            } else {
-                HashSet::new()
-            },
-            ..state
-        },
-        ChatAction::SetDiffFileIndex { index } => AppState {
-            diff_file_index: index,
-            ..state
-        },
         ChatAction::SetUndoPending { target } => AppState {
             undo_pending: target.is_some(),
             undo_last_request: target,
@@ -589,20 +528,6 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             undo_conflict: None,
             ..state
         },
-        ChatAction::ToggleUndoHistory => AppState {
-            undo_history_open: !state.undo_history_open,
-            ..state
-        },
-        ChatAction::ToggleUndoTurnExpanded { turn_id } => {
-            let mut expanded = state.expanded_undo_turns;
-            if !expanded.remove(&turn_id) {
-                expanded.insert(turn_id);
-            }
-            AppState {
-                expanded_undo_turns: expanded,
-                ..state
-            }
-        }
         ChatAction::SetUsageTab { tab } => AppState {
             usage_tab: tab,
             ..state

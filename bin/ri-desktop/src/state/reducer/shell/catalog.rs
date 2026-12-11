@@ -568,7 +568,7 @@ mod cage_settings_tests {
     }
 
     #[test]
-    fn undo_history_conflict_and_expansion_state_transitions() {
+    fn undo_conflict_and_result_state_transitions() {
         use crate::state::{
             StreamingAccumulators, ToastTone, UndoRetryTarget, apply_action, handle_server_message,
         };
@@ -621,19 +621,8 @@ mod cage_settings_tests {
         assert_eq!(state.session_states["s1"].undo_turns.len(), 1);
         assert!(!state.session_states["s1"].undo_turns[0].undone);
 
-        state = apply_action(
-            state,
-            ChatAction::ToggleUndoTurnExpanded {
-                turn_id: "t1".into(),
-            },
-        );
-        assert!(state.expanded_undo_turns.contains("t1"));
-        state = apply_action(state, ChatAction::ToggleUndoHistory);
-        assert!(!state.undo_history_open);
-
-        let target = UndoRetryTarget::File {
-            turn_id: "t1".into(),
-            rel_path: "src/lib.rs".into(),
+        let target = UndoRetryTarget::Turn {
+            turn_id: Some("t1".into()),
         };
         state = apply_action(
             state,

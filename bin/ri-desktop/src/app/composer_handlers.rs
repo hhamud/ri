@@ -49,17 +49,6 @@ impl RiApp {
                     entity.update(cx, |app, cx| app.remove_message(id, cx)).ok();
                 }
             }),
-            on_review: Rc::new({
-                let entity = entity.clone();
-                move |_, _, cx| {
-                    entity
-                        .update(cx, |app, cx| {
-                            app.dispatch(ChatAction::SetDiffOpen { open: true }, cx);
-                            app.request_workspace_diff(cx);
-                        })
-                        .ok();
-                }
-            }),
             prose: Some(ProseHost {
                 selection: self.prose.clone(),
                 on_begin: Rc::new({

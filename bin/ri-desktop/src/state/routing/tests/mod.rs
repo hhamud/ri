@@ -4,8 +4,6 @@ use ri_sdk::protocol::{HistoryEntry, ModelSummaryData, SessionSummaryData, Token
 
 use crate::state::apply_action;
 
-mod working_tree_diff_tests;
-
 fn drive(
     state: AppState,
     acc: StreamingAccumulators,

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1bb2b58105f258e3a14dee8a28a6d1d33b180a8c280a72ba52c55e492d00c671 # shrinks to ops = [NewSession, NewSession, NewSession, NewSession, NewSession, NewSession]
+cc 0d9be68bbbd8154ececeea0bb3b982af1b8088bbdc709d5cacc8bcda8d173c92 # shrinks to content = "pbt:a", follow_up = false
