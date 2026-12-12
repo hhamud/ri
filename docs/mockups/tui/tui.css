@@ -349,6 +349,73 @@ body {
 .help .krow .d { color: var(--fg-dim); }
 
 .toasts { position: absolute; right: 14px; top: 40px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: 320px; }
+/* thinking / reasoning block: dim, collapsible */
+.think {
+  margin: 2px 0 2px 12px;
+  border-left: 1px dashed var(--fg-faint);
+  padding: 2px 0 2px 12px;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.think .thead { display: flex; gap: 8px; cursor: pointer; }
+.think .thead .glyph { color: var(--agent); }
+.think .tbody { font-style: italic; margin-top: 2px; }
+.think[aria-expanded="false"] .tbody { display: none; }
+
+/* plan / todo checklist */
+.plan { margin: 2px 0 2px 12px; font-size: 12px; }
+.plan .prow2 { display: flex; gap: 8px; color: var(--fg-dim); }
+.plan .prow2 .box { color: var(--fg-faint); }
+.plan .prow2.done .box { color: var(--ok); }
+.plan .prow2.done { color: var(--fg-faint); text-decoration: line-through; }
+.plan .prow2.active .box { color: var(--accent); }
+.plan .prow2.active { color: var(--fg); }
+
+/* per-message context menu */
+.ctxmenu {
+  position: absolute;
+  z-index: 30;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.4);
+}
+.ctxmenu .mrow2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ctxmenu .mrow2:hover { background: var(--bg-overlay); }
+.ctxmenu .mrow2 .kbd { margin-left: auto; color: var(--fg-faint); font-size: 10.5px; }
+.ctxmenu .msep { height: 1px; margin: 3px 2px; background: var(--border); }
+.ctxmenu .mrow2.accent { color: var(--accent); }
+
+/* model rows carry badges */
+.prow .badge2 {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+.prow.sel .badge2 { border-color: var(--accent); color: var(--accent); }
+
+/* fork glyph in the sidebar */
+.srow .glyph.fork { color: var(--agent); }
+.srow .parent { color: var(--fg-faint); font-size: 10.5px; margin-left: 6px; }
+
 .toast {
   border-left: 2px solid var(--accent);
   background: var(--bg-overlay);

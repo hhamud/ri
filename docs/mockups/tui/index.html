@@ -25,6 +25,11 @@
   <button data-scene="empty" aria-pressed="false">Empty session</button>
   <button data-scene="ready" aria-pressed="false">Ready / finished</button>
   <button data-scene="palette" aria-pressed="false">Palette</button>
+  <button data-scene="thinking" aria-pressed="false">Thinking</button>
+  <button data-scene="plan" aria-pressed="false">Plan</button>
+  <button data-scene="models" aria-pressed="false">Models</button>
+  <button data-scene="fork" aria-pressed="false">Fork</button>
+  <button data-scene="msgmenu" aria-pressed="false">Message menu</button>
   <button data-scene="help" aria-pressed="false">Help (?)</button>
 </nav>
 
@@ -382,6 +387,207 @@
     </div>
   </div>
 
+  <!-- ══ scene: thinking ══ -->
+  <div data-scene-body="thinking" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">main ↑2 ↓0 · 14:34</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+          <div class="srow"><span class="glyph done">✓</span><span class="name">clippy-sweep</span><span class="meta">14m</span></div>
+        </div>
+      </aside>
+      <main class="stream">
+        <div class="ev user"><div class="who">you</div><div class="body">why did the nord keyword token change from #b48ead?</div></div>
+        <div class="ev agent">
+          <div class="who">ri</div>
+          <div class="think" aria-expanded="true">
+            <div class="thead"><span class="glyph">◐</span><span>thinking · 4.2s · <span style="color:var(--fg-faint)">space to collapse</span></span></div>
+            <div class="tbody">The old value came from the base16 nord mapping, but theme/mod.rs is the source of truth and the desktop kit already uses #c77dd6 for keywords. The TUI should match the desktop, so I will align on the kit value and update the snapshot test rather than invent a new token.</div>
+          </div>
+          <div class="think" aria-expanded="false">
+            <div class="thead"><span class="glyph">◌</span><span>searched 3 files · hidden</span></div>
+            <div class="tbody">grep b48ead → crates/ri-desktop/src/theme/mod.rs, docs/mockups/left-panel/app.css</div>
+          </div>
+          <div class="body">Because the desktop kit moved to #c77dd6; I aligned the TUI on it.</div>
+        </div>
+      </main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"><span class="model">claude-sonnet ▾</span></div>
+      <div class="hints"><span><span class="k">space</span> expand thinking</span><span><span class="k">ctrl-o</span> detail</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">ri/session-fix-theme</span>
+      <span class="grow"></span><span class="seg">reasoning on</span><span class="seg">120×38</span>
+    </div>
+  </div>
+
+  <!-- ══ scene: plan ══ -->
+  <div data-scene-body="plan" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>refactor-pty</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">main · 14:50</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph run">●</span><span class="name">refactor-pty</span><span class="meta">now</span></div>
+        </div>
+      </aside>
+      <main class="stream">
+        <div class="ev user"><div class="who">you</div><div class="body">refactor the pty reader onto the new event channel</div></div>
+        <div class="ev agent">
+          <div class="who">ri</div>
+          <div class="plan">
+            <div class="prow2 done"><span class="box">☑</span>map the current reader call sites</div>
+            <div class="prow2 done"><span class="box">☑</span>define ResizeEvent + OutputEvent on the channel</div>
+            <div class="prow2 active"><span class="box">☐</span>move the read loop into a tokio task <span style="margin-left:auto;color:var(--accent)">◐ 2/5</span></div>
+            <div class="prow2"><span class="box">☐</span>update the two test harnesses</div>
+            <div class="prow2"><span class="box">☐</span>cargo test + clippy</div>
+          </div>
+          <div class="body" style="margin-top:6px">3 of 5 steps done. Say <span style="color:var(--accent)">pause</span> to stop after this step.</div>
+        </div>
+      </main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"><span class="model">claude-sonnet ▾</span></div>
+      <div class="hints"><span><span class="k">esc</span> interrupt</span><span><span class="k">o</span> open plan</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">ri/session-refactor-pty</span>
+      <span class="grow"></span><span class="seg" style="color:var(--accent)">☐ 3/5</span><span class="seg">120×38</span>
+    </div>
+  </div>
+
+  <!-- ══ scene: models ══ -->
+  <div data-scene-body="models" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">main ↑2 ↓0 · 14:32</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+        </div>
+      </aside>
+      <main class="stream"></main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"></div>
+      <div class="hints"><span><span class="k">↑↓</span> select</span><span><span class="k">enter</span> apply to session</span><span><span class="k">esc</span> cancel</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">ri/session-fix-theme</span>
+      <span class="grow"></span><span class="seg">120×38</span>
+    </div>
+    <div class="scrim"></div>
+    <div class="palette" style="top:150px">
+      <div class="pin"><span class="chev">❯</span><input value="" placeholder="model…" spellcheck="false"></div>
+      <div class="plist">
+        <div class="pgroup">SESSION MODEL</div>
+        <button class="prow sel">claude-sonnet<span class="badge2">200k · $3/$15</span></button>
+        <button class="prow">claude-opus<span class="badge2">200k · $15/$75</span></button>
+        <button class="prow">gpt-5<span class="badge2">400k · $1.25/$10</span></button>
+        <div class="pgroup">DEFAULT FOR NEW SESSIONS</div>
+        <button class="prow">claude-sonnet<span class="badge2">current</span></button>
+        <button class="prow">qwen3-coder · local<span class="badge2">ollama</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ scene: fork ══ -->
+  <div data-scene-body="fork" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens ⑂ try-nord-warm</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">main ↑2 ↓0 · 15:10</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph fork">⑂</span><span class="name">try-nord-warm</span><span class="parent">from fix-theme@a1f9c2e</span></div>
+          <div class="srow"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+          <div class="srow"><span class="glyph done">✓</span><span class="name">clippy-sweep</span><span class="meta">14m</span></div>
+        </div>
+      </aside>
+      <main class="stream">
+        <div class="ev agent">
+          <div class="who">ri</div>
+          <div class="body" style="border-left:2px solid var(--agent);padding-left:12px">Forked from <span style="color:var(--accent)">fix-theme-tokens @ a1f9c2e</span> — this branch keeps its own history; the parent keeps running untouched.</div>
+        </div>
+        <div class="ev user"><div class="who">you</div><div class="body">try a warmer nord accent here instead</div></div>
+      </main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"><span class="model">claude-sonnet ▾</span></div>
+      <div class="hints"><span><span class="k">ctrl-k</span> commands</span><span><span class="k">enter</span> send</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">ri/session-try-nord-warm ⑂ fix-theme</span>
+      <span class="grow"></span><span class="seg">120×38</span>
+    </div>
+  </div>
+
+  <!-- ══ scene: msgmenu ══ -->
+  <div data-scene-body="msgmenu" hidden style="position:relative">
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens</b></span>
+      <span class="grow"></span>
+      <span class="meta">main ↑2 ↓0 · 14:36</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph">○</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+        </div>
+      </aside>
+      <main class="stream">
+        <div class="ev user"><div class="who">you</div><div class="body">run the deploy script</div></div>
+        <div class="ev agent">
+          <div class="who">ri</div>
+          <div class="tools">
+            <div class="tline"><span class="mark fail">✗</span><span class="tname">bash</span> <span class="target">./deploy.sh</span></div>
+            <div class="tline errline">error: connection refused — ssh ri-prod:22</div>
+          </div>
+        </div>
+      </main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"></div>
+      <div class="hints"><span><span class="k">↑</span> on a message opens its menu</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">ri/session-fix-theme</span>
+      <span class="grow"></span><span class="seg">120×38</span>
+    </div>
+    <div class="ctxmenu" style="left:280px;top:120px">
+      <button class="mrow2">copy message<span class="kbd">y</span></button>
+      <button class="mrow2">edit &amp; resend<span class="kbd">e</span></button>
+      <button class="mrow2">retry from here<span class="kbd">r</span></button>
+      <div class="msep"></div>
+      <button class="mrow2 accent">fork session from here<span class="kbd">f</span></button>
+      <button class="mrow2">summarize this exchange</button>
+    </div>
+  </div>
+
   <div class="toasts" data-toasts></div>
 </div>
 
@@ -391,10 +597,15 @@
       <h2>Scenarios</h2>
       <ul>
         <li><strong>Running</strong> — stream with pending tool, live composer.</li>
-        <li><strong>Tool approval</strong> — composer replaced by a y/n/e bar; status bar says what it waits for.</li>
+        <li><strong>Thinking</strong> — collapsible reasoning blocks (expanded + hidden), space toggles.</li>
+        <li><strong>Plan</strong> — checklist progress with a per-step counter in the status bar.</li>
+        <li><strong>Tool approval</strong> — composer replaced by a y/n/e bar; status says what it waits for.</li>
         <li><strong>Error</strong> — designed failure with the next action (<span>r</span> retry), not a crash.</li>
         <li><strong>Empty session</strong> — first-run state that teaches @ and !.</li>
         <li><strong>Ready</strong> — finished while you were away: READY chip, done glyph, finished timestamp.</li>
+        <li><strong>Models</strong> — session vs default model picker with context/pricing badges, local models included.</li>
+        <li><strong>Fork</strong> — branch a session from a message; parent link in sidebar and status bar.</li>
+        <li><strong>Message menu</strong> — copy / edit &amp; resend / retry / fork / summarize.</li>
         <li><strong>Palette / Help</strong> — the two overlays; help is the full L2 keymap.</li>
       </ul>
     </div>
