@@ -349,6 +349,23 @@ body {
 .help .krow .d { color: var(--fg-dim); }
 
 .toasts { position: absolute; right: 14px; top: 40px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: 320px; }
+/* workspace groups in the sidebar */
+.wshead2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.wshead2:hover { color: var(--fg-dim); }
+.wshead2 .wsname { color: var(--fg-dim); letter-spacing: 0.1em; }
+.wshead2 .wscount { margin-left: auto; }
+.wshead2 .live { color: var(--ok); font-size: 9px; }
+.srow.in-ws { padding-left: 20px; }
+
 /* thinking / reasoning block: dim, collapsible */
 .think {
   margin: 2px 0 2px 12px;

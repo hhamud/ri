@@ -30,6 +30,8 @@
   <button data-scene="models" aria-pressed="false">Models</button>
   <button data-scene="fork" aria-pressed="false">Fork</button>
   <button data-scene="msgmenu" aria-pressed="false">Message menu</button>
+  <button data-scene="workspaces" aria-pressed="false">Workspaces</button>
+  <button data-scene="wsswitch" aria-pressed="false">WS switch</button>
   <button data-scene="help" aria-pressed="false">Help (?)</button>
 </nav>
 
@@ -588,6 +590,85 @@
     </div>
   </div>
 
+  <!-- ══ scene: workspaces (grouped sidebar, multi-workspace) ══ -->
+  <div data-scene-body="workspaces" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">3 workspaces · 2 running</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="wshead2"><span class="wsname">RI</span><span class="live">●</span><span class="wscount">3</span></div>
+          <div class="srow sel in-ws"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+          <div class="srow in-ws"><span class="glyph done">✓</span><span class="name">clippy-sweep</span><span class="meta">14m</span></div>
+          <div class="srow in-ws"><span class="glyph fork">⑂</span><span class="name">try-nord-warm</span><span class="meta">2m</span></div>
+          <div class="wshead2"><span class="wsname">ACME-WEB</span><span class="live">●</span><span class="wscount">1</span></div>
+          <div class="srow in-ws"><span class="glyph run">●</span><span class="name">deploy · ssh</span><span class="meta">1h</span></div>
+          <div class="wshead2"><span class="wsname">GITHUB · HHAMUD/DOTFILES</span><span class="wscount">1</span></div>
+          <div class="srow in-ws"><span class="glyph">○</span><span class="name">brew-update</span><span class="meta">3h</span></div>
+        </div>
+      </aside>
+      <main class="stream">
+        <div class="ev agent">
+          <div class="who">ri</div>
+          <div class="body">Two runs in flight across two workspaces — the sidebar groups by workspace, and a header dot means "has a running session".</div>
+        </div>
+      </main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"><span class="model">claude-sonnet ▾</span></div>
+      <div class="hints"><span><span class="k">ctrl-p</span> switch workspace</span><span><span class="k">ctrl-n</span> new session here</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">workspace: ri</span>
+      <span class="grow"></span><span class="seg" style="color:var(--ok)">● 2 running</span><span class="seg">120×38</span>
+    </div>
+  </div>
+
+  <!-- ══ scene: workspace switcher (ctrl-p) ══ -->
+  <div data-scene-body="wsswitch" hidden>
+    <div class="apphead">
+      <span class="logo">RI</span>
+      <span class="path">ri / <b>fix-theme-tokens</b> <span class="live">●</span></span>
+      <span class="grow"></span>
+      <span class="meta">3 workspaces · 2 running</span>
+    </div>
+    <div class="appbody">
+      <aside class="panel">
+        <div class="phead">SESSIONS</div>
+        <div class="plist">
+          <div class="srow sel"><span class="glyph run">●</span><span class="name">fix-theme-tokens</span><span class="meta">now</span></div>
+        </div>
+      </aside>
+      <main class="stream"></main>
+    </div>
+    <div class="composer">
+      <div class="cbox"><span class="chev">❯</span><input placeholder="ask ri…" spellcheck="false"></div>
+      <div class="hints"><span><span class="k">↑↓</span> select</span><span><span class="k">enter</span> switch</span><span><span class="k">esc</span> cancel</span></div>
+    </div>
+    <div class="statusbar">
+      <span class="seg mode">RI</span><span class="seg">workspace: ri</span>
+      <span class="grow"></span><span class="seg">120×38</span>
+    </div>
+    <div class="scrim"></div>
+    <div class="palette" style="top:150px">
+      <div class="pin"><span class="chev">❯</span><input placeholder="workspace…" spellcheck="false"></div>
+      <div class="plist">
+        <div class="pgroup">WORKSPACES</div>
+        <button class="prow sel">ri<span class="badge2">folder · ● 1</span></button>
+        <button class="prow">acme-web<span class="badge2">ssh · ● 1</span></button>
+        <button class="prow">hhamud/dotfiles<span class="badge2">github</span></button>
+        <div class="pgroup">RECENT</div>
+        <button class="prow">fix-theme-tokens<span class="kbd">in ri</span></button>
+        <button class="prow">deploy<span class="kbd">in acme-web</span></button>
+      </div>
+    </div>
+  </div>
+
   <div class="toasts" data-toasts></div>
 </div>
 
@@ -606,6 +687,8 @@
         <li><strong>Models</strong> — session vs default model picker with context/pricing badges, local models included.</li>
         <li><strong>Fork</strong> — branch a session from a message; parent link in sidebar and status bar.</li>
         <li><strong>Message menu</strong> — copy / edit &amp; resend / retry / fork / summarize.</li>
+        <li><strong>Workspaces</strong> — sidebar grouped by workspace with per-group running dots and counts; multi-session across workspaces.</li>
+        <li><strong>WS switch</strong> — <span>ctrl-p</span> switcher with workspace kind badges (folder / ssh / github) and recents.</li>
         <li><strong>Palette / Help</strong> — the two overlays; help is the full L2 keymap.</li>
       </ul>
     </div>
