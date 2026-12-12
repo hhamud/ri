@@ -102,6 +102,7 @@ impl RiApp {
                     self.transport.send(ClientMessage::GetNetPosture);
                     self.transport.send(ClientMessage::GetCageSettings);
                     self.transport.send(ClientMessage::GetLimits);
+                    self.transport.send(ClientMessage::GetUsage);
                     self.transport.send(ClientMessage::WorkspaceAction {
                         action: WorkspaceActionPayload::ListWorkspaces,
                     });
