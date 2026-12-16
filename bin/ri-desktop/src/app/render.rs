@@ -370,6 +370,7 @@ impl Render for RiApp {
             .on_action(cx.listener(Self::refresh_skills_action))
             .on_action(cx.listener(Self::toggle_checklist))
             .on_action(cx.listener(Self::open_search))
+            .on_action(cx.listener(Self::open_palette))
             .on_action(cx.listener(Self::new_session))
             // The rail takes the keys the mockup promises: ⌘⇧N for a new
             // workspace, ⌘1–⌘9 for its slots in the order they are drawn.
@@ -932,6 +933,9 @@ impl Render for RiApp {
             )
             .when(self.search_open, |el| {
                 el.child(self.session_search_dialog(theme, frost, window, entity.clone()))
+            })
+            .when(self.state.palette_open, |el| {
+                el.child(self.palette_modal(theme, frost, window, entity.clone()))
             })
             .when_some(self.state.session_delete.clone(), move |el, request| {
                 let id = request.session_id.clone();

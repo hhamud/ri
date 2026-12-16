@@ -306,6 +306,15 @@ impl RiApp {
                         }
                         self.session_bootstrapped = true;
                     }
+                    ServerMessage::SearchResults { query, results } => {
+                        self.dispatch(
+                            ChatAction::SearchResultsLoaded {
+                                query: query.clone(),
+                                results: results.clone(),
+                            },
+                            cx,
+                        );
+                    }
                     _ => {}
                 }
             }

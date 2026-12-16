@@ -26,6 +26,7 @@ actions!(
         RefreshSkills,
         ToggleChecklist,
         OpenSearch,
+        OpenPalette,
         SaveSettings,
         NewWorkspace,
         RailSlot1,

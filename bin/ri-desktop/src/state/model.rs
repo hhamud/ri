@@ -5,6 +5,7 @@ use ri_sdk::config::{ProviderSummary, ThinkingLevel};
 use ri_sdk::protocol::{
     LimitWindow, ModelSummaryData, PlanLimits, PromptMode, ServerDirectoryEntry,
     SessionSummaryData, TokenUsage, ToolCallInfo, WorkspaceFileData, WorkspaceSummary,
+    workspace::SearchResult,
 };
 use ri_sdk::session::{ArtifactVersion, BrowserPanelState};
 use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
@@ -709,6 +710,61 @@ pub struct AppState {
     pub skill_palette: SkillPalette,
     pub selected_skill: Option<Skill>,
     pub skill_notice: Option<String>,
+    /// The unified search palette (cmd-K) is on screen.
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_scope: PaletteScope,
+    pub palette_results: Vec<SearchResult>,
+    pub palette_selected: usize,
+}
+
+/// Which kinds the unified search palette asks the server for. `All` and
+/// `Chats` take the server's joined files/chats/artifacts path; the rest send
+/// a single-kind scope query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaletteScope {
+    #[default]
+    All,
+    Files,
+    Chats,
+    Artifacts,
+    Todos,
+    Context,
+}
+
+impl PaletteScope {
+    pub const ALL: [PaletteScope; 6] = [
+        PaletteScope::All,
+        PaletteScope::Files,
+        PaletteScope::Chats,
+        PaletteScope::Artifacts,
+        PaletteScope::Todos,
+        PaletteScope::Context,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PaletteScope::All => "All",
+            PaletteScope::Files => "Files",
+            PaletteScope::Chats => "Chats",
+            PaletteScope::Artifacts => "Artifacts",
+            PaletteScope::Todos => "Todos",
+            PaletteScope::Context => "Context",
+        }
+    }
+
+    /// The `scope` vector for `UnifiedSearch`; `None` means the joined
+    /// files/chats/artifacts path on the server.
+    pub fn kinds(self) -> Option<Vec<String>> {
+        match self {
+            PaletteScope::All => None,
+            PaletteScope::Files => Some(vec!["file".into()]),
+            PaletteScope::Chats => Some(vec!["chat".into()]),
+            PaletteScope::Artifacts => Some(vec!["artifact".into()]),
+            PaletteScope::Todos => Some(vec!["todo".into()]),
+            PaletteScope::Context => Some(vec!["context".into()]),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -947,6 +1003,11 @@ impl Default for AppState {
             skill_palette: SkillPalette::Closed,
             selected_skill: None,
             skill_notice: None,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_scope: PaletteScope::default(),
+            palette_results: Vec::new(),
+            palette_selected: 0,
         }
     }
 }

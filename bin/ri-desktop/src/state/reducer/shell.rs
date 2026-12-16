@@ -337,6 +337,37 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             drawer_query: query,
             ..state
         },
+        ChatAction::SetPaletteOpen { open } => AppState {
+            palette_open: open,
+            ..state
+        },
+        ChatAction::SetPaletteQuery { query } => AppState {
+            palette_query: query,
+            palette_selected: 0,
+            ..state
+        },
+        ChatAction::SetPaletteScope { scope } => AppState {
+            palette_scope: scope,
+            palette_selected: 0,
+            ..state
+        },
+        ChatAction::PaletteMoved { delta } => AppState {
+            palette_selected: state
+                .palette_selected
+                .saturating_add_signed(delta.try_into().unwrap_or_default())
+                .min(state.palette_results.len().saturating_sub(1)),
+            ..state
+        },
+        ChatAction::SearchResultsLoaded { query, results } => {
+            if query != state.palette_query {
+                return state;
+            }
+            AppState {
+                palette_results: results,
+                palette_selected: 0,
+                ..state
+            }
+        }
         ChatAction::SetRailPreview { workspace_id } => AppState {
             rail_preview: workspace_id,
             ..state
