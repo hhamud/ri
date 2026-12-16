@@ -4,7 +4,7 @@ pub use ri_sdk::config::NetPosture;
 use ri_sdk::config::{ProviderSummary, ThinkingLevel};
 use ri_sdk::protocol::{
     LimitWindow, ModelSummaryData, PlanLimits, PromptMode, ServerDirectoryEntry,
-    SessionSummaryData, TokenUsage, ToolCallInfo, WorkspaceFileData, WorkspaceSummary,
+    SessionSummaryData, TodoData, TokenUsage, ToolCallInfo, WorkspaceFileData, WorkspaceSummary,
 };
 use ri_sdk::session::{ArtifactVersion, BrowserPanelState};
 use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
@@ -619,6 +619,9 @@ pub struct AppState {
     pub archived_open: bool,
     pub sessions_loaded: bool,
     pub workspaces: Vec<WorkspaceSummary>,
+    pub todos: Vec<TodoData>,
+    pub todos_workspace: Option<String>,
+    pub todo_column: Option<String>,
     pub server_directories: Option<ServerDirectories>,
     pub active_workspace_id: Option<String>,
     pub git_branch: Option<String>,
@@ -735,6 +738,7 @@ pub enum AppPage {
     Files,
     Usage,
     Limits,
+    Todos,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -867,6 +871,9 @@ impl Default for AppState {
             archived_open: false,
             sessions_loaded: false,
             workspaces: Vec::new(),
+            todos: Vec::new(),
+            todos_workspace: None,
+            todo_column: None,
             server_directories: None,
             active_workspace_id: None,
             git_branch: None,

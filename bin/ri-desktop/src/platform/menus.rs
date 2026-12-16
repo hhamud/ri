@@ -1,8 +1,8 @@
 use gpui::{App, Menu, MenuItem};
 
 use crate::actions::{
-    ExportSession, Interrupt, NewSession, OpenFiles, OpenLimits, OpenSettings, OpenUsage, Quit,
-    ToggleSessions, ToggleTheme,
+    ExportSession, Interrupt, NewSession, OpenFiles, OpenLimits, OpenSettings, OpenTodos,
+    OpenUsage, Quit, ToggleSessions, ToggleTheme,
 };
 
 pub fn install_menus(cx: &mut App) {
@@ -23,6 +23,7 @@ pub fn install_menus(cx: &mut App) {
             MenuItem::action("Files", OpenFiles),
             MenuItem::action("Usage", OpenUsage),
             MenuItem::action("Limits", OpenLimits),
+            MenuItem::action("Todos", OpenTodos),
         ]),
     ]);
 }

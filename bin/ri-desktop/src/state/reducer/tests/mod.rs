@@ -583,3 +583,86 @@ fn opening_a_session_in_another_workspace_scopes_the_column_to_it() {
         "a refresh of the same session leaves the scope alone"
     );
 }
+
+#[test]
+fn todo_actions_replace_list_merge_updates_and_drop_deletes() {
+    use ri_sdk::protocol::workspace::TodoData;
+
+    let todo = |id: &str, title: &str| TodoData {
+        id: id.into(),
+        workspace_id: "proj".into(),
+        parent_todo_id: None,
+        title: title.into(),
+        notes: None,
+        column: "backlog".into(),
+        priority: 0,
+        sort_order: 0.0,
+        due_date: None,
+        session_id: None,
+        source_email_id: None,
+        links: None,
+        sub_todos: None,
+        completed_at: None,
+        archived_at: None,
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+    let state = apply_action(
+        AppState::default(),
+        ChatAction::TodosListed {
+            workspace_id: "proj".into(),
+            todos: vec![todo("a", "first"), todo("b", "second")],
+        },
+    );
+    assert_eq!(state.todos.len(), 2);
+    assert_eq!(state.todos_workspace.as_deref(), Some("proj"));
+
+    let updated = apply_action(
+        state,
+        ChatAction::TodoUpserted {
+            todo: todo("a", "renamed"),
+        },
+    );
+    assert_eq!(updated.todos.len(), 2);
+    assert_eq!(updated.todos[0].title, "renamed");
+
+    let removed = apply_action(
+        updated,
+        ChatAction::TodoRemoved {
+            todo_id: "b".into(),
+        },
+    );
+    assert_eq!(removed.todos.len(), 1);
+    assert_eq!(removed.todos[0].id, "a");
+}
+
+#[test]
+fn workspace_upsert_keeps_todo_counts_it_already_had() {
+    use ri_sdk::protocol::WorkspaceSummary;
+
+    let workspace = |open: u64, due: u64| WorkspaceSummary {
+        id: "proj".into(),
+        name: "proj".into(),
+        description: String::new(),
+        root_dir: String::new(),
+        ssh_command: String::new(),
+        session_count: 0,
+        open_todo_count: open,
+        due_todo_count: due,
+        updated_at: String::new(),
+    };
+    let state = apply_action(
+        AppState::default(),
+        ChatAction::WorkspacesLoaded {
+            workspaces: vec![workspace(3, 1)],
+        },
+    );
+    let next = apply_action(
+        state,
+        ChatAction::WorkspaceUpsert {
+            workspace: workspace(0, 0),
+        },
+    );
+    assert_eq!(next.workspaces[0].open_todo_count, 3);
+    assert_eq!(next.workspaces[0].due_todo_count, 1);
+}
