@@ -1,8 +1,8 @@
 use super::super::actions::ChatAction;
 use super::super::model::{
-    AgentsMd, AppPage, AppState, FileDeleteRequest, ProviderRefresh, ProviderRefreshState,
-    ServerDirectories, SessionDeleteRequest, SkillPalette, SshPicker, Toast, ToastTone,
-    UsageSnapshot,
+    AgentsMd, AppPage, AppState, ContextVersionsDoc, FileDeleteRequest, ProviderRefresh,
+    ProviderRefreshState, ServerDirectories, SessionDeleteRequest, SkillPalette, SshPicker, Toast,
+    ToastTone, UsageSnapshot,
 };
 use super::{reduce_session_action, update_session};
 use crate::theme::Frost;
@@ -32,6 +32,7 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             | ChatAction::ServerDirectoriesLoaded { .. }
             | ChatAction::SetActiveWorkspace { .. }
             | ChatAction::AgentsMdLoaded { .. }
+            | ChatAction::ContextVersionsLoaded { .. }
             | ChatAction::ServerConfigLoaded { .. }
             | ChatAction::SessionsLoaded { .. }
             | ChatAction::RemoveSession { .. }
@@ -379,6 +380,18 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
         },
         ChatAction::SetAgentsMdOpen { open } => AppState {
             agents_md_open: open,
+            ..state
+        },
+        ChatAction::SetContextVersionsOpen { open } => AppState {
+            context_versions_open: open,
+            ..state
+        },
+        ChatAction::ToggleContextVersion { version_id } => AppState {
+            context_versions_expanded: if state.context_versions_expanded == Some(version_id) {
+                None
+            } else {
+                Some(version_id)
+            },
             ..state
         },
         ChatAction::SetDirPickerOpen { open } => AppState {

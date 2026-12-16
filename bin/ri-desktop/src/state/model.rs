@@ -389,6 +389,12 @@ pub struct AgentsMd {
     pub content: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ContextVersionsDoc {
+    pub workspace_id: String,
+    pub versions: Vec<ri_sdk::protocol::workspace::ContextVersion>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExecutionPanelWidth(f32);
 
@@ -691,6 +697,9 @@ pub struct AppState {
     pub file_preview: Option<FilePreview>,
     pub files_uploading: bool,
     pub agents_md_open: bool,
+    pub context_versions: Option<ContextVersionsDoc>,
+    pub context_versions_open: bool,
+    pub context_versions_expanded: Option<i64>,
     pub dir_picker_open: bool,
     pub ssh_picker: Option<SshPicker>,
     pub github_clone_open: bool,
@@ -929,6 +938,9 @@ impl Default for AppState {
             file_preview: None,
             files_uploading: false,
             agents_md_open: false,
+            context_versions: None,
+            context_versions_open: false,
+            context_versions_expanded: None,
             dir_picker_open: false,
             ssh_picker: None,
             github_clone_open: false,

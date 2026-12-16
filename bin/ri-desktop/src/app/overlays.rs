@@ -901,6 +901,236 @@ impl RiApp {
             )
     }
 
+    pub(super) fn context_versions_modal(
+        &self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let doc = self.state.context_versions.clone();
+        let compactions: Vec<String> = self
+            .state
+            .current_session()
+            .map(|session| {
+                session
+                    .messages
+                    .iter()
+                    .filter(|message| {
+                        message.entry_type == Some(ri_sdk::message::EntryKind::Compaction)
+                    })
+                    .rev()
+                    .map(|message| message.content.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let workspace_label = doc
+            .as_ref()
+            .map(|doc| doc.workspace_id.clone())
+            .unwrap_or_else(|| "no workspace".to_string());
+        div()
+            .id("context-versions-modal")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::rgba(0x00000088))
+            .child(
+                div()
+                    .id("context-versions-card")
+                    .debug_selector(|| "context-versions-card".into())
+                    .w(px(640.))
+                    .max_w_full()
+                    .max_h_full()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.card)
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Context history"),
+                            )
+                            .child(
+                                div()
+                                    .font_family(FONT_MONO)
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(workspace_label),
+                            )
+                            .child(
+                                div()
+                                    .id("context-history-refresh")
+                                    .ml_auto()
+                                    .px_2()
+                                    .py_1()
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme.accent))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.open_context_history(cx)),
+                                    )
+                                    .child("Refresh"),
+                            )
+                            .child(
+                                div()
+                                    .id("context-history-close")
+                                    .px_2()
+                                    .py_1()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme.accent))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.dispatch(
+                                            ChatAction::SetContextVersionsOpen { open: false },
+                                            cx,
+                                        )
+                                    }))
+                                    .child(icon_at(Icon::X, ICON_SM, theme.muted_foreground)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.muted_foreground)
+                                    .child("Compactions in this session"),
+                            )
+                            .when(compactions.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("No compactions yet."),
+                                )
+                            })
+                            .children(compactions.into_iter().map(|line| {
+                                div()
+                                    .font_family(FONT_MONO)
+                                    .text_xs()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(theme.muted)
+                                    .child(line)
+                            })),
+                    )
+                    .child({
+                        let expanded = self.state.context_versions_expanded;
+                        let has_versions = doc
+                            .as_ref()
+                            .map(|doc| !doc.versions.is_empty())
+                            .unwrap_or(false);
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.muted_foreground)
+                                    .child("Saved context.md versions"),
+                            )
+                            .when(!has_versions, |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("No saved versions yet."),
+                                )
+                            })
+                            .when_some(doc, |el, doc| {
+                                el.children(doc.versions.into_iter().map(move |version| {
+                                    let is_open = expanded == Some(version.id);
+                                    let preview = version
+                                        .content
+                                        .lines()
+                                        .next()
+                                        .unwrap_or("")
+                                        .chars()
+                                        .take(96)
+                                        .collect::<String>();
+                                    div()
+                                        .id(format!("context-version-{}", version.id))
+                                        .debug_selector({
+                                            let id = version.id;
+                                            move || format!("context-version-{id}")
+                                        })
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_md()
+                                        .bg(theme.muted)
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.dispatch(
+                                                ChatAction::ToggleContextVersion {
+                                                    version_id: version.id,
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .font_family(FONT_MONO)
+                                                        .text_xs()
+                                                        .child(version.created_at.clone()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(theme.muted_foreground)
+                                                        .child(format!(
+                                                            "{} bytes",
+                                                            version.content.len()
+                                                        )),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(preview),
+                                        )
+                                        .when(is_open, |el| {
+                                            el.child(
+                                                div()
+                                                    .font_family(FONT_MONO)
+                                                    .text_xs()
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .bg(theme.background)
+                                                    .child(version.content.clone()),
+                                            )
+                                        })
+                                }))
+                            })
+                    }),
+            )
+    }
+
     pub(super) fn skill_editor_modal(
         &self,
         theme: Theme,

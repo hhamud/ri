@@ -577,6 +577,7 @@ fn header_menu(
     } = flags;
     let on_search = handlers.on_search.clone();
     let on_new = handlers.on_new.clone();
+    let on_context_history = handlers.on_context_history.clone();
     let on_export = handlers.on_export.clone();
     let on_settings = handlers.on_settings.clone();
     let on_zed = handlers.on_zed.clone();
@@ -600,6 +601,13 @@ fn header_menu(
             Icon::Plus,
             "New session",
             on_new,
+        ))
+        .child(menu_item(
+            theme,
+            "menu-context-history",
+            Icon::ArchiveRestore,
+            "Context history",
+            on_context_history,
         ))
         .child(menu_item(
             theme,

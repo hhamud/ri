@@ -397,6 +397,14 @@ impl RiApp {
                         .ok();
                 }
             }),
+            on_context_history: Rc::new({
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity
+                        .update(cx, |app, cx| app.open_context_history(cx))
+                        .ok();
+                }
+            }),
             on_zed: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {

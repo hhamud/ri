@@ -35,6 +35,7 @@ pub struct HeaderHandlers {
     pub on_search: ClickHandler,
     pub on_settings: ClickHandler,
     pub on_more: ClickHandler,
+    pub on_context_history: ClickHandler,
     pub on_export: ClickHandler,
     pub on_zed: ClickHandler,
     pub on_artifact: ClickHandler,

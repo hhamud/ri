@@ -969,6 +969,9 @@ impl Render for RiApp {
             .when(self.state.agents_md_open, |el| {
                 el.child(self.agents_md_modal(theme, cx))
             })
+            .when(self.state.context_versions_open, |el| {
+                el.child(self.context_versions_modal(theme, cx))
+            })
             .when(self.skill_editor.is_some(), |el| {
                 el.child(self.skill_editor_modal(theme, cx))
             })

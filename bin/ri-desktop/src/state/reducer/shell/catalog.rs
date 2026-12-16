@@ -181,6 +181,18 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
             }),
             ..state
         },
+        ChatAction::ContextVersionsLoaded {
+            workspace_id,
+            versions,
+        } => AppState {
+            context_versions: Some(ContextVersionsDoc {
+                workspace_id,
+                versions,
+            }),
+            context_versions_expanded: None,
+            context_versions_open: true,
+            ..state
+        },
         ChatAction::ServerConfigLoaded {
             default_model,
             default_thinking_level,

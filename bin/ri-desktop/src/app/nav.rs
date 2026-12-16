@@ -730,6 +730,30 @@ impl RiApp {
         self.dispatch(ChatAction::SetDirPickerOpen { open: false }, cx);
     }
 
+    pub(super) fn open_context_history(&mut self, cx: &mut Context<Self>) {
+        self.dispatch(ChatAction::CloseMenus, cx);
+        let workspace_id = self
+            .state
+            .active_session_id
+            .as_ref()
+            .and_then(|id| self.state.sessions.iter().find(|s| s.session_id == *id))
+            .map(|s| s.workspace_id.clone())
+            .filter(|id| !id.is_empty() && id != "general")
+            .or_else(|| {
+                self.state
+                    .active_workspace_id
+                    .clone()
+                    .filter(|id| !id.is_empty() && id != "general")
+            });
+        match workspace_id {
+            Some(workspace_id) => self.transport.send(ClientMessage::WorkspaceAction {
+                action: WorkspaceActionPayload::GetContextVersions { workspace_id },
+            }),
+            None => self.dispatch(ChatAction::SetContextVersionsOpen { open: true }, cx),
+        }
+        cx.notify();
+    }
+
     pub(super) fn edit_agents_md(&mut self, workspace_id: String, cx: &mut Context<Self>) {
         self.transport.send(ClientMessage::WorkspaceAction {
             action: WorkspaceActionPayload::GetAgentsMd { workspace_id },
