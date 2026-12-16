@@ -84,7 +84,7 @@ fn incident_scale_output() -> String {
 }
 
 #[tokio::test]
-#[ignore = "15 MB cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
+#[ignore = "15 MB cl100k_base stress test; nightly stress lane: just engine-stress; CI weekly engine-stress workflow: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
     let giant = incident_scale_output();
@@ -179,7 +179,7 @@ async fn incident_scale_3_7m_token_overflow_on_1m_window_with_tiktoken() {
 }
 
 #[test]
-#[ignore = "multi-MB cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
+#[ignore = "multi-MB cl100k_base stress test; nightly stress lane: just engine-stress; CI weekly engine-stress workflow: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 fn adversarial_minified_json_and_giant_tool_args_with_tiktoken() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
     let mut big_json = String::with_capacity(5 * 1024 * 1024);
@@ -209,7 +209,7 @@ fn adversarial_minified_json_and_giant_tool_args_with_tiktoken() {
 }
 
 #[tokio::test]
-#[ignore = "480k-token cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
+#[ignore = "480k-token cl100k_base stress test; nightly stress lane: just engine-stress; CI weekly engine-stress workflow: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
     let estimator = Arc::new(TiktokenEstimator::new().expect("tiktoken"));
     let window = 128_000;
@@ -265,7 +265,7 @@ async fn death_by_a_thousand_cuts_many_messages_over_window_with_tiktoken() {
 }
 
 #[tokio::test]
-#[ignore = "large cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
+#[ignore = "large cl100k_base stress test; nightly stress lane: just engine-stress; CI weekly engine-stress workflow: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn severe_estimator_undercount_with_large_reserved_output() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
     let mut messages = vec![
@@ -303,7 +303,7 @@ async fn severe_estimator_undercount_with_large_reserved_output() {
 }
 
 #[tokio::test]
-#[ignore = "multi-MB cl100k_base stress test; run with: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
+#[ignore = "multi-MB cl100k_base stress test; nightly stress lane: just engine-stress; CI weekly engine-stress workflow: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture"]
 async fn giant_poisoned_summary_and_huge_parallel_live_round() {
     let estimator = TiktokenEstimator::new().expect("tiktoken");
     let poisoned = format!(
@@ -395,4 +395,56 @@ async fn giant_poisoned_summary_and_huge_parallel_live_round() {
     .expect("summarize_slice with giant carried summary + giant message");
     assert_eq!(sum, "SUMMARY: compacted slice");
     let _ = shrink_summary(&mut messages, &mut state, &estimator, 2_000);
+}
+
+#[tokio::test]
+async fn fast_small_input_variant_covers_the_same_compaction_paths() {
+    let estimator = TiktokenEstimator::new().expect("tiktoken");
+    let payload = "2026-11-29T12:00:00Z WARN worker=42 status=500 err=timeout\n".repeat(2_000);
+    let config = ContextConfig::with_context_window(4_096);
+    let bounded = elide_to_tokens(&estimator, &payload, 512);
+    assert!(bounded.len() <= payload.len());
+    let mut messages = vec![
+        msg(MessageRole::System, "persona"),
+        msg(MessageRole::User, "fix the failing build"),
+        call("c1", "bash", r#"{"command":"cargo test"}"#),
+        tool_result("c1", &payload),
+    ];
+    let mut state = CompactionState::default();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    enforce_budget(
+        &mut messages,
+        &mut state,
+        &[],
+        &config,
+        512,
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+    )
+    .await
+    .expect("small round must recover with a refusing summarizer");
+    assert!(estimate_request(&estimator, &messages, &[], 512) <= 4_096);
+
+    let mut unknown_config = ContextConfig::default();
+    let mut cache = TokenEstimateCache::default();
+    let learned = recover_from_overflow(
+        &mut messages,
+        &mut state,
+        &[],
+        &mut unknown_config,
+        512,
+        ri_sdk::api::ContextLengthRejection {
+            window: Some(4_096),
+            requested: Some(6_000),
+        },
+        &RefusedSummarizer,
+        &tx,
+        &estimator,
+        &mut cache,
+    )
+    .await
+    .expect("recover_from_overflow must survive a small refusal");
+    assert_eq!(learned, Some(4_096));
+    assert!(estimate_request(&estimator, &messages, &[], 512) <= unknown_config.context_window);
 }

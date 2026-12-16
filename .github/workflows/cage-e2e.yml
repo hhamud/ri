@@ -1,0 +1,91 @@
+name: cage-e2e
+
+# Gateway-backed cage E2E lane: boots ripd on a kernel with BPF LSM and runs
+# the #[ignore]d ripd tests (bin/ri-server/tests/cage_e2e.rs plus the gated
+# caged_cargo_downloads_and_builds_a_new_dependency unit test).
+# GitHub-hosted ubuntu runners only qualify when 'bpf' appears in
+# /sys/kernel/security/lsm; the preflight step below fails loudly otherwise,
+# and the job can be re-pointed at a self-hosted BPF-LSM runner via
+# workflow_dispatch input without editing the workflow.
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "runs-on label (e.g. [self-hosted, linux, bpf-lsm])"
+        required: false
+        default: "ubuntu-latest"
+
+jobs:
+  cage-e2e:
+    name: ripd gateway E2E
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install nightly + rust-src (eBPF build)
+        run: rustup toolchain install nightly --profile minimal --component rust-src
+
+      - name: Install bpf-linker
+        run: cargo install bpf-linker --version 0.9.14
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Preflight BPF LSM kernel
+        run: |
+          lsm="$(cat /sys/kernel/security/lsm 2>/dev/null || true)"
+          echo "active LSM list: $lsm"
+          echo "$lsm" | tr ',' '\n' | grep -qx bpf || {
+            echo "::error::this runner has no BPF LSM; point the dispatch input at a self-hosted BPF-LSM runner"
+            exit 1
+          }
+
+      - name: Authenticate gh for the GitHub-login E2E test
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          if [ -n "${GH_TOKEN:-}" ]; then
+            echo "$GH_TOKEN" | gh auth login --with-token
+          else
+            echo "no GH_TOKEN secret; the github-cli E2E test will skip itself"
+          fi
+
+      - name: Build ripd
+        run: cargo build --locked -p ri-cage --release --no-default-features --features linux-ebpf
+
+      - name: Start ripd as root
+        run: |
+          sudo mkdir -p /run/ri-cage
+          sudo sh -c 'nohup ./target/release/ripd serve >/tmp/ripd-e2e.log 2>&1 &'
+          for _ in $(seq 1 60); do [ -S /run/ri-cage/ripd.sock ] && break; sleep 0.5; done
+          [ -S /run/ri-cage/ripd.sock ] || { echo "ripd failed to start"; tail -50 /tmp/ripd-e2e.log; exit 1; }
+          sudo chmod 755 /run/ri-cage
+          sudo chmod 666 /run/ri-cage/ripd.sock || true
+
+      - name: Cage E2E suite (ignored ripd tests)
+        run: |
+          cargo test --locked -p ri-server --no-default-features --features ri-server/linux-ebpf,ri-cage/linux-ebpf \
+            --test cage_e2e -- --ignored --test-threads=1 --nocapture
+
+      - name: Gated unit test (crates.io fetch inside the cage)
+        run: |
+          cargo test --locked -p ri-server --no-default-features --features ri-server/linux-ebpf,ri-cage/linux-ebpf \
+            --lib caged_cargo_downloads_and_builds_a_new_dependency -- --ignored --nocapture
+
+      - name: ripd log on failure
+        if: failure()
+        run: tail -100 /tmp/ripd-e2e.log || true

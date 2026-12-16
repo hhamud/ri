@@ -123,6 +123,10 @@ test-all:
     cargo test -p ri-server {{server_features}} --lib
     {{desktop_cargo}} test -p ri-desktop --lib
 
+# Run the large-input engine stress tests in release mode (CI weekly engine-stress lane)
+engine-stress:
+    cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture
+
 # Run ri-desktop unit tests and type-check all desktop targets
 desktop-check:
     {{desktop_cargo}} test -p ri-desktop --lib
@@ -222,6 +226,10 @@ cage-e2e *filter:
         [[ -S "$SOCK" ]] || { echo "ripd failed to start"; tail -20 /tmp/ripd-e2e.log; exit 1; }
     fi
     cargo test -p ri-server {{server_features}} --test cage_e2e {{filter}} -- --ignored --nocapture
+
+# Same gateway lane as cage-e2e, filtered to the bash-first tests
+bash-first-e2e:
+    just cage-e2e bash_first
 
 # Check OS sandbox readiness (Seatbelt + worker on macOS, ripd + BPF links on Linux)
 verify-cage:
