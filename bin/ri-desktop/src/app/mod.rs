@@ -15,10 +15,10 @@ use ri_sdk::protocol::{
 
 use crate::actions::{
     ClosePanel, CycleFrost, ExportSession, InsertNewline, Interrupt, NewSession, NewWorkspace,
-    OpenFiles, OpenLimits, OpenSettings, OpenUsage, QueueFollowUp, Quit, RailSlot1, RailSlot2,
-    RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7, RailSlot8, RailSlot9, RefreshSkills,
-    SaveSettings, SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf, ToggleSessions,
-    ToggleTheme,
+    OpenFiles, OpenLimits, OpenPalette, OpenSettings, OpenUsage, QueueFollowUp, Quit, RailSlot1,
+    RailSlot2, RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7, RailSlot8, RailSlot9,
+    RefreshSkills, SaveSettings, SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf,
+    ToggleSessions, ToggleTheme,
 };
 use crate::components::{ICON_MD, ProseHost, ProseSelection, TextInput, bind_input_keys};
 use crate::platform::config::{BootstrapConfig, resolved_backend};
@@ -73,6 +73,7 @@ pub struct RiApp {
     /// the session search dialog: they filter different lists.
     drawer_search: Entity<TextInput>,
     model_filter: Entity<TextInput>,
+    palette_input: Entity<TextInput>,
     model_menu_scroll: ScrollHandle,
     file_search: Entity<TextInput>,
     delete_confirm: Entity<TextInput>,
@@ -307,6 +308,28 @@ impl RiApp {
                 model_nav_app.update(cx, |this, cx| this.model_highlight_taken(delta, cx))
             }));
         });
+        let palette_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "Search files, chats, artifacts…",
+                theme,
+                "palette-search",
+            )
+            .compact()
+        });
+        let palette_nav_app = cx.entity();
+        palette_input.update(cx, |input, _| {
+            input.offer_vertical_nav(Rc::new(move |delta, _draft, cx| {
+                palette_nav_app.update(cx, |this, cx| {
+                    if !this.state.palette_open {
+                        return crate::callbacks::KeyHandled::Field;
+                    }
+                    this.dispatch(ChatAction::PaletteMoved { delta }, cx);
+                    cx.notify();
+                    crate::callbacks::KeyHandled::Owner
+                })
+            }));
+        });
         let browser_address = cx.new(|cx| {
             TextInput::new(cx, "https://example.com", theme, "browser-address").compact()
         });
@@ -328,6 +351,7 @@ impl RiApp {
             search,
             drawer_search,
             model_filter,
+            palette_input,
             model_menu_scroll: ScrollHandle::new(),
             file_search,
             delete_confirm,
@@ -413,6 +437,15 @@ impl RiApp {
             cx.notify();
         })
         .detach();
+        cx.observe(&this.palette_input, |app, input, cx| {
+            let query = input.read(cx).text();
+            if query != app.state.palette_query {
+                app.dispatch(ChatAction::SetPaletteQuery { query }, cx);
+                app.palette_search(cx);
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&this.composer, |this, _, cx| {
             this.sync_skill_palette(cx);
             cx.notify();
@@ -467,6 +500,7 @@ mod model_menu;
 mod nav;
 mod overlays;
 mod page_handlers;
+mod palette;
 mod prefs;
 mod prompt;
 mod render;
@@ -519,6 +553,7 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-r", RefreshSkills, Some("RiApp")),
         KeyBinding::new("alt-c", ToggleChecklist, Some("RiApp")),
         KeyBinding::new("cmd-f", OpenSearch, Some("RiApp")),
+        KeyBinding::new("cmd-k", OpenPalette, None),
         KeyBinding::new("cmd-e", ExportSession, None),
         KeyBinding::new("cmd-s", SaveSettings, None),
         KeyBinding::new("cmd-shift-a", ToggleArtifact, None),

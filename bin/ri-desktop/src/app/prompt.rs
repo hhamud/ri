@@ -53,6 +53,10 @@ impl RiApp {
         if self.open_highlighted_model(cx) {
             return;
         }
+        if self.state.palette_open {
+            self.palette_jump(cx);
+            return;
+        }
         if self.open_highlighted_search_hit(cx) {
             return;
         }

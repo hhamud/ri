@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use ri_sdk::config::{ProviderSummary, ThinkingLevel};
 use ri_sdk::protocol::{
     ModelSummaryData, PromptMode, ServerDirectoryEntry, SessionSummaryData, TokenUsage,
-    ToolCallInfo, WorkspaceSummary,
+    ToolCallInfo, WorkspaceSummary, workspace::SearchResult,
 };
 use ri_sdk::session::{ArtifactVersion, BrowserPanelState};
 
@@ -12,7 +12,7 @@ use ri_sdk::tool::{ArtifactEvidence, ToolPresentation};
 
 use super::model::{
     AppPage, ArtifactChip, ArtifactState, AuditEventData, CompletionPing, ConnectionStatus,
-    ContentBlock, FilePreview, FileSort, NetPosture, PdfPanel, ProviderRefreshState,
+    ContentBlock, FilePreview, FileSort, NetPosture, PaletteScope, PdfPanel, ProviderRefreshState,
 };
 
 #[derive(Debug, Clone)]
@@ -110,6 +110,26 @@ pub enum ChatAction {
     /// The drawer's own search field changed. Empty shows the whole list again.
     SetDrawerQuery {
         query: String,
+    },
+    /// The unified search palette opened or closed.
+    SetPaletteOpen {
+        open: bool,
+    },
+    /// The palette's query field changed; the highlight resets to the top.
+    SetPaletteQuery {
+        query: String,
+    },
+    SetPaletteScope {
+        scope: PaletteScope,
+    },
+    /// Arrow-key movement through palette results, clamped to the list.
+    PaletteMoved {
+        delta: i32,
+    },
+    /// `SearchResults` came back for the palette's current query.
+    SearchResultsLoaded {
+        query: String,
+        results: Vec<SearchResult>,
     },
     /// Drop a dragged rail badge at this slot.
     MoveRailSlot {

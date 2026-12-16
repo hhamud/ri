@@ -391,6 +391,11 @@ impl RiApp {
     }
 
     pub(super) fn close_panel(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.state.palette_open {
+            self.dispatch(ChatAction::SetPaletteOpen { open: false }, cx);
+            cx.notify();
+            return;
+        }
         if self.skill_editor.is_some() {
             self.close_skill_editor(cx);
             return;
