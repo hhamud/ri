@@ -8,11 +8,13 @@ use uuid::Uuid;
 use ri_sdk::session::*;
 
 mod store;
+mod task_store;
 
 pub use store::{
     db_row_from_entry, entry_from_db_row, CompactionSummary, DbEntryRow, DbInsertRow,
     ExportedSession, ModelContext, SessionError, SessionStatistics,
 };
+pub use task_store::{NewTask, TaskPatch, TaskStore, TaskStoreError};
 
 pub struct SessionManager {
     mutation: Mutex<()>,

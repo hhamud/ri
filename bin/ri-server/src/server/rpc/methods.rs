@@ -25,8 +25,105 @@ pub(super) async fn dispatch(
         CancelRun::NAME => {
             encode(&super::runs::cancel(server, &params::<CancelRun>(raw)?.run_id).await?)
         }
+        CreateTask::NAME => encode(&create_task(server, params::<CreateTask>(raw)?).await?),
+        ListTasks::NAME => encode(&list_tasks(server, params::<ListTasks>(raw)?).await?),
+        UpdateTask::NAME => encode(&update_task(server, params::<UpdateTask>(raw)?).await?),
+        TransitionTask::NAME => {
+            encode(&transition_task(server, params::<TransitionTask>(raw)?).await?)
+        }
         _ => Err(RpcError::new(-32601, "Method not found")),
     }
+}
+
+const TASK_LIST_DEFAULT_LIMIT: u32 = 200;
+const TASK_LIST_MAX_LIMIT: u32 = 1000;
+
+fn task_store_error(error: ri_session::TaskStoreError) -> RpcError {
+    match error {
+        ri_session::TaskStoreError::NotFound(id) => {
+            RpcError::new(NOT_FOUND, format!("Task not found: {id}"))
+        }
+        ri_session::TaskStoreError::InvalidTransition { from, to } => RpcError::new(
+            CONFLICT,
+            format!("Invalid column transition: {from:?} -> {to:?}"),
+        ),
+        ri_session::TaskStoreError::Invalid(message) => RpcError::invalid_params(message),
+        other => internal(other),
+    }
+}
+
+async fn create_task(
+    server: &Server,
+    request: CreateTaskParams,
+) -> Result<CreateTaskResult, RpcError> {
+    let task = server
+        .tasks
+        .create(ri_session::NewTask {
+            session_id: request.session_id,
+            title: request.title,
+            description: request.description,
+            source_message: request.source_message,
+            column: request
+                .initial_column
+                .unwrap_or(ri_sdk::protocol::rpc::TaskColumn::Backlog),
+        })
+        .await
+        .map_err(task_store_error)?;
+    Ok(CreateTaskResult { task })
+}
+
+async fn list_tasks(
+    server: &Server,
+    request: ListTasksParams,
+) -> Result<ListTasksResult, RpcError> {
+    if request.limit.unwrap_or(TASK_LIST_DEFAULT_LIMIT) > TASK_LIST_MAX_LIMIT {
+        return Err(RpcError::invalid_params(format!(
+            "limit must be at most {TASK_LIST_MAX_LIMIT}"
+        )));
+    }
+    let tasks = server
+        .tasks
+        .list(
+            request.session_id.as_deref(),
+            request.column,
+            request.limit.unwrap_or(TASK_LIST_DEFAULT_LIMIT),
+        )
+        .await
+        .map_err(task_store_error)?;
+    Ok(ListTasksResult { tasks })
+}
+
+async fn update_task(
+    server: &Server,
+    request: UpdateTaskParams,
+) -> Result<UpdateTaskResult, RpcError> {
+    let task = server
+        .tasks
+        .update(
+            &request.task_id,
+            ri_session::TaskPatch {
+                title: request.title,
+                description: request.description,
+                category: request.category,
+                priority: request.priority,
+                steps: request.steps,
+            },
+        )
+        .await
+        .map_err(task_store_error)?;
+    Ok(UpdateTaskResult { task })
+}
+
+async fn transition_task(
+    server: &Server,
+    request: TransitionTaskParams,
+) -> Result<TransitionTaskResult, RpcError> {
+    let task = server
+        .tasks
+        .transition(&request.task_id, request.to_column)
+        .await
+        .map_err(task_store_error)?;
+    Ok(TransitionTaskResult { task })
 }
 
 pub(super) async fn selected_model(
