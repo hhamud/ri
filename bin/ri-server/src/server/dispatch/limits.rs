@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn only_llm_providers_get_a_limits_card() {
-        let mut misc = provider("fastmail", ProviderCredentialKind::ApiKey, None);
+        let mut misc = provider("example-provider", ProviderCredentialKind::ApiKey, None);
         misc.category = ProviderCategory::Misc;
         let plans = build_plans(
             &[provider("llm", ProviderCredentialKind::ApiKey, None), misc],

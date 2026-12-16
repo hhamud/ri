@@ -68,16 +68,16 @@ fn provider_filter_matches_electron_table() {
     assert!(!provider_visible(
         &ProviderCategory::Misc,
         ProviderTab::Llm,
-        "fastmail",
-        "https://api.fastmail.com",
+        "example-provider",
+        "https://api.example.com",
         ""
     ));
     assert!(provider_visible(
         &ProviderCategory::Misc,
         ProviderTab::Misc,
-        "fastmail",
-        "https://api.fastmail.com",
-        "fast"
+        "example-provider",
+        "https://api.example.com",
+        "example"
     ));
     assert!(!provider_visible(
         &ProviderCategory::Llm,

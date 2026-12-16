@@ -1543,7 +1543,7 @@ mod tests {
                 "INSERT INTO providers (name, api_url, api_key, category) VALUES ('neuralwatt', 'https://api.neuralwatt.com/v1', 'sk-k', 'llm')",
             ).execute(&pool).await.unwrap();
             sqlx::query(
-                "INSERT INTO providers (name, api_url, api_key, category, config) VALUES ('fastmail', 'https://api.fastmail.com/jmap/api/', 'sk-fm', 'misc', 'user@example.com')",
+                "INSERT INTO providers (name, api_url, api_key, category, config) VALUES ('example-provider', 'https://api.example.com/jmap/api/', 'sk-fm', 'misc', 'user@example.com')",
             ).execute(&pool).await.unwrap();
             sqlx::query(
                 "INSERT INTO providers (name, api_url, api_key, category) VALUES ('github', 'https://api.github.com', '', 'llm')",
@@ -1559,9 +1559,12 @@ mod tests {
         assert_eq!(llm.category, ri_sdk::ProviderCategory::Llm);
         assert!(llm.config.is_none(), "LLM provider has no misc config");
 
-        let misc_fm = providers.iter().find(|p| p.name == "fastmail").unwrap();
-        assert_eq!(misc_fm.category, ri_sdk::ProviderCategory::Misc);
-        assert_eq!(misc_fm.config.as_deref(), Some("user@example.com"));
+        let misc_example = providers
+            .iter()
+            .find(|p| p.name == "example-provider")
+            .unwrap();
+        assert_eq!(misc_example.category, ri_sdk::ProviderCategory::Misc);
+        assert_eq!(misc_example.config.as_deref(), Some("user@example.com"));
 
         let misc_gh = providers.iter().find(|p| p.name == "github").unwrap();
         assert_eq!(misc_gh.category, ri_sdk::ProviderCategory::Llm);

@@ -489,7 +489,7 @@ mod tests {
         let mut registry = ToolRegistry::new();
         registry
             .register(Box::new(ConcurrencyProbeExtension {
-                name: "fetch_webpage",
+                name: "browser",
                 in_flight,
                 max_in_flight,
                 delay: Duration::from_millis(1),
@@ -503,7 +503,7 @@ mod tests {
             .execute_tool_calls(
                 &[PendingToolCall {
                     call_id: "call-fetch".to_string(),
-                    tool_name: "fetch_webpage".to_string(),
+                    tool_name: "browser".to_string(),
                     args: ri_sdk::extension::ToolArguments::new(
                         r#"{"url":"https://example.com/docs"}"#,
                     ),
