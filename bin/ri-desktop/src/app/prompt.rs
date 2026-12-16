@@ -57,6 +57,9 @@ impl RiApp {
             return;
         }
         let draft = self.composer.read(cx).text();
+        if self.accept_mention_if_open(cx) {
+            return;
+        }
         if self.state.skill_palette.query(&draft).is_some() {
             self.accept_skill_selection(&draft, window, cx);
             return;
@@ -92,6 +95,9 @@ impl RiApp {
             return;
         }
         let draft = self.composer.read(cx).text();
+        if self.accept_mention_if_open(cx) {
+            return;
+        }
         if self.state.skill_palette.query(&draft).is_some() {
             self.accept_skill_selection(&draft, window, cx);
             return;
@@ -121,6 +127,9 @@ impl RiApp {
         cx: &mut Context<Self>,
     ) {
         let draft = self.composer.read(cx).text();
+        if self.accept_mention_if_open(cx) {
+            return;
+        }
         if self.state.skill_palette.query(&draft).is_some() {
             self.accept_skill_selection(&draft, window, cx);
             return;

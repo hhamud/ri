@@ -1,3 +1,4 @@
+use crate::app::mentions::completed_mentions;
 use crate::callbacks::ClickHandler;
 
 use gpui::{
@@ -14,10 +15,12 @@ use crate::theme::{FONT_MONO, FONT_SANS, Theme};
 use crate::views::limits::limit_ring;
 
 mod access;
+mod mentions;
 mod menus;
 mod palette;
 mod queue;
 use access::access_chip;
+use mentions::{mention_chip_row, mention_palette};
 pub(crate) use menus::{filtered_models, model_filter_shown, model_row_item_index};
 use menus::{model_menu, short_model_name, thinking_menu};
 use palette::skill_palette;
@@ -74,6 +77,8 @@ pub fn composer_chrome(
     draft: &str,
     width_px: f32,
     palette_scroll: &ScrollHandle,
+    mention: Option<&crate::state::MentionPalette>,
+    mention_scroll: &ScrollHandle,
     handlers: ComposerHandlers,
 ) -> impl IntoElement {
     let draft_empty = draft.trim().is_empty() && state.selected_skill.is_none();
@@ -280,6 +285,19 @@ pub fn composer_chrome(
                                         ),
                                 )
                             })
+                            .when_some(mention, {
+                                let frost = state.frost;
+                                let on_select_mention = handlers.on_select_mention.clone();
+                                move |el, palette| {
+                                    el.child(mention_palette(
+                                        theme,
+                                        frost,
+                                        palette,
+                                        mention_scroll,
+                                        on_select_mention.clone(),
+                                    ))
+                                }
+                            })
                             .when_some(palette_query, {
                                 let on_select_skill = handlers.on_select_skill.clone();
                                 let on_new_skill = handlers.on_new_skill.clone();
@@ -337,6 +355,15 @@ pub fn composer_chrome(
                                                 }
                                             })
                                             .child(div().w_full().min_w_0().child(input))
+                                            .when(!completed_mentions(draft).is_empty(), |el| {
+                                                let on_remove_mention =
+                                                    handlers.on_remove_mention.clone();
+                                                el.child(mention_chip_row(
+                                                    theme,
+                                                    draft,
+                                                    on_remove_mention,
+                                                ))
+                                            })
                                             .when(!state.pending_attachments.is_empty(), |el| {
                                                 el.child(queue::attachment_row(
                                                     theme,

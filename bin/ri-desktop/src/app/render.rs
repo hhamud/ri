@@ -604,6 +604,8 @@ impl Render for RiApp {
                                                     &composer_draft,
                                                     thread_px,
                                                     &self.skill_palette_scroll,
+                                                    self.mention.as_ref(),
+                                                    &self.mention_palette_scroll,
                                                     composer,
                                                 )),
                                         )

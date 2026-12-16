@@ -81,7 +81,7 @@ pub(in crate::views::chat) fn prompt_band(
                     .text_size(px(14.))
                     .line_height(relative(1.5))
                     .text_color(theme.foreground)
-                    .child(drawn_text(&prose, format!("{id}-prompt"), body)),
+                    .child(mention_body(theme, &prose, format!("{id}-prompt"), body)),
             )
         })
         .children(
@@ -89,6 +89,43 @@ pub(in crate::views::chat) fn prompt_band(
                 .iter()
                 .map(|name| attachment_chip(theme, name, false)),
         )
+}
+
+fn mention_body(
+    theme: Theme,
+    prose: &Option<ProseHost>,
+    id: String,
+    text: String,
+) -> gpui::AnyElement {
+    let segments = crate::app::mentions::mention_segments(&text);
+    if segments.iter().all(|(_, hit)| !*hit) {
+        return drawn_text(prose, id, text).into_any_element();
+    }
+    let mut rows: Vec<gpui::AnyElement> = Vec::new();
+    for (line_index, line) in text.split('\n').enumerate() {
+        let mut row = div()
+            .id(format!("{id}-line-{line_index}"))
+            .flex()
+            .flex_wrap()
+            .items_baseline();
+        for (segment, hit) in crate::app::mentions::mention_segments(line) {
+            row = if hit {
+                row.child(
+                    div()
+                        .px(px(4.))
+                        .rounded(px(4.))
+                        .bg(theme.brand.opacity(0.12))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.brand)
+                        .child(segment),
+                )
+            } else {
+                row.child(div().text_color(theme.foreground).child(segment))
+            };
+        }
+        rows.push(row.into_any_element());
+    }
+    div().flex().flex_col().children(rows).into_any_element()
 }
 
 fn prompt_menu(

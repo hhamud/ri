@@ -26,8 +26,8 @@ use crate::platform::credentials::{CredentialStore, MigrationStatus};
 use crate::platform::{can_open_in_zed, open_external, open_workspace_in_zed};
 use crate::state::{
     AppPage, AppState, BrowserWidth, CeilingTarget, ChatAction, ConnectionStatus,
-    ExecutionPanelWidth, FilePreview, NetPosture, SettingsSection, StreamingAccumulators,
-    ToastTone, apply_action, handle_server_message,
+    ExecutionPanelWidth, FilePreview, MentionPalette, NetPosture, SettingsSection,
+    StreamingAccumulators, ToastTone, apply_action, handle_server_message,
 };
 use crate::theme::{
     EXECUTION_PANEL_RESIZE_HANDLE, FILES_COLUMN_WIDTH, FONT_SANS, NARROW_SHELL, Theme,
@@ -129,6 +129,11 @@ pub struct RiApp {
     session_index_lru: std::collections::VecDeque<CachedSessionIndex>,
     expanded: std::collections::HashSet<String>,
     skill_palette_scroll: ScrollHandle,
+    mention: Option<MentionPalette>,
+    mention_request_seq: u64,
+    mention_in_flight: Option<u64>,
+    mention_suppress: Option<String>,
+    mention_palette_scroll: ScrollHandle,
     transcript_tail_items: usize,
     jump_pill: LatestPill,
     latest_pill_dismissed: bool,
@@ -384,6 +389,11 @@ impl RiApp {
             execution_plan: None,
             session_index_lru: std::collections::VecDeque::new(),
             skill_palette_scroll: ScrollHandle::new(),
+            mention: None,
+            mention_request_seq: 0,
+            mention_in_flight: None,
+            mention_suppress: None,
+            mention_palette_scroll: ScrollHandle::new(),
             transcript_tail_items: 0,
             jump_pill: LatestPill::Hidden,
             latest_pill_dismissed: false,
@@ -415,6 +425,7 @@ impl RiApp {
         .detach();
         cx.observe(&this.composer, |this, _, cx| {
             this.sync_skill_palette(cx);
+            this.sync_mentions(cx);
             cx.notify();
         })
         .detach();
@@ -463,6 +474,7 @@ mod edit;
 mod events;
 mod files;
 mod handlers;
+pub(crate) mod mentions;
 mod model_menu;
 mod nav;
 mod overlays;

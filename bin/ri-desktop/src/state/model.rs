@@ -566,6 +566,20 @@ impl AppState {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum MentionPalette {
+    Open {
+        draft: String,
+        range: std::ops::Range<usize>,
+        index: usize,
+        matches: Vec<ri_sdk::protocol::MentionMatch>,
+        resolved: bool,
+    },
+    Dismissed {
+        draft: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SkillPalette {
     #[default]
