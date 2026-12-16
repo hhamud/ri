@@ -149,6 +149,52 @@ fn context_compacted_lands_as_a_divider_in_its_own_session() {
 }
 
 #[test]
+fn context_versions_open_the_history_modal_with_the_loaded_versions() {
+    let versions = vec![
+        ri_sdk::protocol::workspace::ContextVersion {
+            id: 2,
+            workspace_id: "ws-1".into(),
+            content: "second".into(),
+            created_at: "2026-01-02T00:00:00Z".into(),
+        },
+        ri_sdk::protocol::workspace::ContextVersion {
+            id: 1,
+            workspace_id: "ws-1".into(),
+            content: "first".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        },
+    ];
+    let wire = ServerMessage::ContextVersions {
+        workspace_id: "ws-1".into(),
+        versions: versions.clone(),
+    };
+    let (state, _, actions) = drive(AppState::default(), StreamingAccumulators::default(), wire);
+    assert!(matches!(
+        &actions[..],
+        [ChatAction::ContextVersionsLoaded { workspace_id, versions: loaded }]
+            if workspace_id == "ws-1" && loaded.len() == 2
+    ));
+    assert!(state.context_versions_open);
+    let doc = state.context_versions.clone().expect("the doc is loaded");
+    assert_eq!(doc.workspace_id, "ws-1");
+    assert_eq!(doc.versions, versions);
+
+    let toggled = apply_action(
+        state.clone(),
+        ChatAction::ToggleContextVersion { version_id: 2 },
+    );
+    assert_eq!(toggled.context_versions_expanded, Some(2));
+    let collapsed = apply_action(toggled, ChatAction::ToggleContextVersion { version_id: 2 });
+    assert_eq!(collapsed.context_versions_expanded, None);
+
+    let closed = apply_action(
+        collapsed,
+        ChatAction::SetContextVersionsOpen { open: false },
+    );
+    assert!(!closed.context_versions_open);
+}
+
+#[test]
 fn directory_frames_apply_once_and_ignored_frames_apply_nothing() {
     let session = SessionSummaryData {
         session_id: "s-1".into(),

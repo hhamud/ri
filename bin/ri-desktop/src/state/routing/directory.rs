@@ -274,6 +274,15 @@ pub(super) fn route_directory(
             });
             actions.push(ChatAction::SetAgentsMdOpen { open: true });
         }
+        ServerMessage::ContextVersions {
+            workspace_id,
+            versions,
+        } => {
+            actions.push(ChatAction::ContextVersionsLoaded {
+                workspace_id: workspace_id.clone(),
+                versions: versions.clone(),
+            });
+        }
         ServerMessage::WorkspaceFilesListV2 { files, .. } => {
             actions.push(ChatAction::WorkspaceFilesLoaded {
                 files: files.clone(),

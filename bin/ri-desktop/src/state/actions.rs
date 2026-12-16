@@ -268,6 +268,16 @@ pub enum ChatAction {
     SetAgentsMdOpen {
         open: bool,
     },
+    ContextVersionsLoaded {
+        workspace_id: String,
+        versions: Vec<ri_sdk::protocol::workspace::ContextVersion>,
+    },
+    SetContextVersionsOpen {
+        open: bool,
+    },
+    ToggleContextVersion {
+        version_id: i64,
+    },
     SetDirPickerOpen {
         open: bool,
     },
