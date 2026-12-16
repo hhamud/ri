@@ -1,0 +1,33 @@
+name: engine-stress
+
+# Weekly release-mode lane for the multi-MB cl100k stress tests in
+# crates/ri-engine/tests/large_overflow_stress.rs (local: just engine-stress).
+
+on:
+  schedule:
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+
+jobs:
+  stress:
+    name: large_overflow_stress (release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Stress tests (ignored, release mode)
+        run: cargo test --release -p ri-engine --test large_overflow_stress -- --ignored --nocapture

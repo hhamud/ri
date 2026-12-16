@@ -1716,7 +1716,7 @@ mod native_tests {
     }
 
     #[tokio::test]
-    #[ignore = "needs host network access to fetch crates"]
+    #[ignore = "gateway lane: CI nightly cage-e2e workflow; local cargo test -p ri-server --lib caged_cargo -- --ignored"]
     async fn caged_cargo_downloads_and_builds_a_new_dependency() {
         let root = tempfile::tempdir().unwrap();
         let workspace = root.path().join("project");

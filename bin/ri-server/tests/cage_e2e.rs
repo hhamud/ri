@@ -114,7 +114,7 @@ fn tool_context(session_id: &str, ws: &std::path::Path) -> ToolContext {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn engine_cage_path_end_to_end() {
     if !skip_unless_live() {
         return;
@@ -186,7 +186,7 @@ async fn engine_cage_path_end_to_end() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn engine_bash_extension_drives_the_cage() {
     if !skip_unless_live() {
         return;
@@ -242,7 +242,7 @@ async fn engine_bash_extension_drives_the_cage() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn engine_sessions_are_blind_to_each_other() {
     if !skip_unless_live() {
         return;
@@ -310,7 +310,7 @@ async fn engine_sessions_are_blind_to_each_other() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn engine_concurrent_calls_and_timeout_kill() {
     if !skip_unless_live() {
         return;
@@ -349,7 +349,7 @@ async fn engine_concurrent_calls_and_timeout_kill() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
+#[ignore = "gateway lane: just bash-first-e2e; CI nightly cage-e2e workflow"]
 async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
     if !skip_unless_live() {
         return;
@@ -472,7 +472,7 @@ async fn bash_first_repo_editing_task_with_uvx_end_to_end() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
+#[ignore = "gateway lane: just bash-first-e2e; CI nightly cage-e2e workflow"]
 async fn bash_first_net_profiles_enforce_in_the_cage() {
     if !skip_unless_live() {
         return;
@@ -546,7 +546,7 @@ async fn bash_first_net_profiles_enforce_in_the_cage() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just bash-first-e2e)"]
+#[ignore = "gateway lane: just bash-first-e2e; CI nightly cage-e2e workflow"]
 async fn bash_first_hostile_tool_cannot_escape_the_policy() {
     if !skip_unless_live() {
         return;
@@ -604,7 +604,7 @@ async fn bash_first_hostile_tool_cannot_escape_the_policy() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway (just cage-e2e)"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn shared_toolchains_and_session_build_outputs() {
     if !skip_unless_live() {
         return;
@@ -699,7 +699,7 @@ async fn shared_toolchains_and_session_build_outputs() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn development_workflows_preserve_outside_files() {
     use std::os::unix::fs::PermissionsExt;
     let ws = tempfile::tempdir().unwrap();
@@ -833,7 +833,7 @@ cat '{outside}/sentinel'
 }
 
 #[tokio::test]
-#[ignore = "needs a running ripd + BPF LSM gateway"]
+#[ignore = "gateway lane: just cage-e2e; CI nightly cage-e2e workflow"]
 async fn loopback_grants_do_not_reach_host_services_or_survive_listener_close() {
     use std::net::TcpListener;
     let host = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -878,9 +878,20 @@ PY"#
 }
 
 #[tokio::test]
-#[ignore = "needs ripd, gh and a GitHub login on the gateway"]
+#[ignore = "gateway lane with GitHub login: CI nightly cage-e2e workflow (GH_TOKEN secret) or local gh auth login + just cage-e2e github_cli"]
 async fn github_cli_login_and_pull_inside_cage() {
     assert!(skip_unless_live(), "ripd must be running for this test");
+    let gh_logged_in = std::process::Command::new("gh")
+        .args(["auth", "status"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !gh_logged_in {
+        eprintln!("SKIP: gh has no GitHub login on this gateway");
+        return;
+    }
     let ws = workspace("github-cli");
     let session_id = session("github-cli");
     let coordinator = std::sync::Arc::new(server_cage::CageCoordinator::new(
