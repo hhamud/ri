@@ -404,6 +404,9 @@ impl RiApp {
             return;
         }
         let draft = self.composer.read(cx).text();
+        if self.dismiss_mentions(cx) {
+            return;
+        }
         if self.state.skill_palette.query(&draft).is_some() {
             self.dispatch(ChatAction::DismissSkillPalette { draft }, cx);
             return;

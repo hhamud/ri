@@ -269,6 +269,9 @@ impl RiApp {
                         self.pending_github_clone = false;
                         let _ = message;
                     }
+                    ServerMessage::MentionMatches { matches } => {
+                        self.on_mention_matches(matches.clone(), cx);
+                    }
                     ServerMessage::Error { .. } => {}
                     ServerMessage::GithubLogin {
                         verification_uri, ..

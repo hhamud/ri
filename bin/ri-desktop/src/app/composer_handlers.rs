@@ -286,6 +286,26 @@ impl RiApp {
                     entity.update(cx, |app, cx| app.refresh_skills(cx)).ok();
                 }
             }),
+            on_select_mention: Rc::new({
+                let entity = entity.clone();
+                move |index, _, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.accept_mention(index, cx);
+                        })
+                        .ok();
+                }
+            }),
+            on_remove_mention: Rc::new({
+                let entity = entity.clone();
+                move |index, _, _, cx| {
+                    entity
+                        .update(cx, |app, cx| {
+                            app.remove_mention_token(index, cx);
+                        })
+                        .ok();
+                }
+            }),
             on_access_menu: Rc::new({
                 let entity = entity.clone();
                 move |_, _, cx| {

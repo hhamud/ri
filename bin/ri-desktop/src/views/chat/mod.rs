@@ -1,6 +1,6 @@
 use crate::callbacks::{
-    ClickHandler, CopyCodeHandler, EditHandler, ModelHandler, OutsidePress, PathsHandler,
-    QuedMoveHandler, SessionAccessHandler, StrHandler, ThinkingHandler,
+    ClickHandler, CopyCodeHandler, EditHandler, IndexHandler, ModelHandler, OutsidePress,
+    PathsHandler, QuedMoveHandler, SessionAccessHandler, StrHandler, ThinkingHandler,
 };
 #[cfg(test)]
 use std::ops::Range;
@@ -95,6 +95,8 @@ pub struct ComposerHandlers {
     pub on_edit_skill: StrHandler,
     pub on_import_skill: ClickHandler,
     pub on_refresh_skill: ClickHandler,
+    pub on_select_mention: IndexHandler,
+    pub on_remove_mention: IndexHandler,
     pub on_access_menu: ClickHandler,
     pub on_set_access_draft: SessionAccessHandler,
     pub on_apply_access: SessionAccessHandler,

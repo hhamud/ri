@@ -152,6 +152,10 @@ impl RiApp {
         if self.state.model_menu_open {
             return self.model_highlight_taken(delta, cx);
         }
+        if self.mention_palette_open() {
+            self.move_mention_selection(delta, cx);
+            return KeyHandled::Owner;
+        }
         if self.state.skill_palette.query(draft).is_none() {
             return KeyHandled::Field;
         }
