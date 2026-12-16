@@ -29,6 +29,10 @@ pub(super) fn apply_shell(state: AppState, action: ChatAction) -> AppState {
             | ChatAction::ModelChanged { .. }
             | ChatAction::WorkspacesLoaded { .. }
             | ChatAction::WorkspaceUpsert { .. }
+            | ChatAction::TodosListed { .. }
+            | ChatAction::TodoUpserted { .. }
+            | ChatAction::TodoRemoved { .. }
+            | ChatAction::SetTodoColumn { .. }
             | ChatAction::ServerDirectoriesLoaded { .. }
             | ChatAction::SetActiveWorkspace { .. }
             | ChatAction::AgentsMdLoaded { .. }

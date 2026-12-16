@@ -13,6 +13,7 @@ actions!(
         OpenFiles,
         OpenUsage,
         OpenLimits,
+        OpenTodos,
         ToggleSessions,
         Interrupt,
         ExportSession,

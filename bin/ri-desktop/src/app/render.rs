@@ -171,6 +171,7 @@ impl RiApp {
 impl Render for RiApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inputs(cx);
+        self.maybe_refresh_todos(cx);
         if self.transcript_session != self.state.active_session_id {
             self.prose.update(cx, |sel, _| sel.clear());
         }
@@ -367,6 +368,7 @@ impl Render for RiApp {
             .on_action(cx.listener(Self::open_files))
             .on_action(cx.listener(Self::open_usage))
             .on_action(cx.listener(Self::open_limits))
+            .on_action(cx.listener(Self::open_todos))
             .on_action(cx.listener(Self::refresh_skills_action))
             .on_action(cx.listener(Self::toggle_checklist))
             .on_action(cx.listener(Self::open_search))
@@ -794,6 +796,81 @@ impl Render for RiApp {
                                     limits_handlers,
                                 )
                                 .into_any_element(),
+                                AppPage::Todos => {
+                                    let entity = cx.entity();
+                                    crate::views::todos::todos_page(
+                                        theme,
+                                        &self.state,
+                                        crate::views::todos::TodosHandlers {
+                                            on_back: Rc::new({
+                                                let entity = entity.clone();
+                                                move |_, _, cx| {
+                                                    entity
+                                                        .update(cx, |app, cx| {
+                                                            app.dispatch(
+                                                                ChatAction::SetPage {
+                                                                    page: AppPage::Chat,
+                                                                },
+                                                                cx,
+                                                            )
+                                                        });
+                                                }
+                                            }),
+                                            on_refresh: Rc::new({
+                                                let entity = entity.clone();
+                                                move |_, _, cx| {
+                                                    entity
+                                                        .update(cx, |app, cx| {
+                                                            app.refresh_todos(cx)
+                                                        });
+                                                }
+                                            }),
+                                            on_filter: Rc::new({
+                                                let entity = entity.clone();
+                                                move |column, _, _, cx| {
+                                                    let column = if column.is_empty() {
+                                                        None
+                                                    } else {
+                                                        Some(column)
+                                                    };
+                                                    entity
+                                                        .update(cx, |app, cx| {
+                                                            app.set_todo_column(column, cx)
+                                                        });
+                                                }
+                                            }),
+                                            on_toggle_complete: Rc::new({
+                                                let entity = entity.clone();
+                                                move |id, _, _, cx| {
+                                                    entity
+                                                        .update(cx, |app, cx| {
+                                                            let completed = app
+                                                                .state
+                                                                .todos
+                                                                .iter()
+                                                                .find(|t| t.id == id)
+                                                                .is_some_and(|t| {
+                                                                    t.completed_at.is_none()
+                                                                });
+                                                            app.toggle_todo_complete(
+                                                                id, completed, cx,
+                                                            )
+                                                        });
+                                                }
+                                            }),
+                                            on_delete: Rc::new({
+                                                let entity = entity.clone();
+                                                move |id, _, _, cx| {
+                                                    entity
+                                                        .update(cx, |app, cx| {
+                                                            app.delete_todo(id, cx)
+                                                        });
+                                                }
+                                            }),
+                                        },
+                                    )
+                                    .into_any_element()
+                                }
                             }),
                     )
                     .when(show_artifact, |el| {

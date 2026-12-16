@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use ri_sdk::config::{ProviderSummary, ThinkingLevel};
 use ri_sdk::protocol::{
-    ModelSummaryData, PromptMode, ServerDirectoryEntry, SessionSummaryData, TokenUsage,
+    ModelSummaryData, PromptMode, ServerDirectoryEntry, SessionSummaryData, TodoData, TokenUsage,
     ToolCallInfo, WorkspaceSummary,
 };
 use ri_sdk::session::{ArtifactVersion, BrowserPanelState};
@@ -95,6 +95,19 @@ pub enum ChatAction {
     },
     WorkspaceUpsert {
         workspace: WorkspaceSummary,
+    },
+    TodosListed {
+        workspace_id: String,
+        todos: Vec<TodoData>,
+    },
+    TodoUpserted {
+        todo: TodoData,
+    },
+    TodoRemoved {
+        todo_id: String,
+    },
+    SetTodoColumn {
+        column: Option<String>,
     },
     ServerDirectoriesLoaded {
         path: String,

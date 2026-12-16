@@ -136,7 +136,41 @@ pub(super) fn apply_catalog(state: AppState, action: ChatAction) -> AppState {
             workspaces,
             ..state
         },
+        ChatAction::TodosListed {
+            workspace_id,
+            todos,
+        } => AppState {
+            todos,
+            todos_workspace: Some(workspace_id.clone()),
+            ..state
+        },
+        ChatAction::TodoUpserted { todo } => {
+            let mut todos = state.todos;
+            match todos.iter().position(|t| t.id == todo.id) {
+                Some(index) => todos[index] = todo,
+                None => todos.push(todo),
+            }
+            AppState { todos, ..state }
+        }
+        ChatAction::TodoRemoved { todo_id } => {
+            let mut todos = state.todos;
+            todos.retain(|t| t.id != todo_id);
+            AppState { todos, ..state }
+        }
+        ChatAction::SetTodoColumn { column } => AppState {
+            todo_column: column,
+            ..state
+        },
         ChatAction::WorkspaceUpsert { workspace } => {
+            let previous = state.workspaces.iter().find(|w| w.id == workspace.id);
+            let workspace = match previous {
+                Some(previous) => ri_sdk::protocol::WorkspaceSummary {
+                    open_todo_count: previous.open_todo_count,
+                    due_todo_count: previous.due_todo_count,
+                    ..workspace
+                },
+                None => workspace,
+            };
             let mut workspaces: Vec<_> = state
                 .workspaces
                 .into_iter()

@@ -189,6 +189,23 @@ pub(super) fn route_directory(
                 },
             });
         }
+        ServerMessage::TodosList {
+            workspace_id,
+            todos,
+        } => {
+            actions.push(ChatAction::TodosListed {
+                workspace_id: workspace_id.clone(),
+                todos: todos.clone(),
+            });
+        }
+        ServerMessage::TodoUpdate { todo } => {
+            actions.push(ChatAction::TodoUpserted { todo: todo.clone() });
+        }
+        ServerMessage::TodoDeleted { todo_id, .. } => {
+            actions.push(ChatAction::TodoRemoved {
+                todo_id: todo_id.clone(),
+            });
+        }
         ServerMessage::GithubPush { message, .. } => {
             actions.push(ChatAction::SetZedNotice {
                 notice: Some(message.clone()),

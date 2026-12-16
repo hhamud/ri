@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use ri_sdk::config::ThinkingLevel;
+use ri_sdk::protocol::workspace::TodoActionPayload;
 use ri_sdk::protocol::{
     AttachmentSpec, ClientMessage, PromptMode, ServerMessage, SessionSummaryData,
     WorkspaceActionPayload, WorkspaceFileActionPayload,
@@ -15,10 +16,10 @@ use ri_sdk::protocol::{
 
 use crate::actions::{
     ClosePanel, CycleFrost, ExportSession, InsertNewline, Interrupt, NewSession, NewWorkspace,
-    OpenFiles, OpenLimits, OpenSettings, OpenUsage, QueueFollowUp, Quit, RailSlot1, RailSlot2,
-    RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7, RailSlot8, RailSlot9, RefreshSkills,
-    SaveSettings, SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf, ToggleSessions,
-    ToggleTheme,
+    OpenFiles, OpenLimits, OpenSettings, OpenTodos, OpenUsage, QueueFollowUp, Quit, RailSlot1,
+    RailSlot2, RailSlot3, RailSlot4, RailSlot5, RailSlot6, RailSlot7, RailSlot8, RailSlot9,
+    RefreshSkills, SaveSettings, SendPrompt, ToggleArtifact, ToggleBrowser, TogglePdf,
+    ToggleSessions, ToggleTheme,
 };
 use crate::components::{ICON_MD, ProseHost, ProseSelection, TextInput, bind_input_keys};
 use crate::platform::config::{BootstrapConfig, resolved_backend};
@@ -135,6 +136,7 @@ pub struct RiApp {
     prewarmed_session: Option<(String, u64)>,
     file_list: crate::views::files::FileListMemo,
     files_requested: Option<(String, std::time::Instant)>,
+    todos_requested: Option<(String, std::time::Instant)>,
     cached_handlers: Option<CachedHandlers>,
 }
 
@@ -390,6 +392,7 @@ impl RiApp {
             prewarmed_session: None,
             file_list: crate::views::files::FileListMemo::default(),
             files_requested: None,
+            todos_requested: None,
             cached_handlers: None,
         };
         cx.observe(&this.search, |app, input, cx| {
@@ -471,6 +474,7 @@ mod prefs;
 mod prompt;
 mod render;
 mod skills;
+mod todos;
 mod transcript;
 
 impl Focusable for RiApp {
@@ -496,6 +500,7 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("cmd-shift-f", OpenFiles, None),
         KeyBinding::new("cmd-u", OpenUsage, None),
         KeyBinding::new("cmd-shift-u", OpenLimits, None),
+        KeyBinding::new("cmd-shift-k", OpenTodos, None),
         KeyBinding::new("cmd-b", ToggleSessions, None),
         KeyBinding::new("cmd-shift-t", ToggleTheme, None),
         KeyBinding::new("cmd-shift-b", CycleFrost, None),
