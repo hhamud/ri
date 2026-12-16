@@ -1619,6 +1619,91 @@ async fn run_multi_session_rpc_sequence(ops: Vec<MultiSessionRpcOp>) {
     .await;
 }
 
+#[tokio::test]
+async fn kanban_task_board_round_trips_create_list_update_and_transitions() {
+    bounded(async {
+        let world = World::open().await;
+        let session = world.session().await;
+
+        let created = world
+            .client
+            .call::<CreateTask>(&CreateTaskParams {
+                session_id: session.0.clone(),
+                title: "reply to landlord".to_string(),
+                description: Some("confirm repairs".to_string()),
+                source_message: Some("<msg-1@example.com>".to_string()),
+                initial_column: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(created.task.column, TaskColumn::Backlog);
+        assert_eq!(created.task.session_id, session.0);
+        assert_eq!(
+            created.task.source_message.as_deref(),
+            Some("<msg-1@example.com>")
+        );
+
+        let listed = world
+            .client
+            .call::<ListTasks>(&ListTasksParams {
+                session_id: Some(session.0.clone()),
+                column: None,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(listed.tasks.len(), 1);
+        assert_eq!(listed.tasks[0].task_id, created.task.task_id);
+
+        let error = world
+            .client
+            .call::<TransitionTask>(&TransitionTaskParams {
+                task_id: created.task.task_id.clone(),
+                to_column: TaskColumn::Done,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            client_rpc::Error::Remote(RpcError { code: CONFLICT, .. })
+        ));
+
+        for column in [
+            TaskColumn::Categorised,
+            TaskColumn::Queued,
+            TaskColumn::InProgress,
+            TaskColumn::Review,
+        ] {
+            let moved = world
+                .client
+                .call::<TransitionTask>(&TransitionTaskParams {
+                    task_id: created.task.task_id.clone(),
+                    to_column: column,
+                })
+                .await
+                .unwrap();
+            assert_eq!(moved.task.column, column);
+        }
+
+        let updated = world
+            .client
+            .call::<UpdateTask>(&UpdateTaskParams {
+                task_id: created.task.task_id.clone(),
+                title: Some("renamed".to_string()),
+                priority: Some(3),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.task.title, "renamed");
+        assert_eq!(updated.task.priority, 3);
+        assert_eq!(updated.task.column, TaskColumn::Review);
+
+        world.close().await;
+    })
+    .await;
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(12))]
 

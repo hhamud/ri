@@ -56,6 +56,7 @@ pub struct Server {
     pub(crate) session_engines: Arc<RwLock<HashMap<String, session_engine::SessionEngineHandle>>>,
     pub(crate) usage_store: crate::usage_tracking::UsageStore,
     pub(crate) cage_coordinator: Arc<crate::cage::CageCoordinator>,
+    pub(crate) tasks: Arc<ri_session::TaskStore>,
 }
 
 use types::ActiveProfileState;
@@ -159,6 +160,9 @@ impl Server {
 
         let usage_store = crate::usage_tracking::UsageStore::new(db.pool().clone()).await;
 
+        let tasks = Arc::new(ri_session::TaskStore::new(db.pool().clone()));
+        tasks.ensure_schema().await?;
+
         let sessions: SessionHub = SessionHub::new();
         let subscriber_map: Arc<
             RwLock<HashMap<String, Vec<mpsc::UnboundedSender<ServerMessage>>>>,
@@ -259,6 +263,7 @@ impl Server {
             session_engines,
             usage_store,
             cage_coordinator,
+            tasks,
         })
     }
 
